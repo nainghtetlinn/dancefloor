@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ModeToggle } from "@/components/mode-toggle";
 import { auth } from "@/lib/auth/server";
 
 export default async function Home() {
@@ -10,6 +11,7 @@ export default async function Home() {
         <h1 className="mb-4 text-4xl">
           Logged in as{" "}
           <span className="font-bold underline">{session.user.name}</span>
+          <ModeToggle />
         </h1>
       </div>
     );
