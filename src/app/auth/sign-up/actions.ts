@@ -7,6 +7,8 @@ export async function signUpWithEmail(
   _prevState: { error: string } | null,
   formData: FormData,
 ) {
+  const redirectTo = (formData.get("redirectTo") as string) || "/";
+
   const email = formData.get("email") as string;
 
   if (!email) {
@@ -28,5 +30,5 @@ export async function signUpWithEmail(
     return { error: error.message || "Failed to create account" };
   }
 
-  redirect("/");
+  redirect(redirectTo);
 }

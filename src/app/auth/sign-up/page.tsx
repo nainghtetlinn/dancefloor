@@ -1,9 +1,12 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 import { signUpWithEmail } from "./actions";
 
 export default function SignUpForm() {
+  const searchParams = useSearchParams();
+  const redirectUrl = searchParams.get("redirect") || "/";
   const [state, formAction, isPending] = useActionState(signUpWithEmail, null);
 
   return (
@@ -11,6 +14,7 @@ export default function SignUpForm() {
       action={formAction}
       className="flex flex-col gap-5 min-h-screen items-center justify-center bg-gray-900"
     >
+      <input type="hidden" name="redirectTo" value={redirectUrl} />
       <div className="w-sm">
         <h1 className="mt-10 text-center text-2xl/9 font-bold text-white">
           Create new account
