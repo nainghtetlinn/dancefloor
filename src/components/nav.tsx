@@ -12,7 +12,7 @@ export const Nav = () => {
   const setSetting = useSettingsStore((state) => state.setSetting);
 
   return (
-    <nav className="container mx-auto px-2 lg:px-4 py-4 lg:py-6">
+    <nav className="container mx-auto fixed z-50 top-0 inset-x-0 px-2 lg:px-4 py-4 lg:py-6">
       <div className="w-full flex items-center justify-between">
         <h4 className="flex items-center gap-1 text-lg font-bold uppercase">
           <span>Dance</span>

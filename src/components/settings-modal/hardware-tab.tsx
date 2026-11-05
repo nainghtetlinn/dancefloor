@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { click8bitSound } from "@/lib/click-8bit";
 import { playSound } from "@/lib/sound-engine";
 import { toggle002Sound } from "@/lib/toggle-002";
 import { useSettingsStore } from "@/stores/useSettingsStore";

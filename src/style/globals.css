@@ -61,7 +61,7 @@
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.96 0.003 325.6);
   --muted-foreground: oklch(0.542 0.034 322.5);
-  --accent: oklch(0.518 0.253 323.949);
+  --accent: oklch(0.858 0.135 199);
   --accent-foreground: oklch(0.977 0.017 320.058);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0.005 325.62);
@@ -96,7 +96,7 @@
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.263 0.024 320.12);
   --muted-foreground: oklch(0.711 0.019 323.02);
-  --accent: oklch(0.452 0.211 324.591);
+  --accent: oklch(0.858 0.135 199);
   --accent-foreground: oklch(0.977 0.017 320.058);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
@@ -148,5 +148,18 @@
   }
   h4 {
     @apply text-balance scroll-m-20 text-xl font-semibold tracking-tight;
+  }
+
+  @keyframes gridPan {
+    from {
+      background-position:
+        0 0,
+        0 0;
+    }
+    to {
+      background-position:
+        0 70px,
+        0 70px;
+    }
   }
 }
