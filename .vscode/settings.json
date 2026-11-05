@@ -12,5 +12,6 @@
     },
     "[typescriptreact]": {
         "editor.defaultFormatter": "biomejs.biome"
-    }
+    },
+    "tailwindCSS.lint.suggestCanonicalClasses": "ignore"
 }
