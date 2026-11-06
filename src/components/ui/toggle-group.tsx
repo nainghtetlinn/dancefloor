@@ -1,38 +1,24 @@
-"use client";
+"use client"
 
-import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
-import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
-import type { VariantProps } from "class-variance-authority";
-import { cn } from "cn";
-import * as React from "react";
+import * as React from "react"
+import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
+import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group"
+import { type VariantProps } from "class-variance-authority"
+import { cn } from "cn"
 
-import { toggleVariants } from "@/components/ui/toggle";
-import { playSound } from "@/lib/sound-engine";
-import { toggle002Sound } from "@/lib/toggle-002";
-import { useSettingsStore } from "@/stores/useSettingsStore";
+import { toggleVariants } from "@/components/ui/toggle"
 
 const ToggleGroupContext = React.createContext<
   VariantProps<typeof toggleVariants> & {
-    spacing?: number;
-    orientation?: "horizontal" | "vertical";
-    disableSound?: boolean;
+    spacing?: number
+    orientation?: "horizontal" | "vertical"
   }
 >({
   size: "default",
   variant: "default",
   spacing: 2,
   orientation: "horizontal",
-  disableSound: false,
-});
-
-export interface ToggleGroupProps
-  extends ToggleGroupPrimitive.Props,
-    VariantProps<typeof toggleVariants> {
-  spacing?: number;
-  orientation?: "horizontal" | "vertical";
-  /** Optional escape hatch to silence sound for all items in this group */
-  disableSound?: boolean;
-}
+})
 
 function ToggleGroup({
   className,
@@ -40,10 +26,13 @@ function ToggleGroup({
   size,
   spacing = 2,
   orientation = "horizontal",
-  disableSound = false,
   children,
   ...props
-}: ToggleGroupProps) {
+}: ToggleGroupPrimitive.Props &
+  VariantProps<typeof toggleVariants> & {
+    spacing?: number
+    orientation?: "horizontal" | "vertical"
+  }) {
   return (
     <ToggleGroupPrimitive
       data-slot="toggle-group"
@@ -54,24 +43,17 @@ function ToggleGroup({
       style={{ "--gap": spacing } as React.CSSProperties}
       className={cn(
         "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-md data-[size=sm]:rounded-[min(var(--radius-md),8px)] data-vertical:flex-col data-vertical:items-stretch",
-        className,
+        className
       )}
       {...props}
     >
       <ToggleGroupContext.Provider
-        value={{ variant, size, spacing, orientation, disableSound }}
+        value={{ variant, size, spacing, orientation }}
       >
         {children}
       </ToggleGroupContext.Provider>
     </ToggleGroupPrimitive>
-  );
-}
-
-export interface ToggleGroupItemProps
-  extends TogglePrimitive.Props,
-    VariantProps<typeof toggleVariants> {
-  /** Optional escape hatch to silence sound on this specific item */
-  disableSound?: boolean;
+  )
 }
 
 function ToggleGroupItem({
@@ -79,27 +61,9 @@ function ToggleGroupItem({
   children,
   variant = "default",
   size = "default",
-  disableSound,
-  onClick,
   ...props
-}: ToggleGroupItemProps) {
-  const context = React.useContext(ToggleGroupContext);
-  const isMuted = disableSound ?? context.disableSound ?? false;
-
-  const handleClick: TogglePrimitive.Props["onClick"] = (event) => {
-    if (!isMuted) {
-      // Synchronously read SFX volume without causing React re-renders
-      const sfxVolume = useSettingsStore.getState().sfxVolume;
-      const muted = useSettingsStore.getState().muted;
-
-      if (sfxVolume > 0 && !muted) {
-        void playSound(toggle002Sound.dataUri, { volume: sfxVolume / 100 });
-      }
-    }
-
-    // Call original onClick handler
-    onClick?.(event);
-  };
+}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
+  const context = React.useContext(ToggleGroupContext)
 
   return (
     <TogglePrimitive
@@ -113,14 +77,13 @@ function ToggleGroupItem({
           variant: context.variant || variant,
           size: context.size || size,
         }),
-        className,
+        className
       )}
-      onClick={handleClick}
       {...props}
     >
       {children}
     </TogglePrimitive>
-  );
+  )
 }
 
-export { ToggleGroup, ToggleGroupItem };
+export { ToggleGroup, ToggleGroupItem }

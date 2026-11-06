@@ -22,6 +22,7 @@
   "menuColor": "default",
   "menuAccent": "bold",
   "registries": {
-    "@soundcn": "https://soundcn.xyz/r/{name}.json"
+    "@soundcn": "https://soundcn.xyz/r/{name}.json",
+    "@better-auth-ui": "https://better-auth-ui.com/r/{style}/{name}.json"
   }
 }

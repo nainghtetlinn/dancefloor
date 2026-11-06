@@ -1,8 +1,8 @@
+import { oxanium } from "@/config/font";
+import { Providers } from "@/config/providers";
 import { cn } from "@/lib/utils";
 import "@/style/globals.css";
 import type { Metadata } from "next";
-import { ThemeProvider } from "@/components/theme-provider";
-import { oxanium } from "@/config/font";
 
 export const metadata: Metadata = {
   title: "Dancefloor",
@@ -17,14 +17,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="dark"
-          enableSystem
-          disableTransitionOnChange
-        >
-          {children}
-        </ThemeProvider>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );
