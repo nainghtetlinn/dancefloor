@@ -4,13 +4,9 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-/* -------------------------------------------------------------------------- */
-/*                                    Types                                   */
-/* -------------------------------------------------------------------------- */
-
 export interface SettingsData {
   // Hardware & Input
-  cameraDeviceId: string;
+  cameraDeviceId: string | null;
   mirrorCamera: boolean;
 
   // Audio & Calibration
@@ -38,12 +34,8 @@ export interface SettingsActions {
 
 export type SettingsStore = SettingsData & SettingsActions;
 
-/* -------------------------------------------------------------------------- */
-/*                                  Defaults                                  */
-/* -------------------------------------------------------------------------- */
-
 export const DEFAULT_SETTINGS: Readonly<SettingsData> = {
-  cameraDeviceId: "",
+  cameraDeviceId: null,
   mirrorCamera: true,
   musicVolume: 80,
   sfxVolume: 60,
@@ -52,10 +44,6 @@ export const DEFAULT_SETTINGS: Readonly<SettingsData> = {
   moveNetModel: "lightning",
   fpsLimit: 60,
 };
-
-/* -------------------------------------------------------------------------- */
-/*                                    Store                                   */
-/* -------------------------------------------------------------------------- */
 
 export const useSettingsStore = create<SettingsStore>()(
   persist(

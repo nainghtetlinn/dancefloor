@@ -23,8 +23,14 @@
     "enabled": true,
     "rules": {
       "recommended": true,
+      "nursery": {
+        "useSortedClasses": "on"
+      },
       "suspicious": {
         "useIterableCallbackReturn": "off"
+      },
+      "correctness": {
+        "noChildrenProp": "off"
       }
     },
     "domains": {
