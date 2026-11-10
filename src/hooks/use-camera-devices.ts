@@ -8,11 +8,17 @@ export const useCameraDevices = ({
   onError?: (err: string) => void;
 } = {}) => {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [isError, setIsError] = useState(false);
 
   const refreshDevices = useCallback(async () => {
+    setIsLoading(true);
     setIsError(false);
-    if (!navigator.mediaDevices?.enumerateDevices) return;
+
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      setIsLoading(false);
+      return;
+    }
 
     try {
       let allDevices = await navigator.mediaDevices.enumerateDevices();
@@ -43,6 +49,8 @@ export const useCameraDevices = ({
       console.error("Failed to enumerate camera devices:", error);
       onError?.("Failed to enumerate camera devices");
       setIsError(true);
+    } finally {
+      setIsLoading(false);
     }
   }, [onError]);
 
@@ -57,5 +65,5 @@ export const useCameraDevices = ({
     };
   }, [refreshDevices]);
 
-  return { devices, isError, refreshDevices };
+  return { devices, isLoading, isError, refreshDevices };
 };

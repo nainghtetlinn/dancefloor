@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
 import { useCameraDevices } from "@/hooks/use-camera-devices";
 
 interface CameraDeviceSelectProps {
@@ -26,7 +27,7 @@ export const CameraDeviceSelect = ({
   disabled = false,
   className = "w-[260px]",
 }: CameraDeviceSelectProps) => {
-  const { devices, isError, refreshDevices } = useCameraDevices({
+  const { devices, isLoading, isError, refreshDevices } = useCameraDevices({
     onError: toast.error,
   });
 
@@ -51,13 +52,17 @@ export const CameraDeviceSelect = ({
       onOpenChange={(open) => {
         if (open) refreshDevices();
       }}
-      disabled={disabled}
+      disabled={disabled || isLoading}
     >
       <SelectTrigger className={className} aria-invalid={isError}>
-        <CameraIcon />
+        {isLoading ? <Spinner /> : <CameraIcon />}
         <SelectValue
           placeholder={
-            devices.length === 0 ? "No camera found" : "Select a camera"
+            isLoading
+              ? "Loading camera ..."
+              : devices.length === 0
+                ? "No camera found"
+                : "Select a camera"
           }
         />
       </SelectTrigger>
