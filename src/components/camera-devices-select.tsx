@@ -1,7 +1,7 @@
 "use client";
 
 import { CameraIcon } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { toast } from "sonner";
 import {
   Select,
@@ -31,12 +31,6 @@ export const CameraDeviceSelect = ({
     onError: toast.error,
   });
 
-  useEffect(() => {
-    if (devices.length > 0 && !deviceId) {
-      onSelect(devices[0].deviceId);
-    }
-  }, [devices, deviceId, onSelect]);
-
   const cameraItems = useMemo(() => {
     return devices.map((c, index) => ({
       label: c.label || `Camera ${index + 1}`,
@@ -62,7 +56,7 @@ export const CameraDeviceSelect = ({
               ? "Loading camera ..."
               : devices.length === 0
                 ? "No camera found"
-                : "Select a camera"
+                : "Default camera"
           }
         />
       </SelectTrigger>

@@ -1,7 +1,6 @@
 "use client";
 
 import { BotIcon } from "lucide-react";
-import { useEffect } from "react";
 import {
   Select,
   SelectContent,
@@ -31,10 +30,6 @@ export const ModelSelect = ({
   disabled = false,
   className = "w-[160px]",
 }: ModelSelectProps) => {
-  useEffect(() => {
-    if (!model) onSelect("lightning");
-  }, [model, onSelect]);
-
   return (
     <Select
       items={models}
@@ -44,7 +39,7 @@ export const ModelSelect = ({
     >
       <SelectTrigger className={className}>
         <BotIcon />
-        <SelectValue placeholder={"Select a model"} />
+        <SelectValue placeholder={"Default model"} />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false} side="bottom">
         <SelectGroup>
