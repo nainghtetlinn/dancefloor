@@ -41,14 +41,15 @@ export function AudioMiniWaveForm({
     const ws = WaveSurfer.create({
       container: containerRef.current,
       height: 48,
-      normalize: true,
+      barWidth: 2,
+      barRadius: 12,
       cursorWidth: 1,
       waveColor: "oklch(0.711 0.019 323.02)", // --muted-foreground
       progressColor: "oklch(0.452 0.211 324.591)", // --primary
       cursorColor: "oklch(0.858 0.135 199)", // --accent
+      normalize: true,
       dragToSeek: true,
       hideScrollbar: true,
-      fillParent: true,
       autoScroll: false,
       plugins: [
         Hover.create({
