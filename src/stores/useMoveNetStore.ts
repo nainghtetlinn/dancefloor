@@ -1,0 +1,183 @@
+"use client";
+
+import * as tf from "@tensorflow/tfjs";
+import { create } from "zustand";
+
+export type ModelVariant = "lightning" | "thunder";
+
+/**
+ * @summary 17 keypoints with x, y, and confidence
+ * @description [y, x, score][]
+ */
+export type Keypoints = [y: number, x: number, score: number][];
+
+const MODEL_CONFIGS = {
+  lightning: {
+    dim: 192,
+    uri: "/movenet-tfjs-singlepose-lightning-v4/model.json",
+  },
+  thunder: {
+    dim: 256,
+    uri: "/movenet-tfjs-singlepose-thunder-v4/model.json",
+  },
+} as const;
+
+const NUM_KEYPOINTS = 17;
+
+export interface MoveNetData {
+  modelType: ModelVariant | null;
+  detector: tf.GraphModel | null;
+  isLoading: boolean;
+  error: string | null;
+}
+
+export interface MoveNetActions {
+  loadModel: (targetType: ModelVariant) => Promise<void>;
+  detectFrame: (video: HTMLVideoElement) => Promise<Keypoints | null>;
+}
+
+export type MoveNetStore = MoveNetData & MoveNetActions;
+
+export const DEFAULT_VALUES: MoveNetData = {
+  modelType: null,
+  detector: null,
+  isLoading: false,
+  error: null,
+};
+
+interface CropCache {
+  w: number;
+  h: number;
+  box: [number, number, number, number];
+  boxTensor: tf.Tensor2D;
+  boxIndTensor: tf.Tensor1D;
+}
+
+let cropCache: CropCache | null = null;
+
+function getOrUpdateCropCache(w: number, h: number): CropCache {
+  if (cropCache && cropCache.w === w && cropCache.h === h) {
+    return cropCache;
+  }
+
+  if (cropCache) {
+    cropCache.boxTensor.dispose();
+    cropCache.boxIndTensor.dispose();
+  }
+
+  // Letterbox/pillarbox normalized coordinates to preserve 1:1 aspect ratio
+  const box: [number, number, number, number] =
+    w > h
+      ? [(h - w) / (2 * h), 0, (h + w) / (2 * h), 1]
+      : [0, (w - h) / (2 * w), 1, (w + h) / (2 * w)];
+
+  cropCache = {
+    w,
+    h,
+    box,
+    boxTensor: tf.tensor2d([box], [1, 4]),
+    boxIndTensor: tf.tensor1d([0], "int32"),
+  };
+
+  return cropCache;
+}
+
+export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
+  ...DEFAULT_VALUES,
+
+  loadModel: async (targetType) => {
+    const { detector: oldDetector, modelType, isLoading } = get();
+
+    if (isLoading || (oldDetector && modelType === targetType)) return;
+
+    const config = MODEL_CONFIGS[targetType];
+
+    set({
+      isLoading: true,
+      error: null,
+      modelType: targetType,
+    });
+
+    try {
+      if (tf.getBackend() !== "webgl") {
+        await tf.setBackend("webgl");
+      }
+      await tf.ready();
+
+      if (oldDetector) {
+        oldDetector.dispose();
+      }
+
+      const newDetector = await tf.loadGraphModel(config.uri);
+
+      const warm = tf.tidy(() => {
+        const dummy = tf.zeros([1, config.dim, config.dim, 3], "int32");
+        return newDetector.execute(dummy) as tf.Tensor;
+      });
+      await warm.data();
+      warm.dispose();
+
+      set({
+        detector: newDetector,
+        isLoading: false,
+      });
+
+      console.log("Model loaded:", targetType);
+    } catch (err) {
+      console.error("Model failed to load:", err);
+      set({
+        detector: null,
+        isLoading: false,
+        error:
+          err instanceof Error ? err.message : "Failed to load MoveNet model",
+      });
+    }
+  },
+
+  detectFrame: async (video) => {
+    const { detector, modelType, isLoading } = get();
+
+    if (!detector || !modelType || isLoading || video.readyState < 2)
+      return null;
+
+    const { videoWidth: w, videoHeight: h } = video;
+    if (w === 0 || h === 0) return null;
+
+    const { dim } = MODEL_CONFIGS[modelType];
+
+    try {
+      const { box, boxTensor, boxIndTensor } = getOrUpdateCropCache(w, h);
+
+      const output = tf.tidy(() => {
+        const input = tf.browser.fromPixels(video);
+        const batched = tf.expandDims(input, 0) as tf.Tensor4D;
+        const cropped = tf.image
+          .cropAndResize(batched, boxTensor, boxIndTensor, [dim, dim])
+          .toInt();
+
+        return detector.execute(cropped) as tf.Tensor;
+      });
+
+      const data = await output.data();
+
+      const [y1, x1, y2, x2] = box;
+      const boxH = y2 - y1;
+      const boxW = x2 - x1;
+
+      const keypoints: Keypoints = new Array(NUM_KEYPOINTS);
+      for (let i = 0; i < NUM_KEYPOINTS; i++) {
+        const offset = i * 3;
+        keypoints[i] = [
+          y1 + data[offset] * boxH,
+          x1 + data[offset + 1] * boxW,
+          data[offset + 2],
+        ];
+      }
+
+      return keypoints;
+    } catch (err) {
+      console.error("Detection error:", err);
+      return null;
+    }
+  },
+}));

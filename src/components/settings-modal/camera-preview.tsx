@@ -2,7 +2,7 @@ import { Camera, CameraOff, Settings } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 interface CameraPreviewProps {
-  deviceId: string;
+  deviceId: string | null;
   mirror?: boolean;
 }
 
@@ -10,6 +10,7 @@ export function CameraPreview({ deviceId, mirror = true }: CameraPreviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [isStreamActive, setIsStreamActive] = useState(false);
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -18,21 +19,22 @@ export function CameraPreview({ deviceId, mirror = true }: CameraPreviewProps) {
       }
       streamRef.current = null;
     }
+    setIsStreamActive(false);
   }, []);
 
   const startStream = useCallback(async () => {
     stopStream();
 
-    if (!deviceId) return;
-
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: deviceId } },
+        // Pass `true` to use the system default camera when deviceId is null/undefined
+        video: deviceId ? { deviceId: { exact: deviceId } } : true,
         audio: false,
       });
 
       streamRef.current = stream;
       setPermissionDenied(false);
+      setIsStreamActive(true);
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -98,15 +100,15 @@ export function CameraPreview({ deviceId, mirror = true }: CameraPreviewProps) {
           </div>
 
           <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold text-foreground">
+            <h3 className="font-semibold text-foreground text-sm">
               Camera permission is required
             </h3>
-            <p className="max-w-xs text-xs text-muted-foreground">
+            <p className="max-w-xs text-muted-foreground text-xs">
               Your camera is needed to track movement and play the game.
             </p>
           </div>
 
-          <div className="w-full max-w-sm rounded-md border border-border/60 bg-background/60 p-3 text-left text-xs text-muted-foreground shadow-sm backdrop-blur">
+          <div className="w-full max-w-sm rounded-md border border-border/60 bg-background/60 p-3 text-left text-muted-foreground text-xs shadow-sm backdrop-blur">
             <div className="mb-1 flex items-center gap-1.5 font-medium text-foreground">
               <Settings className="size-3.5" />
               <span>How to enable:</span>
@@ -125,18 +127,23 @@ export function CameraPreview({ deviceId, mirror = true }: CameraPreviewProps) {
             </ol>
           </div>
         </div>
-      ) : deviceId ? (
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          className={`size-full object-cover ${mirror ? "-scale-x-100" : ""}`}
-        />
       ) : (
-        <div className="flex size-full items-center justify-center text-muted-foreground">
-          <Camera className="size-8 opacity-40" />
-        </div>
+        <>
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className={`size-full object-cover ${mirror ? "-scale-x-100" : ""} ${
+              isStreamActive ? "opacity-100" : "opacity-0"
+            }`}
+          />
+          {!isStreamActive && (
+            <div className="absolute inset-0 flex size-full items-center justify-center text-muted-foreground">
+              <Camera className="size-8 opacity-40" />
+            </div>
+          )}
+        </>
       )}
     </div>
   );

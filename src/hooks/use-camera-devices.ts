@@ -30,6 +30,7 @@ export const useCameraDevices = ({
         try {
           const tempStream = await navigator.mediaDevices.getUserMedia({
             video: true,
+            audio: false,
           });
           tempStream.getTracks().forEach((track) => track.stop());
 
