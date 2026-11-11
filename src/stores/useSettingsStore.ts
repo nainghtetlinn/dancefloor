@@ -16,8 +16,7 @@ export interface SettingsData {
   avLatencyOffset: number;
 
   // Graphics / Performance
-  moveNetModel: "lightning" | "thunder";
-  fpsLimit: 30 | 60;
+  moveNetModel: "lightning" | "thunder" | null;
 }
 
 export interface SettingsActions {
@@ -41,8 +40,7 @@ export const DEFAULT_SETTINGS: Readonly<SettingsData> = {
   sfxVolume: 60,
   muted: false,
   avLatencyOffset: 0,
-  moveNetModel: "lightning",
-  fpsLimit: 60,
+  moveNetModel: null,
 };
 
 export const useSettingsStore = create<SettingsStore>()(
@@ -63,8 +61,15 @@ export const useSettingsStore = create<SettingsStore>()(
 
       // Persist only settings values, stripping out action methods
       partialize: (state) => {
-        const { setSetting, updateSettings, resetSettings, ...data } = state;
-        return data;
+        return {
+          cameraDeviceId: state.cameraDeviceId,
+          mirrorCamera: state.mirrorCamera,
+          musicVolume: state.musicVolume,
+          sfxVolume: state.sfxVolume,
+          muted: state.muted,
+          avLatencyOffset: state.avLatencyOffset,
+          moveNetModel: state.moveNetModel,
+        } as Partial<SettingsData>;
       },
     },
   ),
