@@ -45,7 +45,7 @@ export function AudioMiniWaveForm({
       cursorWidth: 1,
       waveColor: "oklch(0.711 0.019 323.02)", // --muted-foreground
       progressColor: "oklch(0.452 0.211 324.591)", // --primary
-      cursorColor: "oklch(0.858 0.135 199)",
+      cursorColor: "oklch(0.858 0.135 199)", // --accent
       dragToSeek: true,
       hideScrollbar: true,
       fillParent: true,
