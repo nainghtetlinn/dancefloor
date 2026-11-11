@@ -17,6 +17,7 @@ export interface SettingsData {
 
   // Graphics / Performance
   moveNetModel: "lightning" | "thunder" | null;
+  threshold: number;
 }
 
 export interface SettingsActions {
@@ -41,6 +42,7 @@ export const DEFAULT_SETTINGS: Readonly<SettingsData> = {
   muted: false,
   avLatencyOffset: 0,
   moveNetModel: null,
+  threshold: 0.3,
 };
 
 export const useSettingsStore = create<SettingsStore>()(

@@ -1,10 +1,11 @@
 "use client";
 
 import { FlipHorizontal, Video, VideoOff } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { CameraDeviceSelect } from "@/components/camera-devices-select";
 import { ModelSelect } from "@/components/model-select";
 import { PoseCanvas } from "@/components/pose-canvas";
+import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import useAnimationFrame from "@/hooks/use-animation-frame";
 import { useDraw } from "@/hooks/use-draw";
@@ -24,6 +25,7 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
   const mirrorCamera = useSettingsStore((state) => state.mirrorCamera);
 
   const moveNetModel = useSettingsStore((state) => state.moveNetModel);
+  const threshold = useSettingsStore((state) => state.threshold);
 
   const setSetting = useSettingsStore((state) => state.setSetting);
 
@@ -43,6 +45,7 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
 
   const { canvasRef, draw, clean } = useDraw(width, height, {
     mirror: mirrorCamera,
+    threshold,
   });
 
   const isRunningRef = useRef(false);
@@ -86,21 +89,20 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
     }
   });
 
-  const startDetection = () => {
+  const startDetection = useCallback(() => {
     if (isRunningRef.current) return;
     isRunningRef.current = true;
     elapsedRef.current = 0;
     lastVideoTimeRef.current = -1;
     start();
-  };
+  }, [start]);
 
-  const stopDetection = () => {
+  const stopDetection = useCallback(() => {
     isRunningRef.current = false;
     stop();
     clean();
-  };
+  }, [stop, clean]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: <explanation>
   useEffect(() => {
     if (isWebcamEnable && loadedModel && !isModelLoading) {
       startDetection();
@@ -111,18 +113,24 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
     return () => {
       stopDetection();
     };
-  }, [isWebcamEnable, loadedModel, isModelLoading, clean]);
+  }, [
+    isWebcamEnable,
+    loadedModel,
+    isModelLoading,
+    startDetection,
+    stopDetection,
+  ]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: <explanation>
   useEffect(() => {
     return () => {
       stopDetection();
       disable();
     };
-  }, [disable, clean]);
+  }, [stopDetection, disable]);
 
   return (
     <div>
+      {/* Toolbar */}
       <div className="flex items-center gap-2 py-2">
         <Toggle
           variant={"outline"}
@@ -132,7 +140,6 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
               enable(cameraDeviceId ?? undefined);
               if (!loadedModel) loadModel(moveNetModel ?? "lightning");
             } else {
-              stopDetection();
               disable();
             }
           }}
@@ -165,6 +172,28 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
         />
       </div>
 
+      {/* Threshold slider */}
+      <div className="flex items-center gap-3 py-2">
+        <span className="shrink-0 text-muted-foreground text-xs">
+          Threshold
+        </span>
+        <Slider
+          min={0}
+          max={1}
+          step={0.01}
+          value={[threshold]}
+          onValueChange={(val) =>
+            setSetting("threshold", Array.isArray(val) ? val[0] : val)
+          }
+          className="flex-1"
+          aria-label="Keypoint confidence threshold"
+        />
+        <span className="w-8 text-right font-mono text-muted-foreground text-xs tabular-nums">
+          {threshold.toFixed(2)}
+        </span>
+      </div>
+
+      {/* Video container */}
       <div className="relative">
         <PoseCanvas videoRef={videoRef} canvasRef={canvasRef} />
 
