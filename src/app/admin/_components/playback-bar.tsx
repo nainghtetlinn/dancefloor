@@ -2,16 +2,10 @@
 
 import { Music, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { formatTime } from "@/lib/utils";
 import { useStudioStore } from "../lib/useStudioStore";
 
-function formatTime(seconds: number) {
-  if (Number.isNaN(seconds) || seconds < 0) return "0:00";
-  const minutes = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${minutes}:${secs.toString().padStart(2, "0")}`;
-}
-
-export const Controller = () => {
+export const PlaybackBar = () => {
   const title = useStudioStore((s) => s.title);
   const artist = useStudioStore((s) => s.artist);
   const isPlaying = useStudioStore((s) => s.isPlaying);
@@ -32,9 +26,8 @@ export const Controller = () => {
       </div>
 
       <div className="flex items-center gap-2">
-        <p className="text-xs">
-          <span className="text-muted-foreground">{formatTime(duration)}</span>{" "}
-          / {formatTime(currentTime)}
+        <p className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
+          {formatTime(currentTime)} / {formatTime(duration)}
         </p>
         <Button size={"icon"} variant={"outline"} onClick={restart}>
           <RotateCcw />

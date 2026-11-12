@@ -6,13 +6,7 @@ import WaveSurfer from "wavesurfer.js";
 import Hover from "wavesurfer.js/dist/plugins/hover.esm.js";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-
-function formatTime(seconds: number) {
-  if (Number.isNaN(seconds) || seconds < 0) return "0:00";
-  const minutes = Math.floor(seconds / 60);
-  const secondsRemainder = Math.floor(seconds % 60);
-  return `${minutes}:${secondsRemainder.toString().padStart(2, "0")}`;
-}
+import { formatTime } from "@/lib/utils";
 
 export function AudioMiniWaveForm({
   name,
@@ -102,9 +96,9 @@ export function AudioMiniWaveForm({
           {name}
         </p>
         <div className="flex shrink-0 items-center gap-2">
-          <div className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
+          <p className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
             {formatTime(currentTime)} / {formatTime(duration)}
-          </div>
+          </p>
           <Button
             size={"icon"}
             variant={"secondary"}
