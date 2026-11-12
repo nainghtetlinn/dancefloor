@@ -1,3 +1,5 @@
+"use client";
+
 import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { useAudioStore } from "../lib/useAudioStore";
 import { AudioDropzone } from "./audio-dropzone";
 
 const audioSchema = z.object({
@@ -24,13 +27,10 @@ const audioSchema = z.object({
 });
 
 type AudioType = z.input<typeof audioSchema>;
-type AudioValue = z.output<typeof audioSchema>;
 
-export const AudioUpload = ({
-  onUpload,
-}: {
-  onUpload: (val: AudioValue) => void;
-}) => {
+export const AudioUploadCard = () => {
+  const uploadAudio = useAudioStore((s) => s.uploadAudio);
+
   const form = useForm({
     defaultValues: {
       audio: undefined as unknown as File,
@@ -41,7 +41,7 @@ export const AudioUpload = ({
       onSubmit: audioSchema,
     },
     onSubmit: async ({ value }) => {
-      onUpload(value);
+      uploadAudio(value);
     },
   });
 

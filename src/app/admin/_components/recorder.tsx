@@ -1,17 +1,16 @@
 "use client";
 
-import { FlipHorizontal, Video, VideoOff } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
-import { CameraDeviceSelect } from "@/components/camera-devices-select";
-import { ModelSelect } from "@/components/model-select";
 import { PoseCanvas } from "@/components/pose-canvas";
-import { Slider } from "@/components/ui/slider";
-import { Toggle } from "@/components/ui/toggle";
 import useAnimationFrame from "@/hooks/use-animation-frame";
 import { useDraw } from "@/hooks/use-draw";
 import { useWebcam } from "@/hooks/use-webcam";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useAudioStore } from "../lib/useAudioStore";
+import { useRecordingStore } from "../lib/useRecordingStore";
+import { RecordButton } from "./record-button";
+import { RecorderToolbar } from "./recorder-toolbar";
 
 interface Props {
   width?: number;
@@ -21,25 +20,28 @@ interface Props {
 const FPS_INTERVAL = 1000 / 30;
 
 export const Recorder = ({ width = 640, height = 480 }: Props) => {
-  const cameraDeviceId = useSettingsStore((state) => state.cameraDeviceId);
-  const mirrorCamera = useSettingsStore((state) => state.mirrorCamera);
+  const cameraDeviceId = useSettingsStore((s) => s.cameraDeviceId);
+  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const moveNetModel = useSettingsStore((s) => s.moveNetModel);
+  const threshold = useSettingsStore((s) => s.threshold);
 
-  const moveNetModel = useSettingsStore((state) => state.moveNetModel);
-  const threshold = useSettingsStore((state) => state.threshold);
+  const isModelLoading = useMoveNetStore((s) => s.isLoading);
+  const isModelReady = useMoveNetStore((s) => s.isReady);
+  const loadModel = useMoveNetStore((s) => s.loadModel);
+  const detectFrame = useMoveNetStore((s) => s.detectFrame);
 
-  const setSetting = useSettingsStore((state) => state.setSetting);
+  const currentTime = useAudioStore((s) => s.currentTime);
 
-  const isModelLoading = useMoveNetStore((state) => state.isLoading);
-  const loadedModel = useMoveNetStore((state) => state.modelType);
-  const loadModel = useMoveNetStore((state) => state.loadModel);
-  const detectFrame = useMoveNetStore((state) => state.detectFrame);
+  const status = useRecordingStore((s) => s.status);
+  const countdown = useRecordingStore((s) => s.countdown);
+  const pushFrame = useRecordingStore((s) => s.pushFrame);
 
   const {
     videoRef,
     isEnable: isWebcamEnable,
     isError: isWebcamError,
-    enable,
-    disable,
+    enable: enableWebcam,
+    disable: disableWebcam,
     changeDevice,
   } = useWebcam(width, height);
 
@@ -48,10 +50,15 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
     threshold,
   });
 
-  const isRunningRef = useRef(false);
-  const elapsedRef = useRef(0);
-  const lastVideoTimeRef = useRef(-1);
-  const isDetectingRef = useRef(false);
+  const elapsedRef = useRef(0); // frame-rate limiter
+  const lastVideoTimeRef = useRef(-1); // to ensure detectFrame only runs when a new video frame is actually available
+  const isRunningRef = useRef(false); // avoids stale closures inside the animation loop, and acts as an async cancellation flag for in-flight detections.
+  const isDetectingRef = useRef(false); // to prevent overlapping asynchronous detectFrame calls
+  const isRecordingRef = useRef(false);
+  const currentTimeRef = useRef(currentTime);
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
 
   const { start, stop } = useAnimationFrame(async (deltaTime) => {
     if (!isRunningRef.current) return;
@@ -83,6 +90,13 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
 
       if (keypoints) {
         draw(keypoints);
+
+        if (isRecordingRef.current) {
+          pushFrame({
+            audioTimestamp: currentTimeRef.current,
+            keypoints,
+          });
+        }
       }
     } finally {
       isDetectingRef.current = false;
@@ -103,99 +117,80 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
     clean();
   }, [stop, clean]);
 
+  const handleRecordingStart = () => {
+    isRecordingRef.current = true;
+  };
+
+  const handleRecordingStop = () => {
+    isRecordingRef.current = false;
+  };
+
+  const handleEnsureCamera = async () => {
+    if (!isWebcamEnable) {
+      await enableWebcam(cameraDeviceId ?? undefined);
+    }
+    if (!isModelReady) {
+      await loadModel(moveNetModel ?? "lightning");
+    }
+  };
+
+  const handleToggleWebcam = (enabled: boolean) => {
+    if (enabled) {
+      enableWebcam(cameraDeviceId ?? undefined);
+    } else {
+      disableWebcam();
+    }
+  };
+
   useEffect(() => {
-    if (isWebcamEnable && loadedModel && !isModelLoading) {
+    return () => {
+      stopDetection();
+      disableWebcam();
+    };
+  }, [stopDetection, disableWebcam]);
+
+  useEffect(() => {
+    if (isWebcamEnable) {
       startDetection();
     } else {
       stopDetection();
     }
-
-    return () => {
-      stopDetection();
-    };
-  }, [
-    isWebcamEnable,
-    loadedModel,
-    isModelLoading,
-    startDetection,
-    stopDetection,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      stopDetection();
-      disable();
-    };
-  }, [stopDetection, disable]);
+  }, [isWebcamEnable, startDetection, stopDetection]);
 
   return (
     <div>
-      {/* Toolbar */}
-      <div className="flex items-center gap-2 py-2">
-        <Toggle
-          variant={"outline"}
-          pressed={isWebcamEnable}
-          onPressedChange={(e) => {
-            if (e) {
-              enable(cameraDeviceId ?? undefined);
-              if (!loadedModel) loadModel(moveNetModel ?? "lightning");
-            } else {
-              disable();
-            }
-          }}
-        >
-          {isWebcamEnable ? <Video /> : <VideoOff />} Camera
-        </Toggle>
-        <Toggle
-          variant={"outline"}
-          pressed={mirrorCamera}
-          onPressedChange={(e) => setSetting("mirrorCamera", e)}
-        >
-          <FlipHorizontal />
-          Flip / Mirror
-        </Toggle>
-        <CameraDeviceSelect
-          deviceId={cameraDeviceId}
-          onSelect={(deviceId) => {
-            setSetting("cameraDeviceId", deviceId);
-            changeDevice(deviceId);
-          }}
-          className="grow"
-        />
-        <ModelSelect
-          disabled={isModelLoading}
-          model={moveNetModel}
-          onSelect={(model) => {
-            setSetting("moveNetModel", model);
-            loadModel(model);
-          }}
-        />
-      </div>
-
-      {/* Threshold slider */}
-      <div className="flex items-center gap-3 py-2">
-        <span className="shrink-0 text-muted-foreground text-xs">
-          Threshold
-        </span>
-        <Slider
-          min={0}
-          max={1}
-          step={0.01}
-          value={[threshold]}
-          onValueChange={(val) =>
-            setSetting("threshold", Array.isArray(val) ? val[0] : val)
-          }
-          className="flex-1"
-          aria-label="Keypoint confidence threshold"
-        />
-        <span className="w-8 text-right font-mono text-muted-foreground text-xs tabular-nums">
-          {threshold.toFixed(2)}
-        </span>
-      </div>
+      <RecorderToolbar
+        isWebcamEnable={isWebcamEnable}
+        onToggleWebcam={handleToggleWebcam}
+        onChangeDevice={changeDevice}
+      />
 
       {/* Video container */}
       <div className="relative">
         <PoseCanvas videoRef={videoRef} canvasRef={canvasRef} />
+
+        {/* Countdown overlay */}
+        {status === "countdown" && (
+          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/50">
+            <span
+              key={countdown}
+              className="font-bold text-8xl text-white"
+              style={{
+                animation: "countdown-pulse 0.9s ease-out forwards",
+              }}
+            >
+              {countdown}
+            </span>
+          </div>
+        )}
+
+        {/* Recording indicator */}
+        {status === "recording" && (
+          <div className="pointer-events-none absolute top-3 right-3 z-20 flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1">
+            <span className="size-2 animate-pulse rounded-full bg-destructive" />
+            <span className="font-mono text-white text-xs">REC</span>
+          </div>
+        )}
 
         {!isModelLoading && !isWebcamEnable && !isWebcamError && (
           <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
@@ -209,9 +204,17 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
         )}
         {isModelLoading && (
           <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
-            Loading {moveNetModel || "default model"} ...
+            Loading model ...
           </p>
         )}
+      </div>
+
+      <div className="flex items-center justify-center py-2">
+        <RecordButton
+          onRecordingStart={handleRecordingStart}
+          onRecordingStop={handleRecordingStop}
+          onEnsureCamera={handleEnsureCamera}
+        />
       </div>
     </div>
   );

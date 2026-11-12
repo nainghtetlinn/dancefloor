@@ -3,17 +3,17 @@
 import { Music, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/utils";
-import { useStudioStore } from "../lib/useStudioStore";
+import { useAudioStore } from "../lib/useAudioStore";
 
 export const PlaybackBar = () => {
-  const title = useStudioStore((s) => s.title);
-  const artist = useStudioStore((s) => s.artist);
-  const isPlaying = useStudioStore((s) => s.isPlaying);
-  const currentTime = useStudioStore((s) => s.currentTime);
-  const duration = useStudioStore((s) => s.duration);
-  const play = useStudioStore((s) => s.play);
-  const pause = useStudioStore((s) => s.pause);
-  const restart = useStudioStore((s) => s.restart);
+  const title = useAudioStore((s) => s.title);
+  const artist = useAudioStore((s) => s.artist);
+  const isPlaying = useAudioStore((s) => s.isPlaying);
+  const currentTime = useAudioStore((s) => s.currentTime);
+  const duration = useAudioStore((s) => s.duration);
+  const play = useAudioStore((s) => s.play);
+  const pause = useAudioStore((s) => s.pause);
+  const restart = useAudioStore((s) => s.restart);
 
   return (
     <div className="flex items-center justify-between p-2">

@@ -28,6 +28,7 @@ export interface MoveNetData {
   modelType: ModelVariant | null;
   detector: tf.GraphModel | null;
   isLoading: boolean;
+  isReady: boolean;
   error: string | null;
 }
 
@@ -42,6 +43,7 @@ export const DEFAULT_VALUES: MoveNetData = {
   modelType: null,
   detector: null,
   isLoading: false,
+  isReady: false,
   error: null,
 };
 
@@ -94,6 +96,7 @@ export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
 
     set({
       isLoading: true,
+      isReady: false,
       error: null,
       modelType: targetType,
     });
@@ -120,6 +123,7 @@ export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
       set({
         detector: newDetector,
         isLoading: false,
+        isReady: true,
       });
 
       console.log("Model loaded:", targetType);
@@ -135,9 +139,9 @@ export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
   },
 
   detectFrame: async (video) => {
-    const { detector, modelType, isLoading } = get();
+    const { detector, modelType, isReady } = get();
 
-    if (!detector || !modelType || isLoading || video.readyState < 2)
+    if (!isReady || !detector || !modelType || video.readyState < 2)
       return null;
 
     const { videoWidth: w, videoHeight: h } = video;

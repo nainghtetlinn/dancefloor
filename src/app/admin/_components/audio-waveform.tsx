@@ -2,12 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useStudioStore } from "../lib/useStudioStore";
+import { useAudioStore } from "../lib/useAudioStore";
 
 export const AudioWaveform = () => {
-  const audio = useStudioStore((state) => state.audio);
-  const setupWavesurfer = useStudioStore((state) => state.setupWavesurfer);
-  const destroyWavesurfer = useStudioStore((state) => state.destroyWavesurfer);
+  const audio = useAudioStore((s) => s.audio);
+  const setupWavesurfer = useAudioStore((s) => s.setupWavesurfer);
+  const destroyWavesurfer = useAudioStore((s) => s.destroyWavesurfer);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(true);

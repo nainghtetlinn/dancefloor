@@ -7,7 +7,7 @@ import TimelinePlugin from "wavesurfer.js/dist/plugins/timeline.js";
 import ZoomPlugin from "wavesurfer.js/dist/plugins/zoom.js";
 import { create } from "zustand";
 
-export interface StudioData {
+export interface AudioData {
   ws: WaveSurfer | null;
   regions: ReturnType<typeof RegionsPlugin.create> | null;
 
@@ -19,7 +19,7 @@ export interface StudioData {
   currentTime: number;
 }
 
-export interface StudioActions {
+export interface AudioActions {
   uploadAudio: (val: { audio: File; title: string; artist: string }) => void;
   setupWavesurfer: (
     container: HTMLDivElement,
@@ -34,9 +34,9 @@ export interface StudioActions {
   restart: () => void;
 }
 
-export type StudioStore = StudioData & StudioActions;
+export type AudioStore = AudioData & AudioActions;
 
-export const DEFAULT_VALUES: Readonly<StudioData> = {
+export const DEFAULT_VALUES: Readonly<AudioData> = {
   ws: null,
   regions: null,
   audio: null,
@@ -47,7 +47,7 @@ export const DEFAULT_VALUES: Readonly<StudioData> = {
   currentTime: 0,
 };
 
-export const useStudioStore = create<StudioStore>((set, get) => ({
+export const useAudioStore = create<AudioStore>((set, get) => ({
   ...DEFAULT_VALUES,
   uploadAudio: (val) => {
     set({ ...val, isPlaying: false, currentTime: 0 });
@@ -94,7 +94,14 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     });
 
     ws.on("decode", (duration) => set({ duration }));
-    ws.on("timeupdate", (currentTime) => set({ currentTime }));
+    let lastUpdate = 0;
+    ws.on("timeupdate", (currentTime) => {
+      const now = performance.now();
+      if (now - lastUpdate > 100) {
+        set({ currentTime });
+        lastUpdate = now;
+      }
+    });
     ws.on("play", () => set({ isPlaying: true }));
     ws.on("pause", () => set({ isPlaying: false }));
     ws.on("finish", () => {
@@ -105,9 +112,6 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
       onReady?.(ws, regions);
     });
 
-    /**
-     * Load audio
-     */
     ws.loadBlob(audio);
 
     set({ ws, regions });
