@@ -26,7 +26,6 @@ export interface RecordingData {
 export interface RecordingActions {
   startCountdown: () => void;
   tickCountdown: () => void;
-  startRecording: () => void;
   pushFrame: (frame: RecordedFrame) => void;
   stopRecording: () => void;
   cancelRecording: () => void;
@@ -60,10 +59,6 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
     } else {
       set({ countdown: next });
     }
-  },
-
-  startRecording: () => {
-    set({ status: "recording", pendingFrames: [] });
   },
 
   pushFrame: (frame) => {
