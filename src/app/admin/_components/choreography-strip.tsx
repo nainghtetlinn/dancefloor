@@ -1,12 +1,11 @@
 "use client";
 
-import { Pause, Play, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { drawPose } from "@/hooks/use-draw";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useAudioStore } from "../lib/useAudioStore";
 import { type RecordedTake, useRecordingStore } from "../lib/useRecordingStore";
 
 // ── Preview canvas (aspect-ratio matches recording: 4:3) ──────────────────────
@@ -61,91 +60,11 @@ function TakePreview({
   );
 }
 
-// ── Playback hook: animates a take synced to WaveSurfer ───────────────────────
-
-function useTakePlayback(take: RecordedTake) {
-  const ws = useAudioStore((s) => s.ws);
-  const play = useAudioStore((s) => s.play);
-  const pause = useAudioStore((s) => s.pause);
-
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [activeFrameIndex, setActiveFrameIndex] = useState<number>(
-    Math.floor(take.frames.length / 2),
-  );
-
-  const rafRef = useRef<number | null>(null);
-  const isPlayingRef = useRef(false);
-
-  const stopPlayback = useCallback(() => {
-    isPlayingRef.current = false;
-    setIsPlaying(false);
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    pause();
-  }, [pause]);
-
-  const startPlayback = useCallback(() => {
-    if (!ws || take.frames.length === 0) return;
-
-    const startTs = take.frames[0].audioTimestamp;
-    const endTs = take.frames[take.frames.length - 1].audioTimestamp;
-
-    ws.setTime(startTs);
-    play();
-    isPlayingRef.current = true;
-    setIsPlaying(true);
-
-    const tick = () => {
-      if (!isPlayingRef.current) return;
-
-      const current = ws.getCurrentTime();
-
-      // Stop when we've passed the last frame
-      if (current >= endTs + 0.1) {
-        stopPlayback();
-        return;
-      }
-
-      // Find the closest frame to current time
-      let best = 0;
-      let bestDelta = Math.abs(take.frames[0].audioTimestamp - current);
-      for (let i = 1; i < take.frames.length; i++) {
-        const d = Math.abs(take.frames[i].audioTimestamp - current);
-        if (d < bestDelta) {
-          bestDelta = d;
-          best = i;
-        }
-      }
-      setActiveFrameIndex(best);
-
-      rafRef.current = requestAnimationFrame(tick);
-    };
-
-    rafRef.current = requestAnimationFrame(tick);
-  }, [ws, take, play, stopPlayback]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      isPlayingRef.current = false;
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-      }
-    };
-  }, []);
-
-  return { isPlaying, activeFrameIndex, startPlayback, stopPlayback };
-}
-
 // ── Single take card ──────────────────────────────────────────────────────────
 
 function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
   const selectTake = useRecordingStore((s) => s.selectTake);
   const deleteTake = useRecordingStore((s) => s.deleteTake);
-  const { isPlaying, activeFrameIndex, startPlayback, stopPlayback } =
-    useTakePlayback(take);
 
   const durationSec =
     take.frames.length > 0
@@ -165,10 +84,7 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
       role="button"
       aria-label={`Open take ${index + 1} for editing`}
     >
-      <TakePreview
-        take={take}
-        frameIndex={isPlaying ? activeFrameIndex : undefined}
-      />
+      <TakePreview take={take} />
 
       <div className="flex items-center justify-between gap-1 px-2 py-1.5">
         <span className="text-xs font-medium">Take {index + 1}</span>
@@ -181,24 +97,6 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
           </Badge>
         </div>
       </div>
-
-      {/* Play/Stop button */}
-      <Button
-        size="icon"
-        variant={isPlaying ? "destructive" : "secondary"}
-        className="absolute bottom-10 left-1/2 size-8 -translate-x-1/2 opacity-0 transition-opacity group-hover:opacity-100"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (isPlaying) {
-            stopPlayback();
-          } else {
-            startPlayback();
-          }
-        }}
-        aria-label={isPlaying ? "Stop playback" : "Play take"}
-      >
-        {isPlaying ? <Pause /> : <Play />}
-      </Button>
 
       {/* Delete button — shown on hover */}
       <Button
