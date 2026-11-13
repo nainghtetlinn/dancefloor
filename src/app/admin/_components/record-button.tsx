@@ -1,26 +1,15 @@
 "use client";
 
 import { Circle, Square } from "lucide-react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAudioStore } from "../lib/useAudioStore";
 import { useRecordingStore } from "../lib/useRecordingStore";
 
 interface Props {
-  /**
-   * Called each time the status transitions to "recording" so the
-   * parent can wire up frame-capture.
-   */
   onRecordingStart?: () => void;
-  /**
-   * Called when recording stops (manual stop or audio finish).
-   */
   onRecordingStop?: () => void;
-  /**
-   * Called before the countdown starts so the parent can enable
-   * the camera + load the model if not already active.
-   */
-  onEnsureCamera?: () => Promise<void>;
+  onEnsureCamera?: () => Promise<boolean>;
 }
 
 export function RecordButton({
@@ -28,6 +17,7 @@ export function RecordButton({
   onRecordingStop,
   onEnsureCamera,
 }: Props) {
+  const [isPreparing, setIsPreparing] = useState(false);
   const ws = useAudioStore((s) => s.ws);
   const isPlaying = useAudioStore((s) => s.isPlaying);
   const pause = useAudioStore((s) => s.pause);
@@ -106,6 +96,20 @@ export function RecordButton({
     }
   }, [isPlaying, status, stopRecording, onRecordingStop]);
 
+  const handleRecordClick = async () => {
+    if (isPreparing) return;
+    setIsPreparing(true);
+
+    try {
+      const ready = onEnsureCamera ? await onEnsureCamera() : true;
+      if (!ready) return; // Abort countdown if camera/model failed
+
+      startCountdown();
+    } finally {
+      setIsPreparing(false);
+    }
+  };
+
   // ── Manual stop ──────────────────────────────────────────────────
   const handleStop = useCallback(() => {
     pause();
@@ -145,11 +149,8 @@ export function RecordButton({
     <Button
       size="lg"
       variant="outline"
-      disabled={!ws}
-      onClick={async () => {
-        await onEnsureCamera?.();
-        startCountdown();
-      }}
+      disabled={!ws || isPreparing}
+      onClick={handleRecordClick}
     >
       <Circle
         data-icon="inline-start"

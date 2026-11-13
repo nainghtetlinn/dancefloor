@@ -125,12 +125,27 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
     isRecordingRef.current = false;
   };
 
-  const handleEnsureCamera = async () => {
-    if (!isWebcamEnable) {
-      await enableWebcam(cameraDeviceId ?? undefined);
-    }
-    if (!isModelReady) {
-      await loadModel(moveNetModel ?? "lightning");
+  const handleEnsureCamera = async (): Promise<boolean> => {
+    try {
+      const tasks: Promise<unknown>[] = [];
+
+      if (!isWebcamEnable) {
+        tasks.push(enableWebcam(cameraDeviceId ?? undefined));
+      }
+      if (!isModelReady) {
+        tasks.push(loadModel(moveNetModel ?? "lightning"));
+      }
+
+      await Promise.all(tasks);
+
+      // Verify the video stream actually attached and model is ready
+      const video = videoRef.current;
+      const hasActiveStream = Boolean(video?.srcObject);
+      const modelLoaded = useMoveNetStore.getState().isReady;
+
+      return hasActiveStream && modelLoaded;
+    } catch {
+      return false;
     }
   };
 
