@@ -8,6 +8,7 @@ import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useRecordingStore } from "../lib/useRecordingStore";
 
 interface RecorderToolbarProps {
   isWebcamEnable: boolean;
@@ -27,6 +28,7 @@ export const RecorderToolbar = ({
   const setSetting = useSettingsStore((s) => s.setSetting);
 
   const isModelLoading = useMoveNetStore((s) => s.isLoading);
+  const status = useRecordingStore((s) => s.status);
 
   useEffect(() => {
     useMoveNetStore.getState().loadModel(moveNetModel ?? "lightning");
@@ -36,6 +38,7 @@ export const RecorderToolbar = ({
     <>
       <div className="flex items-center gap-2 py-2">
         <Toggle
+          disabled={status !== "idle"}
           variant="outline"
           pressed={isWebcamEnable}
           onPressedChange={onToggleWebcam}
@@ -44,6 +47,7 @@ export const RecorderToolbar = ({
         </Toggle>
 
         <Toggle
+          disabled={status !== "idle"}
           variant="outline"
           pressed={mirrorCamera}
           onPressedChange={(val) => setSetting("mirrorCamera", val)}
@@ -52,6 +56,7 @@ export const RecorderToolbar = ({
         </Toggle>
 
         <CameraDeviceSelect
+          disabled={status !== "idle"}
           deviceId={cameraDeviceId}
           onSelect={(deviceId) => {
             setSetting("cameraDeviceId", deviceId);
@@ -61,7 +66,7 @@ export const RecorderToolbar = ({
         />
 
         <ModelSelect
-          disabled={isModelLoading}
+          disabled={isModelLoading || status !== "idle"}
           model={moveNetModel}
           onSelect={(model) => {
             setSetting("moveNetModel", model);

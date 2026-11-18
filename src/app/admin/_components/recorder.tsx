@@ -1,7 +1,9 @@
 "use client";
 
+import { Circle, Square } from "lucide-react";
 import { useCallback, useEffect, useRef } from "react";
 import { PoseCanvas } from "@/components/pose-canvas";
+import { Button } from "@/components/ui/button";
 import useAnimationFrame from "@/hooks/use-animation-frame";
 import { useDraw } from "@/hooks/use-draw";
 import { useWebcam } from "@/hooks/use-webcam";
@@ -9,7 +11,6 @@ import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../lib/useAudioStore";
 import { useRecordingStore } from "../lib/useRecordingStore";
-import { RecordButton } from "./record-button";
 import { RecorderToolbar } from "./recorder-toolbar";
 
 interface Props {
@@ -22,15 +23,13 @@ const FPS_INTERVAL = 1000 / 30;
 export const Recorder = ({ width = 640, height = 480 }: Props) => {
   const cameraDeviceId = useSettingsStore((s) => s.cameraDeviceId);
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
-  const moveNetModel = useSettingsStore((s) => s.moveNetModel);
   const threshold = useSettingsStore((s) => s.threshold);
 
   const isModelLoading = useMoveNetStore((s) => s.isLoading);
   const isModelReady = useMoveNetStore((s) => s.isReady);
-  const loadModel = useMoveNetStore((s) => s.loadModel);
   const detectFrame = useMoveNetStore((s) => s.detectFrame);
 
-  const currentTime = useAudioStore((s) => s.currentTime);
+  const ws = useAudioStore((s) => s.ws);
 
   const status = useRecordingStore((s) => s.status);
   const countdown = useRecordingStore((s) => s.countdown);
@@ -54,11 +53,6 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
   const lastVideoTimeRef = useRef(-1); // to ensure detectFrame only runs when a new video frame is actually available
   const isRunningRef = useRef(false); // avoids stale closures inside the animation loop, and acts as an async cancellation flag for in-flight detections.
   const isDetectingRef = useRef(false); // to prevent overlapping asynchronous detectFrame calls
-  const isRecordingRef = useRef(false);
-  const currentTimeRef = useRef(currentTime);
-  useEffect(() => {
-    currentTimeRef.current = currentTime;
-  }, [currentTime]);
 
   const { start, stop } = useAnimationFrame(async (deltaTime) => {
     if (!isRunningRef.current) return;
@@ -91,9 +85,9 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
       if (keypoints) {
         draw(keypoints);
 
-        if (isRecordingRef.current) {
+        if (useRecordingStore.getState().status === "recording") {
           pushFrame({
-            audioTimestamp: currentTimeRef.current,
+            audioTimestamp: useAudioStore.getState().currentTime,
             keypoints,
           });
         }
@@ -103,7 +97,8 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
     }
   });
 
-  const startDetection = useCallback(() => {
+  const startDetection = useCallback(async () => {
+    if (!useMoveNetStore.getState().isReady) return;
     if (isRunningRef.current) return;
     isRunningRef.current = true;
     elapsedRef.current = 0;
@@ -117,37 +112,43 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
     clean();
   }, [stop, clean]);
 
-  const handleRecordingStart = () => {
-    isRecordingRef.current = true;
-  };
-
-  const handleRecordingStop = () => {
-    isRecordingRef.current = false;
-  };
-
-  const handleEnsureCamera = async (): Promise<boolean> => {
-    try {
-      const tasks: Promise<unknown>[] = [];
-
-      if (!isWebcamEnable) {
-        tasks.push(enableWebcam(cameraDeviceId ?? undefined));
-      }
-      if (!isModelReady) {
-        tasks.push(loadModel(moveNetModel ?? "lightning"));
-      }
-
-      await Promise.all(tasks);
-
-      // Verify the video stream actually attached and model is ready
-      const video = videoRef.current;
-      const hasActiveStream = Boolean(video?.srcObject);
-      const modelLoaded = useMoveNetStore.getState().isReady;
-
-      return hasActiveStream && modelLoaded;
-    } catch {
-      return false;
+  const startRecording = useCallback(async () => {
+    if (!isWebcamEnable) {
+      await enableWebcam(cameraDeviceId ?? undefined);
     }
-  };
+
+    await startDetection();
+
+    const { play, pause, restart } = useAudioStore.getState();
+
+    pause();
+    restart();
+
+    const { startCountdown, tickCountdown } = useRecordingStore.getState();
+
+    startCountdown();
+
+    while (useRecordingStore.getState().countdown > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (useRecordingStore.getState().status === "idle") return;
+      tickCountdown();
+    }
+
+    if (useRecordingStore.getState().status === "idle") return;
+
+    pause();
+    restart();
+    play();
+  }, [isWebcamEnable, cameraDeviceId, enableWebcam, startDetection]);
+
+  const stopRecording = useCallback(() => {
+    useAudioStore.getState().pause();
+    useRecordingStore.getState().stopRecording();
+  }, []);
+
+  const cancelRecording = useCallback(() => {
+    useRecordingStore.getState().cancelRecording();
+  }, []);
 
   const handleToggleWebcam = (enabled: boolean) => {
     if (enabled) {
@@ -158,19 +159,29 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
   };
 
   useEffect(() => {
+    if (isWebcamEnable && isModelReady) {
+      startDetection();
+    } else {
+      stopDetection();
+    }
+  }, [isWebcamEnable, isModelReady, startDetection, stopDetection]);
+
+  useEffect(() => {
+    if (!ws) return;
+
+    ws.on("finish", stopRecording);
+
+    return () => {
+      ws.un("finish", stopRecording);
+    };
+  }, [ws, stopRecording]);
+
+  useEffect(() => {
     return () => {
       stopDetection();
       disableWebcam();
     };
   }, [stopDetection, disableWebcam]);
-
-  useEffect(() => {
-    if (isWebcamEnable) {
-      startDetection();
-    } else {
-      stopDetection();
-    }
-  }, [isWebcamEnable, startDetection, stopDetection]);
 
   return (
     <div>
@@ -212,11 +223,13 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
             Camera is off
           </p>
         )}
+
         {isWebcamError && (
           <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
             Failed to access webcam. Please check your permissions.
           </p>
         )}
+
         {isModelLoading && (
           <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
             Loading model ...
@@ -224,12 +237,32 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
         )}
       </div>
 
-      <div className="flex items-center justify-center py-2">
-        <RecordButton
-          onRecordingStart={handleRecordingStart}
-          onRecordingStop={handleRecordingStop}
-          onEnsureCamera={handleEnsureCamera}
-        />
+      <div className="mt-4 flex justify-center">
+        {status === "countdown" ? (
+          <Button size="lg" variant="outline" onClick={cancelRecording}>
+            Cancel
+          </Button>
+        ) : status === "recording" ? (
+          <Button size="lg" variant="destructive" onClick={stopRecording}>
+            <Square data-icon="inline-start" />
+            Stop Recording
+          </Button>
+        ) : (
+          <Button
+            disabled={
+              !ws || isModelLoading || !isModelReady || status !== "idle"
+            }
+            size="lg"
+            variant="outline"
+            onClick={startRecording}
+          >
+            <Circle
+              data-icon="inline-start"
+              className="fill-destructive text-destructive"
+            />
+            Record
+          </Button>
+        )}
       </div>
     </div>
   );

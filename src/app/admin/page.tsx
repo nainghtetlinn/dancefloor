@@ -27,7 +27,7 @@ const Page = () => {
         <aside>
           <Recorder />
         </aside>
-        <aside className="flex-1">
+        <aside className="flex flex-1 flex-col gap-3">
           <PlaybackBar />
           <ChoreographyStrip />
         </aside>

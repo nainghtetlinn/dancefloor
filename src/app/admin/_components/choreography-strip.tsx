@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Trash2, Video } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -120,14 +120,21 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
 export function ChoreographyStrip() {
   const takes = useRecordingStore((s) => s.takes);
 
-  if (takes.length === 0) return null;
+  if (takes.length === 0) {
+    return (
+      <div className="mb-8 flex flex-1 flex-col items-center justify-center space-y-4">
+        <Video className="h-12 w-12 text-muted-foreground" />
+        <p className="text-muted-foreground">No recordings yet.</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="mt-4">
+    <div>
       <p className="mb-2 text-muted-foreground text-xs">
         Recorded takes — click to review &amp; correct keypoints
       </p>
-      <div className="flex gap-3 overflow-x-auto pb-2">
+      <div className="flex flex-wrap gap-3">
         {takes.map((take, i) => (
           <TakeCard key={take.id} take={take} index={i} />
         ))}

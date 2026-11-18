@@ -13,7 +13,7 @@ export interface RecordedTake {
   frames: RecordedFrame[];
 }
 
-export type RecordingStatus = "idle" | "countdown" | "recording" | "done";
+export type RecordingStatus = "idle" | "countdown" | "recording";
 
 export interface RecordingData {
   status: RecordingStatus;
@@ -76,7 +76,7 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
       frames: pendingFrames,
     };
     set((state) => ({
-      status: "done",
+      status: "idle",
       pendingFrames: [],
       takes: [...state.takes, take],
     }));
