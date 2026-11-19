@@ -8,7 +8,7 @@ import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useRecordingStore } from "../lib/useRecordingStore";
+import { useRecordingStore } from "../../lib/useRecordingStore";
 
 interface RecorderToolbarProps {
   isWebcamEnable: boolean;

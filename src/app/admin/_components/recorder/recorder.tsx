@@ -9,8 +9,8 @@ import { useDraw } from "@/hooks/use-draw";
 import { useWebcam } from "@/hooks/use-webcam";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useAudioStore } from "../lib/useAudioStore";
-import { useRecordingStore } from "../lib/useRecordingStore";
+import { useAudioStore } from "../../lib/useAudioStore";
+import { useRecordingStore } from "../../lib/useRecordingStore";
 import { RecorderToolbar } from "./recorder-toolbar";
 
 interface Props {
