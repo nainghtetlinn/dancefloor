@@ -17,7 +17,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useAudioStore } from "../lib/useAudioStore";
+import { useAudioStore } from "../../lib/useAudioStore";
 import { AudioDropzone } from "./audio-dropzone";
 
 const audioSchema = z.object({
@@ -34,8 +34,8 @@ export const AudioUploadCard = () => {
   const form = useForm({
     defaultValues: {
       audio: undefined as unknown as File,
-      title: "",
-      artist: "",
+      title: "Bye Bye Bye",
+      artist: "NSYNC",
     } as AudioType,
     validators: {
       onSubmit: audioSchema,
