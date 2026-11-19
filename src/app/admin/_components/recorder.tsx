@@ -219,19 +219,19 @@ export const Recorder = ({ width = 640, height = 480 }: Props) => {
         )}
 
         {!isModelLoading && !isWebcamEnable && !isWebcamError && (
-          <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60 text-white">
             Camera is off
           </p>
         )}
 
         {isWebcamError && (
-          <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60 text-white">
             Failed to access webcam. Please check your permissions.
           </p>
         )}
 
         {isModelLoading && (
-          <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          <p className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60 text-white">
             Loading model ...
           </p>
         )}
