@@ -3,7 +3,7 @@ import { ModeToggle } from "@/components/mode-toggle";
 
 export const Nav = () => {
   return (
-    <nav className="container fixed inset-x-0 top-0 z-50 mx-auto px-2 lg:px-4">
+    <nav className="container fixed inset-x-0 top-0 z-50 mx-auto bg-background px-2 lg:px-4">
       <div className="flex h-20 w-full items-center justify-between">
         <h4 className="flex items-center gap-1 font-bold text-lg uppercase">
           <span>Dance</span>
