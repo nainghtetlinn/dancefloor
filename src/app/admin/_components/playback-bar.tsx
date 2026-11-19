@@ -4,6 +4,7 @@ import { Music, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/utils";
 import { useAudioStore } from "../lib/useAudioStore";
+import { useRecordingStore } from "../lib/useRecordingStore";
 
 export const PlaybackBar = () => {
   const title = useAudioStore((s) => s.title);
@@ -14,6 +15,7 @@ export const PlaybackBar = () => {
   const play = useAudioStore((s) => s.play);
   const pause = useAudioStore((s) => s.pause);
   const restart = useAudioStore((s) => s.restart);
+  const status = useRecordingStore((s) => s.status);
 
   return (
     <div className="flex items-center justify-between p-2">
@@ -29,10 +31,19 @@ export const PlaybackBar = () => {
         <p className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
           {formatTime(currentTime)} / {formatTime(duration)}
         </p>
-        <Button size={"icon"} variant={"outline"} onClick={restart}>
+        <Button
+          disabled={status !== "idle"}
+          size={"icon"}
+          variant={"outline"}
+          onClick={restart}
+        >
           <RotateCcw />
         </Button>
-        <Button size={"icon"} onClick={isPlaying ? pause : () => play()}>
+        <Button
+          disabled={status !== "idle"}
+          size={"icon"}
+          onClick={isPlaying ? pause : () => play()}
+        >
           {isPlaying ? <Pause /> : <Play />}
         </Button>
       </div>
