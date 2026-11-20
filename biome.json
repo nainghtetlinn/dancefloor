@@ -24,7 +24,10 @@
     "rules": {
       "recommended": true,
       "nursery": {
-        "useSortedClasses": "on"
+        "useSortedClasses": {
+          "level": "warn",
+          "fix": "safe"
+        }
       },
       "suspicious": {
         "useIterableCallbackReturn": "off",
