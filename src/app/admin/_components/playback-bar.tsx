@@ -18,7 +18,7 @@ export const PlaybackBar = () => {
   const status = useRecordingStore((s) => s.status);
 
   return (
-    <div className="flex items-center justify-between p-2">
+    <div className="flex items-center justify-between py-2">
       <div className="flex items-center gap-2">
         <Music size={26} className="text-primary" />
         <div>
