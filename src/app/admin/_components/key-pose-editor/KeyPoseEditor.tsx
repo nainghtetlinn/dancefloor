@@ -77,6 +77,7 @@ export function KeyPoseEditor() {
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
   const ws = useAudioStore((s) => s.ws);
   const regions = useAudioStore((s) => s.regions);
+  const pause = useAudioStore((s) => s.pause);
 
   const selectedTake = takes.find((t) => t.id === selectedTakeId) ?? null;
   const takeIndex = takes.findIndex((t) => t.id === selectedTakeId);
@@ -91,6 +92,11 @@ export function KeyPoseEditor() {
 
   const lastTakeIdRef = useRef<string | null>(null);
   const isSeekingFromWaveSurferRef = useRef(false);
+
+  // Stop any audio playback when entering editor
+  useEffect(() => {
+    pause();
+  }, [pause]);
 
   // Initialize edit copy whenever selected take changes
   useEffect(() => {
@@ -352,7 +358,6 @@ export function KeyPoseEditor() {
           <div className="flex flex-wrap items-center gap-3">
             <Button
               size="icon"
-              variant={isPlaying ? "destructive" : "default"}
               onClick={() => {
                 if (isPlaying) {
                   stopPlayback();

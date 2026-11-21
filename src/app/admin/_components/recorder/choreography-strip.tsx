@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { drawPose } from "@/hooks/use-draw";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useAudioStore } from "../../lib/useAudioStore";
 import {
   type RecordedTake,
   useRecordingStore,
@@ -70,6 +71,7 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
   const deleteTake = useRecordingStore((s) => s.deleteTake);
   const selectTake = useRecordingStore((s) => s.selectTake);
   const selectedTakeId = useRecordingStore((s) => s.selectedTakeId);
+  const pause = useAudioStore((s) => s.pause);
   const isSelected = selectedTakeId === take.id;
 
   const durationSec =
@@ -89,10 +91,17 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
         isSelected && "border-primary shadow-sm ring-2 ring-primary/40",
       )}
       style={{ width: 160 }}
-      onClick={() => selectTake(isSelected ? null : take.id)}
-      onKeyDown={(e) =>
-        e.key === "Enter" && selectTake(isSelected ? null : take.id)
-      }
+      onClick={() => {
+        pause();
+        selectTake(isSelected ? null : take.id);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          pause();
+          selectTake(isSelected ? null : take.id);
+        }
+      }}
       tabIndex={0}
       role="button"
       aria-label={`Edit key poses for take ${index + 1}`}
