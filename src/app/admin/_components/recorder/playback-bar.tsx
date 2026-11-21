@@ -18,11 +18,13 @@ export const PlaybackBar = () => {
   const status = useRecordingStore((s) => s.status);
 
   return (
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2">
-        <Music size={26} className="text-primary" />
-        <div>
-          <h6 className="mb-1">{title}</h6>
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center gap-3">
+        <div className="p-1">
+          <Music size={20} className="text-primary" />
+        </div>
+        <div className="flex items-center gap-2">
+          <h2 className="font-semibold text-base sm:text-lg">{title}</h2>
           <p className="text-muted-foreground text-xs">{artist}</p>
         </div>
       </div>
