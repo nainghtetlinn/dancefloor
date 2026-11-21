@@ -3,8 +3,8 @@
 import { Music, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/utils";
-import { useAudioStore } from "../lib/useAudioStore";
-import { useRecordingStore } from "../lib/useRecordingStore";
+import { useAudioStore } from "../../lib/useAudioStore";
+import { useRecordingStore } from "../../lib/useRecordingStore";
 
 export const PlaybackBar = () => {
   const title = useAudioStore((s) => s.title);
@@ -18,7 +18,7 @@ export const PlaybackBar = () => {
   const status = useRecordingStore((s) => s.status);
 
   return (
-    <div className="flex items-center justify-between py-2">
+    <div className="flex items-center justify-between">
       <div className="flex items-center gap-2">
         <Music size={26} className="text-primary" />
         <div>

@@ -2,15 +2,13 @@
 
 import { AudioUploadCard } from "./_components/audio-upload-card";
 import { AudioWaveform } from "./_components/audio-waveform";
-import { ChoreographyStrip } from "./_components/choreography-strip";
-import { KeypointCorrectionModal } from "./_components/keypoint-correction-modal";
-import { PlaybackBar } from "./_components/playback-bar";
 import { Recorder } from "./_components/recorder/recorder";
-import { ThresholdSlider } from "./_components/threshold-slider";
 import { useAudioStore } from "./lib/useAudioStore";
+import { useRecordingStore } from "./lib/useRecordingStore";
 
 const Page = () => {
   const audio = useAudioStore((s) => s.audio);
+  const selectedTakeId = useRecordingStore((s) => s.selectedTakeId);
 
   if (!audio)
     return (
@@ -20,23 +18,14 @@ const Page = () => {
     );
 
   return (
-    <div className="container relative mx-auto min-h-screen px-2 pt-20 lg:px-4">
-      <section className="mb-4">
-        <AudioWaveform />
-      </section>
+    <div className="container mx-auto px-2 lg:px-4">
+      <div className="flex h-screen flex-col gap-4 pt-12 pb-4">
+        <section className="shrink-0">
+          <AudioWaveform />
+        </section>
 
-      <section className="flex gap-2 lg:gap-4">
-        <aside>
-          <ThresholdSlider />
-          <Recorder />
-        </aside>
-        <aside className="flex flex-1 flex-col gap-3">
-          <PlaybackBar />
-          <ChoreographyStrip />
-        </aside>
-      </section>
-
-      <KeypointCorrectionModal />
+        {selectedTakeId ? <></> : <Recorder />}
+      </div>
     </div>
   );
 };

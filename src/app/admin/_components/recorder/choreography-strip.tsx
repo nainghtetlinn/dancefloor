@@ -5,8 +5,12 @@ import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { drawPose } from "@/hooks/use-draw";
+import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { type RecordedTake, useRecordingStore } from "../lib/useRecordingStore";
+import {
+  type RecordedTake,
+  useRecordingStore,
+} from "../../lib/useRecordingStore";
 
 // ── Preview canvas (aspect-ratio matches recording: 4:3) ──────────────────────
 
@@ -63,8 +67,10 @@ function TakePreview({
 // ── Single take card ──────────────────────────────────────────────────────────
 
 function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
-  const selectTake = useRecordingStore((s) => s.selectTake);
   const deleteTake = useRecordingStore((s) => s.deleteTake);
+  const selectTake = useRecordingStore((s) => s.selectTake);
+  const selectedTakeId = useRecordingStore((s) => s.selectedTakeId);
+  const isSelected = selectedTakeId === take.id;
 
   const durationSec =
     take.frames.length > 0
@@ -76,18 +82,23 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
 
   return (
     <div
-      className="group relative flex shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary"
+      className={cn(
+        "relative flex shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border border-border bg-card transition-all hover:border-primary",
+        isSelected && "border-primary shadow-sm ring-2 ring-primary/40",
+      )}
       style={{ width: 160 }}
-      onClick={() => selectTake(take.id)}
-      onKeyDown={(e) => e.key === "Enter" && selectTake(take.id)}
+      onClick={() => selectTake(isSelected ? null : take.id)}
+      onKeyDown={(e) =>
+        e.key === "Enter" && selectTake(isSelected ? null : take.id)
+      }
       tabIndex={0}
       role="button"
-      aria-label={`Open take ${index + 1} for editing`}
+      aria-label={`Correct keypoints for take ${index + 1}`}
     >
       <TakePreview take={take} />
 
       <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-        <span className="text-xs font-medium">Take {index + 1}</span>
+        <span className="font-medium text-xs">Take {index + 1}</span>
         <div className="flex items-center gap-1">
           <Badge variant="secondary" className="font-mono text-[10px]">
             {take.frames.length}f
@@ -98,19 +109,20 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
         </div>
       </div>
 
-      {/* Delete button — shown on hover */}
-      <Button
-        size="icon"
-        variant="destructive"
-        className="absolute top-1 right-1 size-6 opacity-0 transition-opacity group-hover:opacity-100"
-        onClick={(e) => {
-          e.stopPropagation();
-          deleteTake(take.id);
-        }}
-        aria-label="Delete take"
-      >
-        <Trash2 />
-      </Button>
+      <div className="flex items-center justify-end gap-1 px-2 pb-2">
+        <Button
+          size="icon"
+          variant="destructive"
+          className="size-6"
+          onClick={(e) => {
+            e.stopPropagation();
+            deleteTake(take.id);
+          }}
+          aria-label="Delete take"
+        >
+          <Trash2 />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -132,7 +144,7 @@ export function ChoreographyStrip() {
   return (
     <div>
       <p className="mb-2 text-muted-foreground text-xs">
-        Recorded takes — click to review &amp; correct keypoints
+        Recorded takes — click to pick key poses
       </p>
       <div className="flex flex-wrap gap-3">
         {takes.map((take, i) => (
