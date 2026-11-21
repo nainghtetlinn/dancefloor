@@ -101,26 +101,9 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
 
       <div className="flex items-center justify-between gap-1 px-2 py-1.5">
         <span className="font-medium text-xs">Take {index + 1}</span>
-        <div className="flex items-center gap-1">
-          {keyPoseCount > 0 && (
-            <Badge variant="default" className="font-mono text-[10px]">
-              {keyPoseCount} {keyPoseCount === 1 ? "pose" : "poses"}
-            </Badge>
-          )}
-          <Badge variant="secondary" className="font-mono text-[10px]">
-            {take.frames.length}f
-          </Badge>
-          <Badge variant="outline" className="font-mono text-[10px]">
-            {durationSec}s
-          </Badge>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-end gap-1 px-2 pb-2">
         <Button
-          size="icon"
+          size="icon-sm"
           variant="destructive"
-          className="size-6"
           onClick={(e) => {
             e.stopPropagation();
             deleteTake(take.id);
@@ -129,6 +112,20 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
         >
           <Trash2 />
         </Button>
+      </div>
+
+      <div className="flex items-center gap-1 px-2 py-1.5">
+        {keyPoseCount > 0 && (
+          <Badge variant="default" className="font-mono text-[10px]">
+            {keyPoseCount} {keyPoseCount === 1 ? "pose" : "poses"}
+          </Badge>
+        )}
+        <Badge variant="secondary" className="font-mono text-[10px]">
+          {take.frames.length}f
+        </Badge>
+        <Badge variant="outline" className="font-mono text-[10px]">
+          {durationSec}s
+        </Badge>
       </div>
     </div>
   );
