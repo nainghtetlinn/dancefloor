@@ -114,7 +114,7 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
         </Button>
       </div>
 
-      <div className="flex items-center gap-1 px-2 py-1.5">
+      <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
         {keyPoseCount > 0 && (
           <Badge variant="default" className="font-mono text-[10px]">
             {keyPoseCount} {keyPoseCount === 1 ? "pose" : "poses"}
@@ -138,7 +138,7 @@ export function ChoreographyStrip() {
 
   if (takes.length === 0) {
     return (
-      <div className="mb-8 flex flex-1 flex-col items-center justify-center space-y-4">
+      <div className="flex min-h-[480px] flex-col items-center justify-center space-y-4">
         <Video className="h-12 w-12 text-muted-foreground" />
         <p className="text-muted-foreground">No recordings yet.</p>
       </div>
@@ -146,15 +146,10 @@ export function ChoreographyStrip() {
   }
 
   return (
-    <div>
-      <p className="mb-2 text-muted-foreground text-xs">
-        Recorded takes — click to edit and pick key poses
-      </p>
-      <div className="flex flex-wrap gap-3">
-        {takes.map((take, i) => (
-          <TakeCard key={take.id} take={take} index={i} />
-        ))}
-      </div>
+    <div className="flex flex-wrap gap-3">
+      {takes.map((take, i) => (
+        <TakeCard key={take.id} take={take} index={i} />
+      ))}
     </div>
   );
 }
