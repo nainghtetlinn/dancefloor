@@ -177,8 +177,6 @@ export const useDraw = (
       typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
 
     const context = canvas.getContext("2d", { desynchronized: true });
     if (!context) return;

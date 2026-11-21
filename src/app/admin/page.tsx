@@ -2,6 +2,7 @@
 
 import { AudioUploadCard } from "./_components/audio-upload-card";
 import { AudioWaveform } from "./_components/audio-waveform";
+import { KeyPoseEditor } from "./_components/key-pose-editor";
 import { Recorder } from "./_components/recorder/recorder";
 import { useAudioStore } from "./lib/useAudioStore";
 import { useRecordingStore } from "./lib/useRecordingStore";
@@ -24,7 +25,7 @@ const Page = () => {
           <AudioWaveform />
         </section>
 
-        {selectedTakeId ? <></> : <Recorder />}
+        {selectedTakeId ? <KeyPoseEditor /> : <Recorder />}
       </div>
     </div>
   );

@@ -50,9 +50,9 @@ export function SkeletonInspector({
           </span>
         )}
         <span className="text-[10px] text-muted-foreground">
-          {hoveredIdx
+          {hoveredIdx !== null
             ? KEYPOINT_NAMES[hoveredIdx]
-            : activeIndex && KEYPOINT_NAMES[activeIndex]}
+            : activeIndex !== null && KEYPOINT_NAMES[activeIndex]}
         </span>
       </div>
 
@@ -102,71 +102,61 @@ export function SkeletonInspector({
             );
           })}
 
-          {/* Keypoint Joint Nodes */}
-          {SCHEMATIC_COORDS.map(([rawX, y], index) => {
-            const x = projectX(rawX);
-            const score = keypoints[index][2];
+          {/* Keypoint Nodes */}
+          {SCHEMATIC_COORDS.map(([sx, sy], i) => {
+            const [_, __, score] = keypoints[i];
             const isValid = score >= threshold;
-            const isSelected = activeIndex === index;
-            const isHovered = hoveredIdx === index;
-            const isFace = index <= 4;
-            const radius = isFace ? 2.2 : 3.0;
+            const isActive = activeIndex === i;
+            const isHovered = hoveredIdx === i;
 
             return (
               <g
-                key={index}
+                key={KEYPOINT_NAMES[i]}
                 className="cursor-pointer"
+                onMouseEnter={() => setHoveredIdx(i)}
+                onMouseLeave={() => setHoveredIdx(null)}
                 onClick={() => {
-                  if (tool === "remove" && isValid) {
-                    onKeypointRemove(index);
+                  if (tool === "remove") {
+                    onKeypointRemove(i);
                   } else {
-                    onSelectKeypoint(isSelected ? null : index);
+                    onSelectKeypoint(isActive ? null : i);
                   }
                 }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (isSelected) {
-                    onSelectKeypoint(null);
-                  }
-                }}
-                onPointerEnter={() => setHoveredIdx(index)}
-                onPointerLeave={() =>
-                  setHoveredIdx((prev) => (prev === index ? null : prev))
-                }
               >
-                {/* Invisible larger hit target */}
-                <circle cx={x} cy={y} r={7.5} fill="transparent" />
+                {/* Generous invisible touch target */}
+                <circle cx={projectX(sx)} cy={sy} r={6.5} fill="transparent" />
 
-                {/* Selected outer glow ring */}
-                {isSelected && (
+                {/* Outer halo on active/hover */}
+                {(isActive || isHovered) && (
                   <circle
-                    cx={x}
-                    cy={y}
-                    r={radius + 2.2}
-                    className="fill-none stroke-cyan-400"
-                    strokeWidth={1.1}
+                    cx={projectX(sx)}
+                    cy={sy}
+                    r={5.5}
+                    className={cn(
+                      "animate-pulse fill-none stroke-[1.2]",
+                      tool === "remove"
+                        ? "stroke-destructive"
+                        : isActive
+                          ? "stroke-primary"
+                          : "stroke-neutral-300",
+                    )}
                   />
                 )}
 
-                {/* Joint Circle */}
+                {/* Main Node Point */}
                 <circle
-                  cx={x}
-                  cy={y}
-                  r={isHovered ? radius + 0.6 : radius}
-                  strokeWidth={1.2}
-                  strokeDasharray={
-                    !isValid && !isSelected ? "1.6 1.2" : undefined
-                  }
+                  cx={projectX(sx)}
+                  cy={sy}
+                  r={isActive ? 3.6 : 2.8}
                   className={cn(
                     "transition-all",
-                    isSelected
-                      ? "fill-cyan-400 stroke-white"
-                      : isValid
-                        ? tool === "remove"
-                          ? "fill-emerald-400 stroke-neutral-950 hover:fill-red-400"
-                          : "fill-emerald-400 stroke-neutral-950 hover:fill-emerald-300"
-                        : "fill-neutral-900 stroke-orange-400/90 hover:fill-orange-500/20",
+                    isValid
+                      ? isActive
+                        ? "fill-primary stroke-1 stroke-background"
+                        : "fill-emerald-400 stroke-[0.8] stroke-neutral-900"
+                      : isActive
+                        ? "fill-primary/60 stroke-dashed stroke-primary"
+                        : "fill-neutral-800 stroke-[0.8] stroke-neutral-600",
                   )}
                 />
               </g>
@@ -175,18 +165,18 @@ export function SkeletonInspector({
         </svg>
 
         {/* Legend */}
-        <div className="mt-1 flex items-center justify-center gap-4 text-[10px] text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-emerald-400" />
-            Valid
+        <div className="mt-2 flex items-center justify-center gap-3 border-border/40 border-t pt-1.5 font-mono text-[9px] text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-emerald-400" />
+            Detected
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="size-2 rounded-full border border-orange-400 border-dashed bg-neutral-900" />
-            Missing / Low
+          <span className="flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-neutral-700" />
+            Missing
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="size-2 rounded-full bg-cyan-400 ring-2 ring-cyan-400/40" />
-            Armed
+          <span className="flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-primary" />
+            Active
           </span>
         </div>
       </div>

@@ -58,7 +58,7 @@ function TakePreview({
       ref={canvasRef}
       width={width}
       height={height}
-      className="block rounded-t"
+      className="block"
       style={{ width, height, aspectRatio: "4/3" }}
     />
   );
@@ -80,10 +80,12 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
         ).toFixed(1)
       : "0.0";
 
+  const keyPoseCount = take.keyPoses?.length ?? 0;
+
   return (
     <div
       className={cn(
-        "relative flex shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border border-border bg-card transition-all hover:border-primary",
+        "relative flex shrink-0 cursor-pointer flex-col overflow-hidden border border-border bg-card transition-all hover:border-primary",
         isSelected && "border-primary shadow-sm ring-2 ring-primary/40",
       )}
       style={{ width: 160 }}
@@ -93,13 +95,18 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
       }
       tabIndex={0}
       role="button"
-      aria-label={`Correct keypoints for take ${index + 1}`}
+      aria-label={`Edit key poses for take ${index + 1}`}
     >
       <TakePreview take={take} />
 
       <div className="flex items-center justify-between gap-1 px-2 py-1.5">
         <span className="font-medium text-xs">Take {index + 1}</span>
         <div className="flex items-center gap-1">
+          {keyPoseCount > 0 && (
+            <Badge variant="default" className="font-mono text-[10px]">
+              {keyPoseCount} {keyPoseCount === 1 ? "pose" : "poses"}
+            </Badge>
+          )}
           <Badge variant="secondary" className="font-mono text-[10px]">
             {take.frames.length}f
           </Badge>
@@ -144,7 +151,7 @@ export function ChoreographyStrip() {
   return (
     <div>
       <p className="mb-2 text-muted-foreground text-xs">
-        Recorded takes — click to pick key poses
+        Recorded takes — click to edit and pick key poses
       </p>
       <div className="flex flex-wrap gap-3">
         {takes.map((take, i) => (
