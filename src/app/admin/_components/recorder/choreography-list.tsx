@@ -1,5 +1,3 @@
-"use client";
-
 import { Trash2, Video } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -13,59 +11,26 @@ import {
   useRecordingStore,
 } from "../../lib/useRecordingStore";
 
-// ── Preview canvas (aspect-ratio matches recording: 4:3) ──────────────────────
+export const ChoreographyList = () => {
+  const takes = useRecordingStore((s) => s.takes);
 
-function TakePreview({
-  take,
-  frameIndex,
-  width = 160,
-  height = 120,
-}: {
-  take: RecordedTake;
-  /** Which frame to display. Defaults to the middle frame. */
-  frameIndex?: number;
-  width?: number;
-  height?: number;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const threshold = useSettingsStore((s) => s.threshold);
-  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    const idx = frameIndex ?? Math.floor(take.frames.length / 2);
-    const frame = take.frames[idx] ?? take.frames[0];
-    if (!frame) return;
-
-    ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, width, height);
-
-    drawPose(ctx, frame.keypoints, width, height, {
-      threshold,
-      mirror: mirrorCamera,
-      point: { size: 5 },
-      segment: { width: 1.5 },
-    });
-  }, [take, frameIndex, threshold, mirrorCamera, width, height]);
+  if (takes.length === 0) {
+    return (
+      <div className="flex min-h-[480px] flex-col items-center justify-center space-y-4">
+        <Video className="h-12 w-12 text-muted-foreground" />
+        <p className="text-muted-foreground">No recordings yet.</p>
+      </div>
+    );
+  }
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={width}
-      height={height}
-      className="block"
-      style={{ width, height, aspectRatio: "4/3" }}
-    />
+    <div className="flex flex-wrap gap-3">
+      {takes.map((take, i) => (
+        <TakeCard key={take.id} take={take} index={i} />
+      ))}
+    </div>
   );
-}
-
-// ── Single take card ──────────────────────────────────────────────────────────
+};
 
 function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
   const deleteTake = useRecordingStore((s) => s.deleteTake);
@@ -140,25 +105,52 @@ function TakeCard({ take, index }: { take: RecordedTake; index: number }) {
   );
 }
 
-// ── The strip itself ──────────────────────────────────────────────────────────
+function TakePreview({
+  take,
+  frameIndex,
+  width = 160,
+  height = 120,
+}: {
+  take: RecordedTake;
+  /** Which frame to display. Defaults to the middle frame. */
+  frameIndex?: number;
+  width?: number;
+  height?: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const threshold = useSettingsStore((s) => s.threshold);
+  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
 
-export function ChoreographyStrip() {
-  const takes = useRecordingStore((s) => s.takes);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-  if (takes.length === 0) {
-    return (
-      <div className="flex min-h-[480px] flex-col items-center justify-center space-y-4">
-        <Video className="h-12 w-12 text-muted-foreground" />
-        <p className="text-muted-foreground">No recordings yet.</p>
-      </div>
-    );
-  }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const idx = frameIndex ?? Math.floor(take.frames.length / 2);
+    const frame = take.frames[idx] ?? take.frames[0];
+    if (!frame) return;
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, width, height);
+
+    drawPose(ctx, frame.keypoints, width, height, {
+      threshold,
+      mirror: mirrorCamera,
+      point: { size: 5 },
+      segment: { width: 1.5 },
+    });
+  }, [take, frameIndex, threshold, mirrorCamera, width, height]);
 
   return (
-    <div className="flex flex-wrap gap-3">
-      {takes.map((take, i) => (
-        <TakeCard key={take.id} take={take} index={i} />
-      ))}
-    </div>
+    <canvas
+      ref={canvasRef}
+      width={width}
+      height={height}
+      className="block"
+      style={{ width, height, aspectRatio: "4/3" }}
+    />
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { BotIcon } from "lucide-react";
+import { useEffect } from "react";
 import {
   Select,
   SelectContent,
@@ -9,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useMoveNetStore } from "@/stores/useMoveNetStore";
 
 type ModelVariant = "lightning" | "thunder";
 
@@ -30,6 +32,10 @@ export const ModelSelect = ({
   disabled = false,
   className = "w-[160px]",
 }: ModelSelectProps) => {
+  useEffect(() => {
+    if (model) useMoveNetStore.getState().loadModel(model);
+  }, [model]);
+
   return (
     <Select
       items={models}

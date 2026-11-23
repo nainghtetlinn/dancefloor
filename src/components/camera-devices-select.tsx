@@ -1,7 +1,7 @@
 "use client";
 
 import { CameraIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import {
   Select,
@@ -12,7 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { useCameraDevices } from "@/hooks/use-camera-devices";
+import { useWebcamStore } from "@/stores/useWebcamStore";
 
 interface CameraDeviceSelectProps {
   deviceId: string | null;
@@ -27,9 +27,22 @@ export const CameraDeviceSelect = ({
   disabled = false,
   className = "w-[260px]",
 }: CameraDeviceSelectProps) => {
-  const { devices, isLoading, isError, refreshDevices } = useCameraDevices({
-    onError: toast.error,
-  });
+  const devices = useWebcamStore((s) => s.devices);
+  const isLoading = useWebcamStore((s) => s.isDevicesLoading);
+  const error = useWebcamStore((s) => s.error);
+  const refreshDevices = useWebcamStore((s) => s.refreshDevices);
+
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error]);
+
+  useEffect(() => {
+    useWebcamStore.getState().refreshDevices();
+  }, []);
+
+  useEffect(() => {
+    if (deviceId) useWebcamStore.getState().changeDevice(deviceId);
+  }, [deviceId]);
 
   const cameraItems = useMemo(() => {
     return devices.map((c, index) => ({
@@ -48,7 +61,7 @@ export const CameraDeviceSelect = ({
       }}
       disabled={disabled || isLoading}
     >
-      <SelectTrigger className={className} aria-invalid={isError}>
+      <SelectTrigger className={className} aria-invalid={!!error}>
         {isLoading ? <Spinner /> : <CameraIcon />}
         <SelectValue
           placeholder={

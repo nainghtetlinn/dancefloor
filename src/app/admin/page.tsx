@@ -1,9 +1,9 @@
 "use client";
 
+import { AudioDetails } from "./_components/audio-details";
 import { AudioUploadCard } from "./_components/audio-upload-card";
-import { AudioWaveform } from "./_components/audio-waveform";
 import { KeyPoseEditor } from "./_components/key-pose-editor";
-import { Recorder } from "./_components/recorder/recorder";
+import { Recorder } from "./_components/recorder";
 import { useAudioStore } from "./lib/useAudioStore";
 import { useRecordingStore } from "./lib/useRecordingStore";
 
@@ -19,13 +19,21 @@ const Page = () => {
     );
 
   return (
-    <div className="container mx-auto px-2 lg:px-4">
-      <div className="flex h-screen flex-col gap-4 pt-12 pb-4">
+    <div className="mx-auto px-2 2xl:container lg:px-4">
+      <div className="flex h-screen flex-col gap-2 pt-12 pb-4">
         <section className="shrink-0">
-          <AudioWaveform />
+          <AudioDetails />
         </section>
 
-        {selectedTakeId ? <KeyPoseEditor /> : <Recorder />}
+        {!selectedTakeId ? (
+          <section className="flex-1">
+            <Recorder />
+          </section>
+        ) : (
+          <section>
+            <KeyPoseEditor />
+          </section>
+        )}
       </div>
     </div>
   );

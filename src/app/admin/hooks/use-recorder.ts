@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef } from "react";
 import useAnimationFrame from "@/hooks/use-animation-frame";
 import { useDraw } from "@/hooks/use-draw";
-import { useWebcam } from "@/hooks/use-webcam";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useWebcamStore } from "@/stores/useWebcamStore";
 import { useAudioStore } from "../lib/useAudioStore";
 import { useRecordingStore } from "../lib/useRecordingStore";
 
@@ -18,33 +18,27 @@ export const useRecorder = ({
   width: number;
   height: number;
 }) => {
-  const cameraDeviceId = useSettingsStore((s) => s.cameraDeviceId);
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
   const threshold = useSettingsStore((s) => s.threshold);
 
   const isModelReady = useMoveNetStore((s) => s.isReady);
   const detectFrame = useMoveNetStore((s) => s.detectFrame);
 
-  const pushFrame = useRecordingStore((s) => s.pushFrame);
+  const stream = useWebcamStore((s) => s.stream);
+  const isWebcamEnabled = useWebcamStore((s) => s.isEnabled);
+  const enableWebcam = useWebcamStore((s) => s.enableWebcam);
+  const disableWebcam = useWebcamStore((s) => s.disableWebcam);
 
-  const {
-    videoRef,
-    isEnable: isWebcamEnable,
-    isError: isWebcamError,
-    enable: enableWebcam,
-    disable: disableWebcam,
-    changeDevice,
-  } = useWebcam(width, height);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const elapsedRef = useRef(0); // frame-rate limiter
+  const lastVideoTimeRef = useRef(-1); // to ensure detectFrame only runs when a new video frame is actually available
+  const isRunningRef = useRef(false); // avoids stale closures inside the animation loop, and acts as an async cancellation flag for in-flight detections.
+  const isDetectingRef = useRef(false); // to prevent overlapping asynchronous detectFrame calls
 
   const { canvasRef, draw, clean } = useDraw(width, height, {
     mirror: mirrorCamera,
     threshold,
   });
-
-  const elapsedRef = useRef(0); // frame-rate limiter
-  const lastVideoTimeRef = useRef(-1); // to ensure detectFrame only runs when a new video frame is actually available
-  const isRunningRef = useRef(false); // avoids stale closures inside the animation loop, and acts as an async cancellation flag for in-flight detections.
-  const isDetectingRef = useRef(false); // to prevent overlapping asynchronous detectFrame calls
 
   const { start, stop } = useAnimationFrame(async (deltaTime) => {
     if (!isRunningRef.current) return;
@@ -78,7 +72,7 @@ export const useRecorder = ({
         draw(keypoints);
 
         if (useRecordingStore.getState().status === "recording") {
-          pushFrame({
+          useRecordingStore.getState().pushFrame({
             audioTimestamp: useAudioStore.getState().currentTime,
             keypoints,
           });
@@ -90,7 +84,6 @@ export const useRecorder = ({
   });
 
   const startDetection = useCallback(async () => {
-    if (!useMoveNetStore.getState().isReady) return;
     if (isRunningRef.current) return;
     isRunningRef.current = true;
     elapsedRef.current = 0;
@@ -105,8 +98,8 @@ export const useRecorder = ({
   }, [stop, clean]);
 
   const startRecording = useCallback(async () => {
-    if (!isWebcamEnable) {
-      await enableWebcam(cameraDeviceId ?? undefined);
+    if (!isWebcamEnabled) {
+      await enableWebcam();
     }
 
     await startDetection();
@@ -128,10 +121,8 @@ export const useRecorder = ({
 
     if (useRecordingStore.getState().status === "idle") return;
 
-    pause();
-    restart();
     play();
-  }, [isWebcamEnable, cameraDeviceId, enableWebcam, startDetection]);
+  }, [isWebcamEnabled, enableWebcam, startDetection]);
 
   const stopRecording = useCallback(() => {
     useAudioStore.getState().pause();
@@ -143,28 +134,26 @@ export const useRecorder = ({
   }, []);
 
   useEffect(() => {
-    if (isWebcamEnable && isModelReady) {
+    if (!videoRef.current) return;
+    videoRef.current.srcObject = stream;
+    if (stream && isModelReady) {
       startDetection();
     } else {
       stopDetection();
     }
-  }, [isWebcamEnable, isModelReady, startDetection, stopDetection]);
+  }, [stream, isModelReady, startDetection, stopDetection]);
 
   useEffect(() => {
     return () => {
+      stopRecording();
       stopDetection();
       disableWebcam();
     };
-  }, [stopDetection, disableWebcam]);
+  }, [stopRecording, stopDetection, disableWebcam]);
 
   return {
     videoRef,
     canvasRef,
-    isWebcamEnable,
-    isWebcamError,
-    changeDevice,
-    enableWebcam,
-    disableWebcam,
     startRecording,
     stopRecording,
     cancelRecording,

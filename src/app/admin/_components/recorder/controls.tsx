@@ -1,53 +1,42 @@
-"use client";
-
 import { FlipHorizontal, Video, VideoOff } from "lucide-react";
-import { useEffect } from "react";
 import { CameraDeviceSelect } from "@/components/camera-devices-select";
 import { ModelSelect } from "@/components/model-select";
 import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useRecordingStore } from "../../lib/useRecordingStore";
+import { useWebcamStore } from "@/stores/useWebcamStore";
 
-interface RecorderToolbarProps {
-  isWebcamEnable: boolean;
-  onToggleWebcam: (enabled: boolean) => void;
-  onChangeDevice: (deviceId: string) => void;
-}
-
-export const RecorderToolbar = ({
-  isWebcamEnable,
-  onToggleWebcam,
-  onChangeDevice,
-}: RecorderToolbarProps) => {
+export const Controls = () => {
   const cameraDeviceId = useSettingsStore((s) => s.cameraDeviceId);
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
   const moveNetModel = useSettingsStore((s) => s.moveNetModel);
   const threshold = useSettingsStore((s) => s.threshold);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
-  const isModelLoading = useMoveNetStore((s) => s.isLoading);
-  const status = useRecordingStore((s) => s.status);
+  const isWebcamEnable = useWebcamStore((s) => s.isEnabled);
+  const isWebcamLoading = useWebcamStore((s) => s.isLoading);
+  const selectedDeviceId = useWebcamStore((s) => s.selectedDeviceId);
+  const enableWebcam = useWebcamStore((s) => s.enableWebcam);
+  const disableWebcam = useWebcamStore((s) => s.disableWebcam);
 
-  useEffect(() => {
-    useMoveNetStore.getState().loadModel(moveNetModel ?? "lightning");
-  }, [moveNetModel]);
+  const isModelLoading = useMoveNetStore((s) => s.isLoading);
 
   return (
-    <>
-      <div className="flex items-center gap-2 py-2">
+    <div className="w-full max-w-[640px]">
+      <div className="flex flex-wrap items-center gap-2 py-2">
         <Toggle
-          disabled={status !== "idle"}
+          disabled={isWebcamLoading}
           variant="outline"
           pressed={isWebcamEnable}
-          onPressedChange={onToggleWebcam}
+          onPressedChange={(e) =>
+            e ? enableWebcam(selectedDeviceId ?? undefined) : disableWebcam()
+          }
         >
           {isWebcamEnable ? <Video /> : <VideoOff />} Camera
         </Toggle>
 
         <Toggle
-          disabled={status !== "idle"}
           variant="outline"
           pressed={mirrorCamera}
           onPressedChange={(val) => setSetting("mirrorCamera", val)}
@@ -56,17 +45,16 @@ export const RecorderToolbar = ({
         </Toggle>
 
         <CameraDeviceSelect
-          disabled={status !== "idle"}
+          disabled={isWebcamLoading}
           deviceId={cameraDeviceId}
           onSelect={(deviceId) => {
             setSetting("cameraDeviceId", deviceId);
-            onChangeDevice(deviceId);
           }}
           className="grow"
         />
 
         <ModelSelect
-          disabled={isModelLoading || status !== "idle"}
+          disabled={isModelLoading}
           model={moveNetModel}
           onSelect={(model) => {
             setSetting("moveNetModel", model);
@@ -74,7 +62,7 @@ export const RecorderToolbar = ({
         />
       </div>
 
-      <div className="flex items-center gap-3 py-2">
+      <div className="flex w-full max-w-[640px] items-center gap-3 py-2">
         <span className="shrink-0 text-muted-foreground text-xs">
           Threshold
         </span>
@@ -93,6 +81,6 @@ export const RecorderToolbar = ({
           {threshold.toFixed(2)}
         </span>
       </div>
-    </>
+    </div>
   );
 };
