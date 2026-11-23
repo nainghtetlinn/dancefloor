@@ -9,6 +9,7 @@ export const Waveform = () => {
   const destroyWavesurfer = useAudioStore((s) => s.destroyWavesurfer);
   const regions = useAudioStore((s) => s.regions);
 
+  const status = useRecordingStore((s) => s.status);
   const selectedTakeId = useRecordingStore((s) => s.selectedTakeId);
   const takes = useRecordingStore((s) => s.takes);
   const selectedTake = takes.find((t) => t.id === selectedTakeId);
@@ -57,6 +58,7 @@ export const Waveform = () => {
 
   return (
     <div className="relative min-h-[100px] w-full">
+      {status !== "idle" && <div className="absolute inset-0 z-10" />}
       <div ref={containerRef} className="w-full" />
       {isLoading && (
         <Skeleton className="absolute inset-0 z-10 h-full w-full rounded" />
