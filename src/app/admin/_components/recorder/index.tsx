@@ -8,7 +8,7 @@ import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useWebcamStore } from "@/stores/useWebcamStore";
 import { useRecorder } from "../../hooks/use-recorder";
-import { useAudioStore } from "../../lib/useAudioStore";
+import { audioTransport, useAudioStore } from "../../lib/useAudioStore";
 import { useRecordingStore } from "../../lib/useRecordingStore";
 import { ChoreographyList } from "./choreography-list";
 import { Controls } from "./controls";
@@ -28,8 +28,7 @@ export const Recorder = ({
 
   const isModelLoading = useMoveNetStore((s) => s.isLoading);
   const isModelReady = useMoveNetStore((s) => s.isReady);
-
-  const ws = useAudioStore((s) => s.ws);
+  const duration = useAudioStore((s) => s.duration);
 
   const status = useRecordingStore((s) => s.status);
   const countdown = useRecordingStore((s) => s.countdown);
@@ -43,12 +42,8 @@ export const Recorder = ({
   } = useRecorder({ width, height });
 
   useEffect(() => {
-    if (!ws) return;
-    ws.on("finish", stopRecording);
-    return () => {
-      ws.un("finish", stopRecording);
-    };
-  }, [ws, stopRecording]);
+    return audioTransport.onFinish(stopRecording);
+  }, [stopRecording]);
 
   useEffect(() => {
     useMoveNetStore.getState().loadModel(moveNetModel ?? "lightning");
@@ -127,7 +122,10 @@ export const Recorder = ({
           ) : (
             <Button
               disabled={
-                !ws || isModelLoading || !isModelReady || status !== "idle"
+                duration === 0 ||
+                isModelLoading ||
+                !isModelReady ||
+                status !== "idle"
               }
               size="lg"
               variant="outline"

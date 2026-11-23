@@ -13,7 +13,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -24,7 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useAudioStore } from "../../lib/useAudioStore";
+import { audioTransport } from "../../lib/useAudioStore";
 import {
   type RecordedFrame,
   useRecordingStore,
@@ -75,9 +75,6 @@ export function KeyPoseEditor() {
 
   const threshold = useSettingsStore((s) => s.threshold);
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
-  const ws = useAudioStore((s) => s.ws);
-  const regions = useAudioStore((s) => s.regions);
-  const pause = useAudioStore((s) => s.pause);
 
   const selectedTake = takes.find((t) => t.id === selectedTakeId) ?? null;
   const takeIndex = takes.findIndex((t) => t.id === selectedTakeId);
@@ -93,12 +90,11 @@ export function KeyPoseEditor() {
   useTakeEditorSession(session);
 
   const [showPrevFrame, setShowPrevFrame] = useState(false);
-  const isSeekingFromWaveSurferRef = useRef(false);
 
   // Stop any audio playback when entering editor
   useEffect(() => {
-    pause();
-  }, [pause]);
+    audioTransport.pause();
+  }, []);
 
   const frameIndex = session?.frameIndex ?? 0;
   const currentFrame = session?.currentFrame ?? null;
@@ -118,6 +114,7 @@ export function KeyPoseEditor() {
       frames: (session?.frames as RecordedFrame[]) ?? [],
       threshold,
       onFrameChange: handleFrameChange,
+      transport: audioTransport,
     });
 
   const displayKeypoints =
@@ -125,65 +122,35 @@ export function KeyPoseEditor() {
       ? interpolatedKeypoints
       : currentFrame?.keypoints;
 
-  // WaveSurfer cursor sync when user clicks or drags waveform
+  // Synchronize frame when user seeks via waveform interaction or region click
   useEffect(() => {
-    if (!ws || !session) return;
+    if (!session) return;
+    const unsub = audioTransport.onSeek((time, origin) => {
+      if (origin === "user") {
+        if (isPlaying) stopPlayback();
+        if (session.frameCount === 0) return;
+        const closest = findClosestFrameIndex(session.frames, time);
+        session.setFrameIndex(closest);
+      }
+    });
+    return unsub;
+  }, [session, isPlaying, stopPlayback]);
 
-    const updateFromTime = (time: number) => {
-      if (isPlaying) stopPlayback();
-      if (session.frameCount === 0) return;
-      const closest = findClosestFrameIndex(session.frames, time);
-      isSeekingFromWaveSurferRef.current = true;
-      session.setFrameIndex(closest);
-    };
-
-    const handleInteraction = (newTime: number) => updateFromTime(newTime);
-    const handleDragStart = (relativeX: number) => {
-      const duration = ws.getDuration() || 0;
-      updateFromTime(relativeX * duration);
-    };
-    const handleDragEnd = () => {
-      isSeekingFromWaveSurferRef.current = false;
-    };
-
-    const unsubInteraction = ws.on("interaction", handleInteraction);
-    const unsubDragStart = ws.on("dragstart", handleDragStart);
-    const unsubDragEnd = ws.on("dragend", handleDragEnd);
-
-    return () => {
-      unsubInteraction();
-      unsubDragStart();
-      unsubDragEnd();
-    };
-  }, [ws, isPlaying, stopPlayback, session]);
-
-  // WaveSurfer region clicked: seek to that frame
-  useEffect(() => {
-    if (!regions || !session) return;
-
-    const handleRegionClick = (reg: { start: number }) => {
-      if (isPlaying) stopPlayback();
-      if (session.frameCount === 0) return;
-      const closest = findClosestFrameIndex(session.frames, reg.start);
-      isSeekingFromWaveSurferRef.current = false;
-      session.setFrameIndex(closest);
-    };
-
-    const unsubClick = regions.on("region-clicked", handleRegionClick);
-    return () => {
-      unsubClick();
-    };
-  }, [regions, isPlaying, stopPlayback, session]);
-
-  // WaveSurfer cursor seek when scrubbing editor UI
-  useEffect(() => {
-    if (isPlaying || !currentFrame || !ws) return;
-    if (isSeekingFromWaveSurferRef.current) {
-      isSeekingFromWaveSurferRef.current = false;
-      return;
-    }
-    ws.setTime(currentFrame.audioTimestamp);
-  }, [isPlaying, currentFrame, ws]);
+  const seekToFrame = useCallback(
+    (targetIndex: number) => {
+      if (!session) return;
+      const clamped = Math.max(
+        0,
+        Math.min(session.frameCount - 1, targetIndex),
+      );
+      session.setFrameIndex(clamped);
+      const targetFrame = session.frames[clamped];
+      if (targetFrame) {
+        audioTransport.seek(targetFrame.audioTimestamp, "clock");
+      }
+    },
+    [session],
+  );
 
   // Keyboard shortcuts: Delete/Backspace to remove, Ctrl+Z / Ctrl+Shift+Z for Undo/Redo
   useEffect(() => {
@@ -355,10 +322,7 @@ export function KeyPoseEditor() {
               size="icon"
               variant="outline"
               disabled={frameIndex === 0 || isPlaying}
-              onClick={() => {
-                isSeekingFromWaveSurferRef.current = false;
-                session.setFrameIndex(frameIndex - 1);
-              }}
+              onClick={() => seekToFrame(frameIndex - 1)}
             >
               <ChevronLeft className="size-4" />
             </Button>
@@ -370,8 +334,8 @@ export function KeyPoseEditor() {
               value={[frameIndex]}
               onValueChange={(val) => {
                 if (!isPlaying) {
-                  isSeekingFromWaveSurferRef.current = false;
-                  session.setFrameIndex(Array.isArray(val) ? val[0] : val);
+                  const newIdx = Array.isArray(val) ? val[0] : val;
+                  seekToFrame(newIdx);
                 }
               }}
               disabled={isPlaying}
@@ -383,10 +347,7 @@ export function KeyPoseEditor() {
               size="icon"
               variant="outline"
               disabled={frameIndex >= frameCount - 1 || isPlaying}
-              onClick={() => {
-                isSeekingFromWaveSurferRef.current = false;
-                session.setFrameIndex(frameIndex + 1);
-              }}
+              onClick={() => seekToFrame(frameIndex + 1)}
             >
               <ChevronRight className="size-4" />
             </Button>
@@ -509,17 +470,13 @@ export function KeyPoseEditor() {
                       )}
                       onClick={() => {
                         stopPlayback();
-                        isSeekingFromWaveSurferRef.current = false;
-                        session.setFrameIndex(pose.frameIndex);
-                        ws?.setTime(pose.audioTimestamp);
+                        seekToFrame(pose.frameIndex);
                       }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           stopPlayback();
-                          isSeekingFromWaveSurferRef.current = false;
-                          session.setFrameIndex(pose.frameIndex);
-                          ws?.setTime(pose.audioTimestamp);
+                          seekToFrame(pose.frameIndex);
                         }
                       }}
                       title={`Go to key pose P${idx + 1} at ${pose.audioTimestamp.toFixed(2)}s`}
