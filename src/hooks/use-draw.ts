@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { SKELETON_EDGES } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 
 export type DrawPoseOptions = {
@@ -51,26 +52,6 @@ export type DrawPoseOptions = {
   };
 };
 
-// MoveNet 17-keypoint COCO skeleton adjacency pairs
-const ADJACENT_PAIRS: readonly [number, number][] = [
-  [3, 1],
-  [1, 0],
-  [0, 2],
-  [2, 4], // Eyes & ears
-  [9, 7],
-  [7, 5],
-  [6, 8],
-  [8, 10], // Arms
-  [5, 6],
-  [5, 11],
-  [6, 12], // Torso
-  [15, 13],
-  [13, 11],
-  [12, 14],
-  [14, 16], // Legs
-  [11, 12], // Hips
-] as const;
-
 const TWO_PI = Math.PI * 2;
 
 /**
@@ -108,8 +89,8 @@ export function drawPose(
   ctx.lineJoin = "round";
   ctx.strokeStyle = segmentColor;
 
-  for (let k = 0; k < ADJACENT_PAIRS.length; k++) {
-    const [i, j] = ADJACENT_PAIRS[k];
+  for (let k = 0; k < SKELETON_EDGES.length; k++) {
+    const [i, j] = SKELETON_EDGES[k];
     const kp1 = keypoints[i];
     const kp2 = keypoints[j];
 
