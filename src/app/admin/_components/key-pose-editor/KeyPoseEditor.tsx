@@ -8,26 +8,21 @@ import {
   Move,
   Pause,
   Play,
+  Redo2,
   Save,
   Trash2,
-  Upload,
+  Undo2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
-import type { Keypoints } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../../lib/useAudioStore";
 import {
@@ -38,9 +33,14 @@ import type { EditorTool } from "./constants";
 import { EditorCanvas } from "./EditorCanvas";
 import { PoseThumbnail } from "./PoseThumbnail";
 import { SkeletonInspector } from "./SkeletonInspector";
+import { TakeEditorSession } from "./take-editor-session";
+import { useTakeEditorSession } from "./useTakeEditorSession";
 import { useTakePlayback } from "./useTakePlayback";
 
-function findClosestFrameIndex(frames: RecordedFrame[], time: number): number {
+function findClosestFrameIndex(
+  frames: readonly RecordedFrame[],
+  time: number,
+): number {
   if (frames.length === 0) return 0;
   if (time <= frames[0].audioTimestamp) return 0;
   if (time >= frames[frames.length - 1].audioTimestamp)
@@ -83,14 +83,16 @@ export function KeyPoseEditor() {
   const takeIndex = takes.findIndex((t) => t.id === selectedTakeId);
   const keyPoses = selectedTake?.keyPoses ?? [];
 
-  const [editedFrames, setEditedFrames] = useState<RecordedFrame[]>([]);
-  const [frameIndex, setFrameIndex] = useState(0);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [showPrevFrame, setShowPrevFrame] = useState(false);
-  const [tool, setTool] = useState<EditorTool>("drag");
-  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+  // ── Take Editor Session Initialization ─────────────────────────
+  const selectedTakeFrames = selectedTake?.frames;
+  const session = useMemo(() => {
+    if (!selectedTake || !selectedTakeFrames) return null;
+    return new TakeEditorSession(selectedTakeFrames);
+  }, [selectedTake, selectedTakeFrames]);
 
-  const lastTakeIdRef = useRef<string | null>(null);
+  useTakeEditorSession(session);
+
+  const [showPrevFrame, setShowPrevFrame] = useState(false);
   const isSeekingFromWaveSurferRef = useRef(false);
 
   // Stop any audio playback when entering editor
@@ -98,33 +100,25 @@ export function KeyPoseEditor() {
     pause();
   }, [pause]);
 
-  // Initialize edit copy whenever selected take changes
-  useEffect(() => {
-    if (!selectedTake) return;
-    if (lastTakeIdRef.current === selectedTake.id) return;
-    lastTakeIdRef.current = selectedTake.id;
+  const frameIndex = session?.frameIndex ?? 0;
+  const currentFrame = session?.currentFrame ?? null;
+  const frameCount = session?.frameCount ?? 0;
+  const prevFrame =
+    session && frameIndex > 0 ? session.frames[frameIndex - 1] : null;
 
-    const cloned = selectedTake.frames.map((f) => ({
-      ...f,
-      keypoints: [...f.keypoints] as Keypoints,
-    }));
-    setEditedFrames(cloned);
-    setFrameIndex(0);
-    setActiveIndex(null);
-    setTool("drag");
-    setHasUnsavedEdits(false);
-  }, [selectedTake]);
+  const handleFrameChange = useCallback(
+    (index: number) => {
+      session?.setFrameIndex(index);
+    },
+    [session],
+  );
 
   const { isPlaying, interpolatedKeypoints, startPlayback, stopPlayback } =
     useTakePlayback({
-      frames: editedFrames,
+      frames: (session?.frames as RecordedFrame[]) ?? [],
       threshold,
-      onFrameChange: setFrameIndex,
+      onFrameChange: handleFrameChange,
     });
-
-  const currentFrame = editedFrames[frameIndex];
-  const prevFrame = frameIndex > 0 ? editedFrames[frameIndex - 1] : null;
-  const frameCount = editedFrames.length;
 
   const displayKeypoints =
     isPlaying && interpolatedKeypoints
@@ -133,14 +127,14 @@ export function KeyPoseEditor() {
 
   // WaveSurfer cursor sync when user clicks or drags waveform
   useEffect(() => {
-    if (!ws) return;
+    if (!ws || !session) return;
 
     const updateFromTime = (time: number) => {
       if (isPlaying) stopPlayback();
-      if (editedFrames.length === 0) return;
-      const closest = findClosestFrameIndex(editedFrames, time);
+      if (session.frameCount === 0) return;
+      const closest = findClosestFrameIndex(session.frames, time);
       isSeekingFromWaveSurferRef.current = true;
-      setFrameIndex(closest);
+      session.setFrameIndex(closest);
     };
 
     const handleInteraction = (newTime: number) => updateFromTime(newTime);
@@ -161,25 +155,25 @@ export function KeyPoseEditor() {
       unsubDragStart();
       unsubDragEnd();
     };
-  }, [ws, isPlaying, stopPlayback, editedFrames]);
+  }, [ws, isPlaying, stopPlayback, session]);
 
   // WaveSurfer region clicked: seek to that frame
   useEffect(() => {
-    if (!regions) return;
+    if (!regions || !session) return;
 
     const handleRegionClick = (reg: { start: number }) => {
       if (isPlaying) stopPlayback();
-      if (editedFrames.length === 0) return;
-      const closest = findClosestFrameIndex(editedFrames, reg.start);
+      if (session.frameCount === 0) return;
+      const closest = findClosestFrameIndex(session.frames, reg.start);
       isSeekingFromWaveSurferRef.current = false;
-      setFrameIndex(closest);
+      session.setFrameIndex(closest);
     };
 
     const unsubClick = regions.on("region-clicked", handleRegionClick);
     return () => {
       unsubClick();
     };
-  }, [regions, isPlaying, stopPlayback, editedFrames]);
+  }, [regions, isPlaying, stopPlayback, session]);
 
   // WaveSurfer cursor seek when scrubbing editor UI
   useEffect(() => {
@@ -191,65 +185,9 @@ export function KeyPoseEditor() {
     ws.setTime(currentFrame.audioTimestamp);
   }, [isPlaying, currentFrame, ws]);
 
-  // Keypoint manipulation handlers
-  const handleKeypointMove = useCallback(
-    (index: number, y: number, x: number) => {
-      setEditedFrames((prev) => {
-        const next = [...prev];
-        const frame = {
-          ...next[frameIndex],
-          keypoints: [...next[frameIndex].keypoints] as Keypoints,
-        };
-        const currentScore = frame.keypoints[index][2];
-        frame.keypoints[index] = [y, x, Math.max(currentScore, 1.0)];
-        next[frameIndex] = frame;
-        return next;
-      });
-      setHasUnsavedEdits(true);
-    },
-    [frameIndex],
-  );
-
-  const handleKeypointPlace = useCallback(
-    (index: number, y: number, x: number) => {
-      setEditedFrames((prev) => {
-        const next = [...prev];
-        const frame = {
-          ...next[frameIndex],
-          keypoints: [...next[frameIndex].keypoints] as Keypoints,
-        };
-        frame.keypoints[index] = [y, x, 1.0];
-        next[frameIndex] = frame;
-        return next;
-      });
-      setActiveIndex(null);
-      setHasUnsavedEdits(true);
-    },
-    [frameIndex],
-  );
-
-  const handleKeypointRemove = useCallback(
-    (index: number) => {
-      setEditedFrames((prev) => {
-        const next = [...prev];
-        const frame = {
-          ...next[frameIndex],
-          keypoints: [...next[frameIndex].keypoints] as Keypoints,
-        };
-        const [y, x] = frame.keypoints[index];
-        frame.keypoints[index] = [y, x, 0];
-        next[frameIndex] = frame;
-        return next;
-      });
-      setActiveIndex((prev) => (prev === index ? null : prev));
-      setHasUnsavedEdits(true);
-    },
-    [frameIndex],
-  );
-
-  // Keyboard shortcut: Delete or Backspace to remove selected keypoint
+  // Keyboard shortcuts: Delete/Backspace to remove, Ctrl+Z / Ctrl+Shift+Z for Undo/Redo
   useEffect(() => {
-    if (!selectedTakeId || activeIndex === null) return;
+    if (!selectedTakeId || !session) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         document.activeElement instanceof HTMLInputElement ||
@@ -257,14 +195,35 @@ export function KeyPoseEditor() {
       ) {
         return;
       }
-      if (e.key === "Delete" || e.key === "Backspace") {
+
+      // Undo / Redo shortcuts
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        handleKeypointRemove(activeIndex);
+        if (e.shiftKey) {
+          session.redo();
+        } else {
+          session.undo();
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        session.redo();
+        return;
+      }
+
+      // Delete keypoint
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        session.activeIndex !== null
+      ) {
+        e.preventDefault();
+        session.removeKeypoint(session.activeIndex);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedTakeId, activeIndex, handleKeypointRemove]);
+  }, [selectedTakeId, session]);
 
   // Key pose toggle
   const isCurrentFrameSelected = keyPoses.some(
@@ -281,34 +240,28 @@ export function KeyPoseEditor() {
   };
 
   const handleSave = useCallback(() => {
-    if (!selectedTakeId) return;
+    if (!selectedTakeId || !session) return;
     stopPlayback();
-    updateTakeFrames(selectedTakeId, editedFrames);
-    setHasUnsavedEdits(false);
-  }, [selectedTakeId, editedFrames, updateTakeFrames, stopPlayback]);
+    const committed = session.commit();
+    updateTakeFrames(selectedTakeId, committed);
+  }, [selectedTakeId, session, updateTakeFrames, stopPlayback]);
 
   const handleBack = useCallback(() => {
     stopPlayback();
-    if (hasUnsavedEdits && selectedTakeId) {
-      updateTakeFrames(selectedTakeId, editedFrames);
+    if (session?.isDirty && selectedTakeId) {
+      const committed = session.commit();
+      updateTakeFrames(selectedTakeId, committed);
     }
     selectTake(null);
-  }, [
-    stopPlayback,
-    hasUnsavedEdits,
-    selectedTakeId,
-    updateTakeFrames,
-    editedFrames,
-    selectTake,
-  ]);
+  }, [stopPlayback, session, selectedTakeId, updateTakeFrames, selectTake]);
 
-  if (!selectedTake || !currentFrame) return null;
+  if (!selectedTake || !currentFrame || !session) return null;
 
   const durationSec =
-    editedFrames.length > 0
+    session.frameCount > 0
       ? (
-          editedFrames[editedFrames.length - 1].audioTimestamp -
-          editedFrames[0].audioTimestamp
+          session.frames[session.frameCount - 1].audioTimestamp -
+          session.frames[0].audioTimestamp
         ).toFixed(1)
       : "0.0";
 
@@ -340,12 +293,36 @@ export function KeyPoseEditor() {
         </div>
 
         <div className="flex items-center gap-2">
-          {hasUnsavedEdits && (
+          {session.isDirty && (
             <span className="text-muted-foreground text-xs italic">
               Unsaved skeleton edits
             </span>
           )}
-          <Button onClick={handleSave} disabled={!hasUnsavedEdits}>
+
+          {/* Undo / Redo controls */}
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => session.undo()}
+            disabled={!session.canUndo}
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo skeleton edit"
+          >
+            <Undo2 className="size-4" />
+          </Button>
+
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => session.redo()}
+            disabled={!session.canRedo}
+            title="Redo (Ctrl+Shift+Z)"
+            aria-label="Redo skeleton edit"
+          >
+            <Redo2 className="size-4" />
+          </Button>
+
+          <Button onClick={handleSave} disabled={!session.isDirty}>
             <Save className="size-4" />
             Save Changes
           </Button>
@@ -380,7 +357,7 @@ export function KeyPoseEditor() {
               disabled={frameIndex === 0 || isPlaying}
               onClick={() => {
                 isSeekingFromWaveSurferRef.current = false;
-                setFrameIndex((i) => Math.max(0, i - 1));
+                session.setFrameIndex(frameIndex - 1);
               }}
             >
               <ChevronLeft className="size-4" />
@@ -394,7 +371,7 @@ export function KeyPoseEditor() {
               onValueChange={(val) => {
                 if (!isPlaying) {
                   isSeekingFromWaveSurferRef.current = false;
-                  setFrameIndex(Array.isArray(val) ? val[0] : val);
+                  session.setFrameIndex(Array.isArray(val) ? val[0] : val);
                 }
               }}
               disabled={isPlaying}
@@ -408,7 +385,7 @@ export function KeyPoseEditor() {
               disabled={frameIndex >= frameCount - 1 || isPlaying}
               onClick={() => {
                 isSeekingFromWaveSurferRef.current = false;
-                setFrameIndex((i) => Math.min(frameCount - 1, i + 1));
+                session.setFrameIndex(frameIndex + 1);
               }}
             >
               <ChevronRight className="size-4" />
@@ -427,17 +404,12 @@ export function KeyPoseEditor() {
             {/* Left Column: Skeleton Editor */}
             <div className="relative">
               <EditorCanvas
-                keypoints={displayKeypoints ?? currentFrame.keypoints}
+                session={session}
+                displayKeypoints={displayKeypoints}
                 prevKeypoints={prevFrame?.keypoints}
                 showPrevFrame={showPrevFrame}
                 threshold={threshold}
                 mirror={mirrorCamera}
-                tool={tool}
-                activeIndex={activeIndex}
-                onSelectKeypoint={setActiveIndex}
-                onKeypointMove={handleKeypointMove}
-                onKeypointPlace={handleKeypointPlace}
-                onKeypointRemove={handleKeypointRemove}
               />
 
               {/* Key pose checkbox — top-right corner overlay */}
@@ -485,8 +457,10 @@ export function KeyPoseEditor() {
               <ToggleGroup
                 variant="outline"
                 aria-label="Keypoint edit mode"
-                value={[tool]}
-                onValueChange={(val) => val[0] && setTool(val[0] as EditorTool)}
+                value={[session.tool]}
+                onValueChange={(val) =>
+                  val[0] && session.setTool(val[0] as EditorTool)
+                }
               >
                 <ToggleGroupItem value="drag">
                   <Move className="size-4" />
@@ -503,13 +477,9 @@ export function KeyPoseEditor() {
 
               {/* Skeleton inspector SVG diagram */}
               <SkeletonInspector
-                keypoints={currentFrame.keypoints}
+                session={session}
                 threshold={threshold}
                 mirror={mirrorCamera}
-                tool={tool}
-                activeIndex={activeIndex}
-                onSelectKeypoint={setActiveIndex}
-                onKeypointRemove={handleKeypointRemove}
               />
             </aside>
           </div>
@@ -540,7 +510,7 @@ export function KeyPoseEditor() {
                       onClick={() => {
                         stopPlayback();
                         isSeekingFromWaveSurferRef.current = false;
-                        setFrameIndex(pose.frameIndex);
+                        session.setFrameIndex(pose.frameIndex);
                         ws?.setTime(pose.audioTimestamp);
                       }}
                       onKeyDown={(e) => {
@@ -548,7 +518,7 @@ export function KeyPoseEditor() {
                           e.preventDefault();
                           stopPlayback();
                           isSeekingFromWaveSurferRef.current = false;
-                          setFrameIndex(pose.frameIndex);
+                          session.setFrameIndex(pose.frameIndex);
                           ws?.setTime(pose.audioTimestamp);
                         }
                       }}
@@ -595,12 +565,6 @@ export function KeyPoseEditor() {
             )}
           </div>
         </CardContent>
-        <CardFooter className="justify-end">
-          <Button>
-            <Upload />
-            Upload
-          </Button>
-        </CardFooter>
       </Card>
     </section>
   );

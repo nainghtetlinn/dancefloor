@@ -7,37 +7,27 @@ import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   CANVAS_H,
   CANVAS_W,
-  type EditorTool,
   HIT_RADIUS,
   KEYPOINT_CONNECTIONS,
 } from "./constants";
+import type { TakeEditorSession } from "./take-editor-session";
 
 export interface EditorCanvasProps {
-  keypoints: Keypoints;
+  session: TakeEditorSession;
+  displayKeypoints?: Keypoints | null;
   prevKeypoints?: Keypoints | null;
   showPrevFrame: boolean;
   threshold: number;
   mirror: boolean;
-  tool: EditorTool;
-  activeIndex: number | null;
-  onSelectKeypoint: (index: number | null) => void;
-  onKeypointMove: (index: number, y: number, x: number) => void;
-  onKeypointPlace: (index: number, y: number, x: number) => void;
-  onKeypointRemove: (index: number) => void;
 }
 
 export function EditorCanvas({
-  keypoints,
+  session,
+  displayKeypoints,
   prevKeypoints,
   showPrevFrame,
   threshold,
   mirror,
-  tool,
-  activeIndex,
-  onSelectKeypoint,
-  onKeypointMove,
-  onKeypointPlace,
-  onKeypointRemove,
 }: EditorCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragIndexRef = useRef<number | null>(null);
@@ -46,6 +36,10 @@ export function EditorCanvas({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [cursorNorm, setCursorNorm] = useState<[number, number] | null>(null);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
+
+  const keypoints = displayKeypoints ?? session.currentFrame.keypoints;
+  const tool = session.tool;
+  const activeIndex = session.activeIndex;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -77,8 +71,8 @@ export function EditorCanvas({
       ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
       ctx.lineWidth = 1.25;
       for (let i = 0; i < keypoints.length; i++) {
-        const [cy, cx, cScore] = keypoints[i];
-        const [py, px, pScore] = prevKeypoints[i];
+        const [cy, cx, cScore] = keypoints[i] ?? [0, 0, 0];
+        const [py, px, pScore] = prevKeypoints[i] ?? [0, 0, 0];
         if (cScore >= threshold && pScore >= threshold) {
           ctx.beginPath();
           ctx.moveTo(projectX(px), projectY(py));
@@ -115,7 +109,7 @@ export function EditorCanvas({
 
       const neighbors = KEYPOINT_CONNECTIONS[activeIndex] ?? [];
       for (const nIdx of neighbors) {
-        const [ny, nx, nScore] = keypoints[nIdx];
+        const [ny, nx, nScore] = keypoints[nIdx] ?? [0, 0, 0];
         if (nScore >= threshold) {
           ctx.beginPath();
           ctx.moveTo(targetPxX, targetPxY);
@@ -133,7 +127,7 @@ export function EditorCanvas({
 
     // 4. Overlays & Hit-targets
     for (let i = 0; i < keypoints.length; i++) {
-      const [y, x, score] = keypoints[i];
+      const [y, x, score] = keypoints[i] ?? [0, 0, 0];
       const isVisible = score >= threshold;
       if (!isVisible && i !== activeIndex) continue;
 
@@ -226,7 +220,7 @@ export function EditorCanvas({
       let closestDist = HIT_RADIUS;
 
       for (let i = 0; i < keypoints.length; i++) {
-        const [y, x, score] = keypoints[i];
+        const [y, x, score] = keypoints[i] ?? [0, 0, 0];
         if (score < threshold && i !== activeIndex) continue;
 
         const px = (mirror ? 1 - x : x) * CANVAS_W;
@@ -252,7 +246,7 @@ export function EditorCanvas({
 
       if (tool === "remove") {
         if (hit !== null) {
-          onKeypointRemove(hit);
+          session.removeKeypoint(hit);
           setHoveredIndex(null);
         }
         return;
@@ -263,20 +257,20 @@ export function EditorCanvas({
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {}
+        session.beginDrag();
         dragIndexRef.current = hit;
         isDraggingRef.current = true;
         setDraggingIndex(hit);
-        onSelectKeypoint(hit);
+        session.selectKeypoint(hit);
       } else if (
         activeIndex !== null &&
         keypoints[activeIndex] &&
         keypoints[activeIndex][2] < threshold
       ) {
         // Place missing keypoint that was selected from inspector
-        onKeypointPlace(activeIndex, coords.normY, coords.normX);
-        onSelectKeypoint(null);
+        session.placeMissingKeypoint(activeIndex, coords.normY, coords.normX);
       } else {
-        onSelectKeypoint(null);
+        session.selectKeypoint(null);
       }
     },
     [
@@ -286,9 +280,7 @@ export function EditorCanvas({
       activeIndex,
       keypoints,
       threshold,
-      onSelectKeypoint,
-      onKeypointRemove,
-      onKeypointPlace,
+      session,
     ],
   );
 
@@ -301,14 +293,14 @@ export function EditorCanvas({
 
       // Move keypoint while dragging
       if (isDraggingRef.current && dragIndexRef.current !== null) {
-        onKeypointMove(dragIndexRef.current, coords.normY, coords.normX);
+        session.moveKeypoint(dragIndexRef.current, coords.normY, coords.normX);
         return;
       }
 
       const hit = hitTestKeypoint(coords.canvasX, coords.canvasY);
       setHoveredIndex(hit);
     },
-    [getCanvasCoords, hitTestKeypoint, onKeypointMove],
+    [getCanvasCoords, hitTestKeypoint, session],
   );
 
   const handlePointerUp = useCallback(
@@ -317,23 +309,29 @@ export function EditorCanvas({
       if (isDraggingRef.current && dragIndexRef.current !== null) {
         const coords = getCanvasCoords(e);
         if (coords) {
-          onKeypointMove(dragIndexRef.current, coords.normY, coords.normX);
+          session.moveKeypoint(
+            dragIndexRef.current,
+            coords.normY,
+            coords.normX,
+          );
         }
         try {
           e.currentTarget.releasePointerCapture(e.pointerId);
         } catch {}
+        session.endDrag();
         isDraggingRef.current = false;
         dragIndexRef.current = null;
         setDraggingIndex(null);
-        onSelectKeypoint(null);
+        session.selectKeypoint(null);
         return;
       }
 
+      session.endDrag();
       isDraggingRef.current = false;
       dragIndexRef.current = null;
       setDraggingIndex(null);
     },
-    [getCanvasCoords, onKeypointMove, onSelectKeypoint],
+    [getCanvasCoords, session],
   );
 
   const handlePointerCancel = useCallback(
@@ -343,14 +341,15 @@ export function EditorCanvas({
           e.currentTarget.releasePointerCapture(e.pointerId);
         } catch {}
       }
+      session.endDrag();
       isDraggingRef.current = false;
       dragIndexRef.current = null;
       setDraggingIndex(null);
-      onSelectKeypoint(null);
+      session.selectKeypoint(null);
       setHoveredIndex(null);
       setCursorNorm(null);
     },
-    [onSelectKeypoint],
+    [session],
   );
 
   const handlePointerLeave = useCallback(() => {
