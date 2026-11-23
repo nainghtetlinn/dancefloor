@@ -43,6 +43,14 @@ export const Recorder = ({
   } = useRecorder({ width, height });
 
   useEffect(() => {
+    if (!ws) return;
+    ws.on("finish", stopRecording);
+    return () => {
+      ws.un("finish", stopRecording);
+    };
+  }, [ws, stopRecording]);
+
+  useEffect(() => {
     useMoveNetStore.getState().loadModel(moveNetModel ?? "lightning");
   }, [moveNetModel]);
 
