@@ -1,4 +1,4 @@
-import { Music, Pause, Play, RotateCcw } from "lucide-react";
+import { ChevronLeft, Music, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/utils";
 import { useAudioStore } from "../../lib/useAudioStore";
@@ -12,10 +12,14 @@ export const PlaybackBar = () => {
   const play = useAudioStore((s) => s.play);
   const pause = useAudioStore((s) => s.pause);
   const restart = useAudioStore((s) => s.restart);
+  const deleteAudio = useAudioStore((s) => s.delete);
 
   return (
     <div className="flex items-center justify-between gap-4">
       <div className="flex items-center gap-2">
+        <Button variant={"secondary"} size={"icon"} onClick={deleteAudio}>
+          <ChevronLeft />
+        </Button>
         <div className="p-1">
           <Music size={20} className="text-primary" />
         </div>

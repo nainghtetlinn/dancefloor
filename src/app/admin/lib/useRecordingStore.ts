@@ -17,7 +17,7 @@ export interface KeyPose {
 export interface RecordedTake {
   id: string;
   frames: RecordedFrame[];
-  keyPoses?: KeyPose[];
+  keyPoses: KeyPose[];
 }
 
 export type RecordingStatus = "idle" | "countdown" | "recording";
@@ -26,8 +26,7 @@ export interface RecordingData {
   status: RecordingStatus;
   countdown: number;
   pendingFrames: RecordedFrame[];
-  takes: RecordedTake[];
-  selectedTakeId: string | null;
+  take: RecordedTake | null;
 }
 
 export interface RecordingActions {
@@ -36,12 +35,11 @@ export interface RecordingActions {
   pushFrame: (frame: RecordedFrame) => void;
   stopRecording: () => void;
   cancelRecording: () => void;
-  selectTake: (id: string | null) => void;
-  updateTakeFrames: (id: string, frames: RecordedFrame[]) => void;
-  deleteTake: (id: string) => void;
-  addKeyPose: (takeId: string, pose: KeyPose) => void;
-  removeKeyPose: (takeId: string, frameIndex: number) => void;
-  toggleKeyPose: (takeId: string, pose: KeyPose) => void;
+  updateTakeFrames: (frames: RecordedFrame[]) => void;
+  deleteTake: () => void;
+  addKeyPose: (pose: KeyPose) => void;
+  removeKeyPose: (frameIndex: number) => void;
+  toggleKeyPose: (pose: KeyPose) => void;
 }
 
 export type RecordingStore = RecordingData & RecordingActions;
@@ -50,8 +48,7 @@ const DEFAULT_VALUES: RecordingData = {
   status: "idle",
   countdown: 5,
   pendingFrames: [],
-  takes: [],
-  selectedTakeId: null,
+  take: null,
 };
 
 export const useRecordingStore = create<RecordingStore>((set, get) => ({
@@ -86,92 +83,78 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
       frames: pendingFrames,
       keyPoses: [],
     };
-    set((state) => ({
+    set({
       status: "idle",
       pendingFrames: [],
-      takes: [...state.takes, take],
-    }));
+      take,
+    });
   },
 
   cancelRecording: () => {
     set({ status: "idle", countdown: 5, pendingFrames: [] });
   },
 
-  selectTake: (id) => {
-    set({ selectedTakeId: id });
+  updateTakeFrames: (frames) => {
+    set((state) => {
+      if (!state.take) return state;
+      const keyPoses = state.take.keyPoses.map((kp) => {
+        const frame = frames[kp.frameIndex];
+        if (frame) {
+          return {
+            ...kp,
+            audioTimestamp: frame.audioTimestamp,
+            keypoints: frame.keypoints,
+          };
+        }
+        return kp;
+      });
+      return { take: { ...state.take, frames, keyPoses } };
+    });
   },
 
-  updateTakeFrames: (id, frames) => {
-    set((state) => ({
-      takes: state.takes.map((t) => {
-        if (t.id !== id) return t;
-        const keyPoses = (t.keyPoses ?? []).map((kp) => {
-          const frame = frames[kp.frameIndex];
-          if (frame) {
-            return {
-              ...kp,
-              audioTimestamp: frame.audioTimestamp,
-              keypoints: frame.keypoints,
-            };
-          }
-          return kp;
-        });
-        return { ...t, frames, keyPoses };
-      }),
-    }));
+  deleteTake: () => {
+    set({ take: null });
   },
 
-  deleteTake: (id) => {
-    set((state) => ({
-      takes: state.takes.filter((t) => t.id !== id),
-      selectedTakeId: state.selectedTakeId === id ? null : state.selectedTakeId,
-    }));
+  addKeyPose: (pose) => {
+    set((state) => {
+      if (!state.take) return state;
+      if (state.take.keyPoses.some((p) => p.frameIndex === pose.frameIndex)) {
+        return state;
+      }
+      const keyPoses = [...state.take.keyPoses, pose].sort(
+        (a, b) => a.audioTimestamp - b.audioTimestamp,
+      );
+      return { take: { ...state.take, keyPoses } };
+    });
   },
 
-  addKeyPose: (takeId, pose) => {
-    set((state) => ({
-      takes: state.takes.map((t) => {
-        if (t.id !== takeId) return t;
-        const currentPoses = t.keyPoses ?? [];
-        if (currentPoses.some((p) => p.frameIndex === pose.frameIndex))
-          return t;
-        const nextPoses = [...currentPoses, pose].sort(
-          (a, b) => a.audioTimestamp - b.audioTimestamp,
-        );
-        return { ...t, keyPoses: nextPoses };
-      }),
-    }));
-  },
-
-  removeKeyPose: (takeId, frameIndex) => {
-    set((state) => ({
-      takes: state.takes.map((t) => {
-        if (t.id !== takeId) return t;
-        return {
-          ...t,
-          keyPoses: (t.keyPoses ?? []).filter(
+  removeKeyPose: (frameIndex) => {
+    set((state) => {
+      if (!state.take) return state;
+      return {
+        take: {
+          ...state.take,
+          keyPoses: state.take.keyPoses.filter(
             (p) => p.frameIndex !== frameIndex,
           ),
-        };
-      }),
-    }));
+        },
+      };
+    });
   },
 
-  toggleKeyPose: (takeId, pose) => {
-    set((state) => ({
-      takes: state.takes.map((t) => {
-        if (t.id !== takeId) return t;
-        const currentPoses = t.keyPoses ?? [];
-        const exists = currentPoses.some(
-          (p) => p.frameIndex === pose.frameIndex,
-        );
-        const nextPoses = exists
-          ? currentPoses.filter((p) => p.frameIndex !== pose.frameIndex)
-          : [...currentPoses, pose].sort(
-              (a, b) => a.audioTimestamp - b.audioTimestamp,
-            );
-        return { ...t, keyPoses: nextPoses };
-      }),
-    }));
+  toggleKeyPose: (pose) => {
+    set((state) => {
+      if (!state.take) return state;
+      const exists = state.take.keyPoses.some(
+        (p) => p.frameIndex === pose.frameIndex,
+      );
+      const keyPoses = exists
+        ? state.take.keyPoses.filter((p) => p.frameIndex !== pose.frameIndex)
+        : [...state.take.keyPoses, pose].sort(
+            (a, b) => a.audioTimestamp - b.audioTimestamp,
+          );
+      return { take: { ...state.take, keyPoses } };
+    });
   },
 }));
