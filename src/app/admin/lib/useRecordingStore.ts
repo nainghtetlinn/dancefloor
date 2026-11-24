@@ -27,6 +27,7 @@ export interface RecordingData {
   countdown: number;
   pendingFrames: RecordedFrame[];
   take: RecordedTake | null;
+  trash: RecordedTake | null;
 }
 
 export interface RecordingActions {
@@ -37,6 +38,7 @@ export interface RecordingActions {
   cancelRecording: () => void;
   updateTakeFrames: (frames: RecordedFrame[]) => void;
   deleteTake: () => void;
+  recoverTake: () => void;
   addKeyPose: (pose: KeyPose) => void;
   removeKeyPose: (frameIndex: number) => void;
   toggleKeyPose: (pose: KeyPose) => void;
@@ -49,6 +51,7 @@ const DEFAULT_VALUES: RecordingData = {
   countdown: 5,
   pendingFrames: [],
   take: null,
+  trash: null,
 };
 
 export const useRecordingStore = create<RecordingStore>((set, get) => ({
@@ -113,7 +116,15 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   },
 
   deleteTake: () => {
-    set({ take: null });
+    const oldTake = get().take;
+    if (!oldTake) return;
+    set({ take: null, trash: oldTake });
+  },
+
+  recoverTake: () => {
+    const oldTake = get().trash;
+    if (!oldTake) return;
+    set({ take: oldTake, trash: null });
   },
 
   addKeyPose: (pose) => {

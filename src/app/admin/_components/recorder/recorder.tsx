@@ -1,6 +1,6 @@
 "use client";
 
-import { Circle, Square } from "lucide-react";
+import { ChevronRight, Circle, Square } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,8 @@ export const Recorder = ({
   const duration = useAudioStore((s) => s.duration);
 
   const status = useRecordingStore((s) => s.status);
+  const trashedTake = useRecordingStore((s) => s.trash);
+  const recoverTake = useRecordingStore((s) => s.recoverTake);
 
   const {
     videoRef,
@@ -65,7 +67,7 @@ export const Recorder = ({
 
         {!isRecording && <Controls />}
 
-        <div className="mt-4 flex justify-center">
+        <div className="mt-4 flex justify-center gap-2">
           {status === "countdown" ? (
             <Button size="lg" variant="outline" onClick={cancelRecording}>
               Cancel
@@ -92,6 +94,15 @@ export const Recorder = ({
                 className="fill-destructive text-destructive"
               />
               Record
+            </Button>
+          )}
+          {trashedTake && (
+            <Button
+              variant={"secondary"}
+              size={"icon-lg"}
+              onClick={() => recoverTake()}
+            >
+              <ChevronRight />
             </Button>
           )}
         </div>
