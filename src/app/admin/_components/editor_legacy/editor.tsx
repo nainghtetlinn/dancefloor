@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -16,22 +15,26 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { audioTransport } from "../../lib/useAudioStore";
+import { useAudioStore } from "../../lib/useAudioStore";
 import {
   type RecordedFrame,
   useRecordingStore,
 } from "../../lib/useRecordingStore";
 import type { EditorTool } from "./constants";
 import { EditorCanvas } from "./EditorCanvas";
-import { PoseThumbnail } from "./PoseThumbnail";
+import { KeyPoseShelf } from "./KeyPoseShelf";
 import { SkeletonInspector } from "./SkeletonInspector";
 import { TakeEditorSession } from "./take-editor-session";
 import { useTakeEditorSession } from "./useTakeEditorSession";
@@ -65,42 +68,47 @@ function findClosestFrameIndex(
   return diffLow < diffHigh ? low : high;
 }
 
-export function KeyPoseEditor() {
-  const selectedTakeId = useRecordingStore((s) => s.selectedTakeId);
-  const takes = useRecordingStore((s) => s.takes);
-  const selectTake = useRecordingStore((s) => s.selectTake);
+export function Editor() {
+  const take = useRecordingStore((s) => s.take);
   const updateTakeFrames = useRecordingStore((s) => s.updateTakeFrames);
+  const deleteTake = useRecordingStore((s) => s.deleteTake);
   const removeKeyPose = useRecordingStore((s) => s.removeKeyPose);
   const toggleKeyPose = useRecordingStore((s) => s.toggleKeyPose);
 
   const threshold = useSettingsStore((s) => s.threshold);
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
 
-  const selectedTake = takes.find((t) => t.id === selectedTakeId) ?? null;
-  const takeIndex = takes.findIndex((t) => t.id === selectedTakeId);
-  const keyPoses = selectedTake?.keyPoses ?? [];
+  const keyPoses = take?.keyPoses ?? [];
 
-  // ── Take Editor Session Initialization ─────────────────────────
-  const selectedTakeFrames = selectedTake?.frames;
+  // ── Take Editor Session ───────────────────────────────────────
   const session = useMemo(() => {
-    if (!selectedTake || !selectedTakeFrames) return null;
-    return new TakeEditorSession(selectedTakeFrames);
-  }, [selectedTake, selectedTakeFrames]);
+    if (!take) return null;
+    return new TakeEditorSession(take.frames);
+  }, [take]);
 
   useTakeEditorSession(session);
 
   const [showPrevFrame, setShowPrevFrame] = useState(false);
 
-  // Stop any audio playback when entering editor
+  // Pause audio on mount
   useEffect(() => {
-    audioTransport.pause();
+    useAudioStore.getState().ws?.pause();
   }, []);
 
-  const frameIndex = session?.frameIndex ?? 0;
+  // Auto-commit dirty session on unmount
+  useEffect(() => {
+    return () => {
+      if (session?.isDirty) {
+        const committed = session.commit();
+        updateTakeFrames(committed);
+      }
+    };
+    // We intentionally only run this on unmount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const currentFrame = session?.currentFrame ?? null;
   const frameCount = session?.frameCount ?? 0;
-  const prevFrame =
-    session && frameIndex > 0 ? session.frames[frameIndex - 1] : null;
 
   const handleFrameChange = useCallback(
     (index: number) => {
@@ -109,33 +117,38 @@ export function KeyPoseEditor() {
     [session],
   );
 
-  const { isPlaying, interpolatedKeypoints, startPlayback, stopPlayback } =
-    useTakePlayback({
-      frames: (session?.frames as RecordedFrame[]) ?? [],
-      threshold,
-      onFrameChange: handleFrameChange,
-      transport: audioTransport,
-    });
+  const {
+    isPlaying,
+    frameIndex: playbackFrameIndex,
+    interpolatedKeypoints,
+    startPlayback,
+    stopPlayback,
+  } = useTakePlayback({
+    frames: (session?.frames as RecordedFrame[]) ?? [],
+    threshold,
+    onFrameChange: handleFrameChange,
+  });
+
+  const currentFrameIndex = isPlaying
+    ? playbackFrameIndex
+    : (session?.frameIndex ?? 0);
+
+  const activeFrame =
+    session && currentFrameIndex < session.frameCount
+      ? session.frames[currentFrameIndex]
+      : currentFrame;
+
+  const prevFrame =
+    session && currentFrameIndex > 0
+      ? session.frames[currentFrameIndex - 1]
+      : null;
 
   const displayKeypoints =
     isPlaying && interpolatedKeypoints
       ? interpolatedKeypoints
-      : currentFrame?.keypoints;
+      : activeFrame?.keypoints;
 
-  // Synchronize frame when user seeks via waveform interaction or region click
-  useEffect(() => {
-    if (!session) return;
-    const unsub = audioTransport.onSeek((time, origin) => {
-      if (origin === "user") {
-        if (isPlaying) stopPlayback();
-        if (session.frameCount === 0) return;
-        const closest = findClosestFrameIndex(session.frames, time);
-        session.setFrameIndex(closest);
-      }
-    });
-    return unsub;
-  }, [session, isPlaying, stopPlayback]);
-
+  // ── Seek helpers ──────────────────────────────────────────────
   const seekToFrame = useCallback(
     (targetIndex: number) => {
       if (!session) return;
@@ -146,15 +159,15 @@ export function KeyPoseEditor() {
       session.setFrameIndex(clamped);
       const targetFrame = session.frames[clamped];
       if (targetFrame) {
-        audioTransport.seek(targetFrame.audioTimestamp, "clock");
+        useAudioStore.getState().ws?.setTime(targetFrame.audioTimestamp);
       }
     },
     [session],
   );
 
-  // Keyboard shortcuts: Delete/Backspace to remove, Ctrl+Z / Ctrl+Shift+Z for Undo/Redo
+  // ── Keyboard shortcuts ────────────────────────────────────────
   useEffect(() => {
-    if (!selectedTakeId || !session) return;
+    if (!session) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
         document.activeElement instanceof HTMLInputElement ||
@@ -163,7 +176,7 @@ export function KeyPoseEditor() {
         return;
       }
 
-      // Undo / Redo shortcuts
+      // Undo / Redo
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) {
@@ -179,6 +192,18 @@ export function KeyPoseEditor() {
         return;
       }
 
+      // Frame stepping
+      if (e.key === "ArrowLeft" && !isPlaying) {
+        e.preventDefault();
+        seekToFrame(currentFrameIndex - 1);
+        return;
+      }
+      if (e.key === "ArrowRight" && !isPlaying) {
+        e.preventDefault();
+        seekToFrame(currentFrameIndex + 1);
+        return;
+      }
+
       // Delete keypoint
       if (
         (e.key === "Delete" || e.key === "Backspace") &&
@@ -190,83 +215,68 @@ export function KeyPoseEditor() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedTakeId, session]);
+  }, [session, isPlaying, currentFrameIndex, seekToFrame]);
 
-  // Key pose toggle
+  // ── Key pose toggle ───────────────────────────────────────────
   const isCurrentFrameSelected = keyPoses.some(
-    (p) => p.frameIndex === frameIndex,
+    (p) => p.frameIndex === currentFrameIndex,
   );
 
   const handleTogglePose = () => {
-    if (!selectedTakeId || !currentFrame) return;
-    toggleKeyPose(selectedTakeId, {
-      frameIndex,
-      audioTimestamp: currentFrame.audioTimestamp,
-      keypoints: currentFrame.keypoints,
+    if (!activeFrame) return;
+    toggleKeyPose({
+      frameIndex: currentFrameIndex,
+      audioTimestamp: activeFrame.audioTimestamp,
+      keypoints: activeFrame.keypoints,
     });
   };
 
+  // ── Save ──────────────────────────────────────────────────────
   const handleSave = useCallback(() => {
-    if (!selectedTakeId || !session) return;
+    if (!session) return;
     stopPlayback();
     const committed = session.commit();
-    updateTakeFrames(selectedTakeId, committed);
-  }, [selectedTakeId, session, updateTakeFrames, stopPlayback]);
+    updateTakeFrames(committed);
+  }, [session, updateTakeFrames, stopPlayback]);
 
-  const handleBack = useCallback(() => {
-    stopPlayback();
-    if (session?.isDirty && selectedTakeId) {
-      const committed = session.commit();
-      updateTakeFrames(selectedTakeId, committed);
-    }
-    selectTake(null);
-  }, [stopPlayback, session, selectedTakeId, updateTakeFrames, selectTake]);
-
-  if (!selectedTake || !currentFrame || !session) return null;
-
+  // ── Duration badge ────────────────────────────────────────────
   const durationSec =
-    session.frameCount > 0
+    session && session.frameCount > 0
       ? (
           session.frames[session.frameCount - 1].audioTimestamp -
           session.frames[0].audioTimestamp
         ).toFixed(1)
       : "0.0";
 
-  return (
-    <section className="flex flex-col gap-4" aria-label="Key Pose Editor">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Button variant="outline" size={"icon"} onClick={handleBack}>
-            <ArrowLeft className="size-4" />
-          </Button>
+  if (!take || !session) return null;
 
-          <div className="flex items-center gap-2">
-            <h2 className="font-semibold text-base sm:text-lg">
-              Take {takeIndex + 1}
-            </h2>
-            <Badge variant="secondary" className="font-mono text-xs">
-              {frameCount} frames
+  return (
+    <section className="flex flex-col gap-4" aria-label="Recorded Take Editor">
+      {/* ── Header Bar ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Left: Take metadata */}
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" className="font-mono text-xs">
+            {frameCount} frames
+          </Badge>
+          <Badge variant="outline" className="font-mono text-xs">
+            {durationSec}s
+          </Badge>
+          {keyPoses.length > 0 && (
+            <Badge variant="default" className="font-mono text-xs">
+              {keyPoses.length} key {keyPoses.length === 1 ? "pose" : "poses"}
             </Badge>
-            <Badge variant="outline" className="font-mono text-xs">
-              {durationSec}s
-            </Badge>
-            {keyPoses.length > 0 && (
-              <Badge variant="default" className="font-mono text-xs">
-                {keyPoses.length} key {keyPoses.length === 1 ? "pose" : "poses"}
-              </Badge>
-            )}
-          </div>
+          )}
         </div>
 
+        {/* Right: History controls + Save + Discard */}
         <div className="flex items-center gap-2">
           {session.isDirty && (
             <span className="text-muted-foreground text-xs italic">
-              Unsaved skeleton edits
+              Unsaved edits
             </span>
           )}
 
-          {/* Undo / Redo controls */}
           <Button
             variant="outline"
             size="icon"
@@ -291,25 +301,40 @@ export function KeyPoseEditor() {
 
           <Button onClick={handleSave} disabled={!session.isDirty}>
             <Save className="size-4" />
-            Save Changes
+            Save
+          </Button>
+
+          <Button
+            variant="destructive"
+            size="icon"
+            onClick={() => {
+              stopPlayback();
+              deleteTake();
+            }}
+            title="Discard take and re-record"
+            aria-label="Discard take"
+          >
+            <Trash2 className="size-4" />
           </Button>
         </div>
       </div>
 
+      {/* ── Main Card ── */}
       <Card>
+        {/* ── Playback Scrubber Bar ── */}
         <CardHeader>
-          {/* ── Frame scrubber bar ── */}
           <div className="flex flex-wrap items-center gap-3">
+            {/* Play/Pause */}
             <Button
               size="icon"
               onClick={() => {
                 if (isPlaying) {
                   stopPlayback();
                 } else {
-                  startPlayback(frameIndex);
+                  startPlayback(currentFrameIndex);
                 }
               }}
-              aria-label={isPlaying ? "Stop playback" : "Play choreography"}
+              aria-label={isPlaying ? "Pause playback" : "Play take"}
             >
               {isPlaying ? (
                 <Pause className="size-4" />
@@ -318,20 +343,23 @@ export function KeyPoseEditor() {
               )}
             </Button>
 
+            {/* Prev frame */}
             <Button
               size="icon"
               variant="outline"
-              disabled={frameIndex === 0 || isPlaying}
-              onClick={() => seekToFrame(frameIndex - 1)}
+              disabled={currentFrameIndex === 0 || isPlaying}
+              onClick={() => seekToFrame(currentFrameIndex - 1)}
+              aria-label="Previous frame"
             >
               <ChevronLeft className="size-4" />
             </Button>
 
+            {/* Frame scrubber */}
             <Slider
               min={0}
               max={Math.max(0, frameCount - 1)}
               step={1}
-              value={[frameIndex]}
+              value={[currentFrameIndex]}
               onValueChange={(val) => {
                 if (!isPlaying) {
                   const newIdx = Array.isArray(val) ? val[0] : val;
@@ -343,27 +371,87 @@ export function KeyPoseEditor() {
               aria-label="Frame scrubber"
             />
 
+            {/* Next frame */}
             <Button
               size="icon"
               variant="outline"
-              disabled={frameIndex >= frameCount - 1 || isPlaying}
-              onClick={() => seekToFrame(frameIndex + 1)}
+              disabled={currentFrameIndex >= frameCount - 1 || isPlaying}
+              onClick={() => seekToFrame(currentFrameIndex + 1)}
+              aria-label="Next frame"
             >
               <ChevronRight className="size-4" />
             </Button>
 
+            {/* Counters */}
             <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
-              {frameIndex + 1} / {frameCount}
+              {currentFrameIndex + 1} / {frameCount}
             </span>
             <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
-              {currentFrame.audioTimestamp.toFixed(2)}s
+              {activeFrame ? activeFrame.audioTimestamp.toFixed(2) : "0.00"}s
             </span>
           </div>
         </CardHeader>
+
+        {/* ── Workspace (Canvas + Inspector) ── */}
         <CardContent className="space-y-4">
           <div className="flex flex-col gap-4 lg:flex-row">
-            {/* Left Column: Skeleton Editor */}
-            <div className="relative">
+            {/* Left Column: Skeleton Inspector */}
+            <aside className="flex max-w-sm flex-1 flex-col gap-3 border border-border p-3">
+              {/* Inspector Header */}
+              <div className="flex items-center justify-between gap-2 border-border border-b pb-2">
+                <span className="font-medium text-xs">Skeleton Inspector</span>
+                <div
+                  className="flex items-center gap-1.5"
+                  title="Show previous frame ghost pose and movement vectors"
+                >
+                  <Label
+                    htmlFor="show-prev-frame-toggle"
+                    className="flex cursor-pointer items-center gap-1 font-medium text-[11px] text-muted-foreground"
+                  >
+                    <Layers className="size-3.5" />
+                    Prev pose
+                  </Label>
+                  <Switch
+                    id="show-prev-frame-toggle"
+                    checked={showPrevFrame}
+                    onCheckedChange={setShowPrevFrame}
+                    className="origin-right scale-75 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Tool Mode Toggle */}
+              <ToggleGroup
+                variant="outline"
+                aria-label="Keypoint edit mode"
+                value={[session.tool]}
+                onValueChange={(val) =>
+                  val[0] && session.setTool(val[0] as EditorTool)
+                }
+              >
+                <ToggleGroupItem value="drag">
+                  <Move className="size-4" />
+                  Drag
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="remove"
+                  className="focus-visible:border-destructive/40 focus-visible:ring-destructive/20 data-[pressed]:border-destructive/40 data-[pressed]:bg-destructive/10 data-[pressed]:text-destructive hover:data-[pressed]:bg-destructive/20 dark:data-[pressed]:bg-destructive/20 dark:focus-visible:ring-destructive/40 dark:hover:data-[pressed]:bg-destructive/30"
+                >
+                  <Trash2 className="size-4" />
+                  Remove
+                </ToggleGroupItem>
+              </ToggleGroup>
+
+              {/* Skeleton SVG Inspector */}
+              <SkeletonInspector
+                session={session}
+                threshold={threshold}
+                mirror={mirrorCamera}
+              />
+            </aside>
+
+            {/* Right Column: Interactive Canvas */}
+            <div className="relative flex-1">
               <EditorCanvas
                 session={session}
                 displayKeypoints={displayKeypoints}
@@ -388,140 +476,24 @@ export function KeyPoseEditor() {
                 </Label>
               </div>
             </div>
-
-            {/* Right Column: Skeleton Inspector */}
-            <aside className="flex max-w-sm flex-1 flex-col gap-3 border border-border p-3">
-              {/* Skeleton Inspector Header */}
-              <div className="flex items-center justify-between gap-2 border-border border-b pb-2">
-                <span className="font-medium text-xs">Skeleton Inspector</span>
-                <div
-                  className="flex items-center gap-1.5"
-                  title="Show previous frame ghost pose and movement vectors"
-                >
-                  <Label
-                    htmlFor="show-prev-frame-toggle"
-                    className="flex cursor-pointer items-center gap-1 font-medium text-[11px] text-muted-foreground"
-                  >
-                    <Layers className="size-3.5" />
-                    Prev pose
-                  </Label>
-                  <Switch
-                    id="show-prev-frame-toggle"
-                    checked={showPrevFrame}
-                    onCheckedChange={setShowPrevFrame}
-                    className="origin-right scale-75 cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Tool Mode: Drag vs Remove */}
-              <ToggleGroup
-                variant="outline"
-                aria-label="Keypoint edit mode"
-                value={[session.tool]}
-                onValueChange={(val) =>
-                  val[0] && session.setTool(val[0] as EditorTool)
-                }
-              >
-                <ToggleGroupItem value="drag">
-                  <Move className="size-4" />
-                  Drag
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="remove"
-                  className="focus-visible:border-destructive/40 focus-visible:ring-destructive/20 data-[pressed]:border-destructive/40 data-[pressed]:bg-destructive/10 data-[pressed]:text-destructive hover:data-[pressed]:bg-destructive/20 dark:data-[pressed]:bg-destructive/20 dark:focus-visible:ring-destructive/40 dark:hover:data-[pressed]:bg-destructive/30"
-                >
-                  <Trash2 className="size-4" />
-                  Remove
-                </ToggleGroupItem>
-              </ToggleGroup>
-
-              {/* Skeleton inspector SVG diagram */}
-              <SkeletonInspector
-                session={session}
-                threshold={threshold}
-                mirror={mirrorCamera}
-              />
-            </aside>
-          </div>
-
-          {/* Key Poses */}
-          <div className="flex-1">
-            {keyPoses.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-md border border-border/70 border-dashed px-4 py-6 text-center">
-                <p className="text-muted-foreground text-xs">
-                  No key poses selected yet for this take.
-                </p>
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {keyPoses.map((pose, idx) => {
-                  const isCurrent = pose.frameIndex === frameIndex;
-                  return (
-                    <div
-                      key={pose.frameIndex}
-                      role="button"
-                      tabIndex={0}
-                      className={cn(
-                        "group relative flex cursor-pointer flex-col items-center rounded-lg border p-1.5 transition-all",
-                        isCurrent
-                          ? "border-primary bg-primary/10 shadow-sm ring-2 ring-primary/40"
-                          : "border-border bg-card hover:border-primary/60 hover:shadow-xs",
-                      )}
-                      onClick={() => {
-                        stopPlayback();
-                        seekToFrame(pose.frameIndex);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          stopPlayback();
-                          seekToFrame(pose.frameIndex);
-                        }
-                      }}
-                      title={`Go to key pose P${idx + 1} at ${pose.audioTimestamp.toFixed(2)}s`}
-                    >
-                      <span className="absolute top-1.5 left-1.5 z-10 rounded bg-black/80 px-1 py-0.2 font-bold font-mono text-[9px] text-white shadow">
-                        P{idx + 1}
-                      </span>
-                      <PoseThumbnail
-                        keypoints={pose.keypoints}
-                        width={96}
-                        height={72}
-                        threshold={threshold}
-                        mirror={mirrorCamera}
-                      />
-                      <div className="mt-1 flex w-full items-center justify-between px-0.5">
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {pose.audioTimestamp.toFixed(2)}s
-                        </span>
-                        <span className="font-mono text-[9px] text-muted-foreground/70">
-                          F{pose.frameIndex + 1}
-                        </span>
-                      </div>
-
-                      {/* Remove button — appears on hover */}
-                      <Button
-                        variant={"destructive"}
-                        size={"icon-xs"}
-                        className="absolute bottom-1 left-1/2 hidden -translate-x-1/2 group-hover:flex"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (selectedTakeId) {
-                            removeKeyPose(selectedTakeId, pose.frameIndex);
-                          }
-                        }}
-                        aria-label="Remove key pose"
-                      >
-                        <Trash2 className="size-3" />
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </CardContent>
+
+        {/* ── Key Pose Shelf ── */}
+        <CardFooter className="flex-col items-start gap-2">
+          <span className="font-medium text-xs">Key Poses</span>
+          <KeyPoseShelf
+            keyPoses={keyPoses}
+            currentFrameIndex={currentFrameIndex}
+            threshold={threshold}
+            mirror={mirrorCamera}
+            onSeek={(frameIndex) => {
+              stopPlayback();
+              seekToFrame(frameIndex);
+            }}
+            onRemove={removeKeyPose}
+          />
+        </CardFooter>
       </Card>
     </section>
   );

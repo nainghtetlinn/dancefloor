@@ -36,9 +36,9 @@ export interface RecordingActions {
   pushFrame: (frame: RecordedFrame) => void;
   stopRecording: () => void;
   cancelRecording: () => void;
-  updateTakeFrames: (frames: RecordedFrame[]) => void;
   deleteTake: () => void;
   recoverTake: () => void;
+  updateTakeFrames: (frames: RecordedFrame[]) => void;
   addKeyPose: (pose: KeyPose) => void;
   removeKeyPose: (frameIndex: number) => void;
   toggleKeyPose: (pose: KeyPose) => void;
@@ -97,6 +97,18 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
     set({ status: "idle", countdown: 5, pendingFrames: [] });
   },
 
+  deleteTake: () => {
+    const oldTake = get().take;
+    if (!oldTake) return;
+    set({ take: null, trash: oldTake });
+  },
+
+  recoverTake: () => {
+    const oldTake = get().trash;
+    if (!oldTake) return;
+    set({ take: oldTake, trash: null });
+  },
+
   updateTakeFrames: (frames) => {
     set((state) => {
       if (!state.take) return state;
@@ -113,18 +125,6 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
       });
       return { take: { ...state.take, frames, keyPoses } };
     });
-  },
-
-  deleteTake: () => {
-    const oldTake = get().take;
-    if (!oldTake) return;
-    set({ take: null, trash: oldTake });
-  },
-
-  recoverTake: () => {
-    const oldTake = get().trash;
-    if (!oldTake) return;
-    set({ take: oldTake, trash: null });
   },
 
   addKeyPose: (pose) => {

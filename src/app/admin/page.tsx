@@ -1,7 +1,7 @@
 "use client";
 
 import { AudioUploadCard } from "./_components/audio-upload-card";
-import { KeyPoseEditor } from "./_components/key-pose-editor";
+import { Editor } from "./_components/editor";
 import { Recorder } from "./_components/recorder";
 import { Waveform } from "./_components/waveform";
 import { useAudioStore } from "./lib/useAudioStore";
@@ -30,8 +30,8 @@ const Page = () => {
             <Recorder />
           </section>
         ) : (
-          <section>
-            <KeyPoseEditor />
+          <section className="pb-4">
+            <Editor />
           </section>
         )}
       </div>

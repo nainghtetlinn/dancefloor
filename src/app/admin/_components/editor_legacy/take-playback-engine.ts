@@ -1,5 +1,5 @@
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import type { TimelineTransport } from "../../lib/timeline-transport";
+import { useAudioStore } from "../../lib/useAudioStore";
 import type { RecordedFrame } from "../../lib/useRecordingStore";
 
 export function interpolateKeypoints(
@@ -31,31 +31,28 @@ export interface PlaybackState {
 }
 
 export interface TakePlaybackEngineOptions {
-  transport: TimelineTransport;
   frames: readonly RecordedFrame[];
   threshold: number;
 }
 
 export class TakePlaybackEngine {
-  #transport: TimelineTransport;
   #frames: readonly RecordedFrame[];
   #threshold: number;
 
+  #isPlaying = false;
   #frameIndex = 0;
   #interpolatedKeypoints: Keypoints | null = null;
-  #unsubscribers: Array<() => void> = [];
+  #unsubscribeStore: (() => void) | null = null;
   #listeners = new Set<(state: PlaybackState) => void>();
 
   constructor(options: TakePlaybackEngineOptions) {
-    this.#transport = options.transport;
     this.#frames = options.frames;
     this.#threshold = options.threshold;
-
     this.#setupSubscriptions();
   }
 
   get isPlaying(): boolean {
-    return this.#transport.isPlaying;
+    return this.#isPlaying;
   }
 
   get frameIndex(): number {
@@ -74,6 +71,8 @@ export class TakePlaybackEngine {
   startPlayback(currentFrameIndex: number): void {
     if (this.#frames.length === 0) return;
 
+    this.#isPlaying = true;
+
     const isAtEnd = currentFrameIndex >= this.#frames.length - 1;
     const startIndex = isAtEnd ? 0 : currentFrameIndex;
 
@@ -82,23 +81,26 @@ export class TakePlaybackEngine {
       this.#frames[startIndex]?.audioTimestamp ??
       this.#frames[0].audioTimestamp;
 
-    this.#transport.seek(startTs, "user");
-    this.#transport.play();
+    const ws = useAudioStore.getState().ws;
+    if (ws) {
+      ws.setTime(startTs);
+      ws.play();
+    }
     this.#notify();
   }
 
   stopPlayback(): void {
-    this.#transport.pause();
+    this.#isPlaying = false;
+    const ws = useAudioStore.getState().ws;
+    ws?.pause();
     this.#interpolatedKeypoints = null;
     this.#notify();
   }
 
   destroy(): void {
     this.stopPlayback();
-    for (const unsub of this.#unsubscribers) {
-      unsub();
-    }
-    this.#unsubscribers = [];
+    this.#unsubscribeStore?.();
+    this.#unsubscribeStore = null;
     this.#listeners.clear();
   }
 
@@ -110,19 +112,34 @@ export class TakePlaybackEngine {
   }
 
   #setupSubscriptions(): void {
-    const unsubTime = this.#transport.onTimeUpdate((current) => {
-      if (!this.isPlaying || this.#frames.length === 0) return;
+    // Subscribe to Zustand store currentTime & isPlaying changes
+    this.#unsubscribeStore = useAudioStore.subscribe((state, prevState) => {
+      // Handle finish / pause from WaveSurfer side
+      if (!state.isPlaying && prevState.isPlaying && this.#isPlaying) {
+        this.#isPlaying = false;
+        this.#frameIndex = Math.max(0, this.#frames.length - 1);
+        this.#interpolatedKeypoints = null;
+        this.#notify();
+        return;
+      }
 
+      if (!this.#isPlaying || this.#frames.length === 0) return;
+
+      const current = state.currentTime;
       const endTs = this.#frames[this.#frames.length - 1].audioTimestamp;
+
       if (current >= endTs) {
         this.#frameIndex = this.#frames.length - 1;
-        this.stopPlayback();
+        this.#isPlaying = false;
+        useAudioStore.getState().ws?.pause();
+        this.#interpolatedKeypoints = null;
+        this.#notify();
         return;
       }
 
       let idx = 0;
       while (
-        idx < this.#frames.length - 2 &&
+        idx < this.#frames.length - 1 &&
         this.#frames[idx + 1].audioTimestamp <= current
       ) {
         idx++;
@@ -147,20 +164,11 @@ export class TakePlaybackEngine {
 
       this.#notify();
     });
-
-    const unsubFinish = this.#transport.onFinish(() => {
-      if (this.isPlaying) {
-        this.#frameIndex = Math.max(0, this.#frames.length - 1);
-        this.stopPlayback();
-      }
-    });
-
-    this.#unsubscribers.push(unsubTime, unsubFinish);
   }
 
   #notify(): void {
     const state: PlaybackState = {
-      isPlaying: this.isPlaying,
+      isPlaying: this.#isPlaying,
       frameIndex: this.#frameIndex,
       interpolatedKeypoints: this.#interpolatedKeypoints,
     };
