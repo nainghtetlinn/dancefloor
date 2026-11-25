@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAudioStore } from "../../lib/useAudioStore";
@@ -42,8 +42,6 @@ export const Editor = () => {
   const pastCount = useTemporalEditingStore((s) => s.pastStates.length);
   const futureCount = useTemporalEditingStore((s) => s.futureStates.length);
 
-  const programmaticSeekRef = useRef(false);
-
   // Pause audio on mount & initialize editing session whenever active take changes
   const takeId = take?.id;
   useEffect(() => {
@@ -59,11 +57,7 @@ export const Editor = () => {
   const seekWaveSurfer = useCallback(
     (time: number) => {
       if (!ws) return;
-      programmaticSeekRef.current = true;
       ws.setTime(Math.max(0, time));
-      queueMicrotask(() => {
-        programmaticSeekRef.current = false;
-      });
     },
     [ws],
   );
@@ -119,11 +113,7 @@ export const Editor = () => {
 
       if (currentTime >= endTime) {
         ws.pause();
-        programmaticSeekRef.current = true;
         ws.setTime(endTime);
-        queueMicrotask(() => {
-          programmaticSeekRef.current = false;
-        });
         setFrameIndex(frames.length - 1);
         return;
       }
@@ -140,23 +130,16 @@ export const Editor = () => {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, ws, frames, setFrameIndex]);
 
-  // Sync active frame when user seeks directly on the top WaveSurfer waveform
+  // Sync active frame only on direct user waveform interactions (click / drag)
   useEffect(() => {
     if (!ws || frames.length === 0) return;
 
     const syncFromWaveform = (time: number) => {
-      if (programmaticSeekRef.current) return;
       const nextIndex = findFrameIndexForTime(frames, time);
       setFrameIndex(nextIndex);
     };
 
-    const unsubInteraction = ws.on("interaction", syncFromWaveform);
-    const unsubSeeking = ws.on("seeking", syncFromWaveform);
-
-    return () => {
-      unsubInteraction();
-      unsubSeeking();
-    };
+    return ws.on("interaction", syncFromWaveform);
   }, [ws, frames, setFrameIndex]);
 
   const handleUndo = useCallback(() => {
