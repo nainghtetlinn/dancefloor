@@ -2,6 +2,7 @@
 
 import { AudioUploadCard } from "./_components/audio-upload-card";
 import { Editor } from "./_components/editor";
+import { Preview } from "./_components/preview";
 import { Recorder } from "./_components/recorder";
 import { Waveform } from "./_components/waveform";
 import { useAudioStore } from "./lib/useAudioStore";
@@ -10,6 +11,7 @@ import { useRecordingStore } from "./lib/useRecordingStore";
 const Page = () => {
   const audio = useAudioStore((s) => s.audio);
   const recordedTake = useRecordingStore((s) => s.take);
+  const stage = useRecordingStore((s) => s.stage);
 
   if (!audio)
     return (
@@ -28,6 +30,10 @@ const Page = () => {
         {!recordedTake ? (
           <section className="flex-1">
             <Recorder />
+          </section>
+        ) : stage === "preview" ? (
+          <section className="pb-4">
+            <Preview />
           </section>
         ) : (
           <section className="pb-4">

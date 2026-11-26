@@ -25,6 +25,7 @@ export const Editor = () => {
   const updateTakeFrames = useRecordingStore((s) => s.updateTakeFrames);
   const toggleKeyPose = useRecordingStore((s) => s.toggleKeyPose);
   const removeKeyPose = useRecordingStore((s) => s.removeKeyPose);
+  const setStage = useRecordingStore((s) => s.setStage);
 
   const ws = useAudioStore((s) => s.ws);
   const isPlaying = useAudioStore((s) => s.isPlaying);
@@ -163,6 +164,23 @@ export const Editor = () => {
     toast.success("Keypoint changes saved");
   }, [isDirty, isPlaying, pause, frames, updateTakeFrames, markCommitted]);
 
+  const handlePreview = useCallback(() => {
+    if (isPlaying) pause();
+    if (isDirty) {
+      updateTakeFrames(frames);
+      markCommitted();
+    }
+    setStage("preview");
+  }, [
+    isPlaying,
+    pause,
+    isDirty,
+    updateTakeFrames,
+    frames,
+    markCommitted,
+    setStage,
+  ]);
+
   const handleDiscard = useCallback(() => {
     pause();
     deleteTake();
@@ -281,6 +299,7 @@ export const Editor = () => {
         onUndo={handleUndo}
         onRedo={handleRedo}
         onSave={handleSave}
+        onPreview={handlePreview}
         onDiscard={handleDiscard}
       />
 

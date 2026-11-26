@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, Redo2, Save, Undo2 } from "lucide-react";
+import { ChevronLeft, Eye, Redo2, Save, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ interface EditorHeaderProps {
   onUndo: () => void;
   onRedo: () => void;
   onSave: () => void;
+  onPreview: () => void;
   onDiscard: () => void;
 }
 
@@ -36,6 +37,7 @@ export const EditorHeader = ({
   onUndo,
   onRedo,
   onSave,
+  onPreview,
   onDiscard,
 }: EditorHeaderProps) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -104,9 +106,14 @@ export const EditorHeader = ({
             <Redo2 className="size-4" />
           </Button>
 
-          <Button onClick={onSave} disabled={!isDirty}>
+          <Button variant="outline" onClick={onSave} disabled={!isDirty}>
             <Save className="size-4" />
             Save Changes
+          </Button>
+
+          <Button onClick={onPreview} disabled={framesCount === 0}>
+            <Eye className="size-4" />
+            Preview &amp; Upload
           </Button>
         </div>
       </div>

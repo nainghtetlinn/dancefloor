@@ -1,0 +1,84 @@
+import { z } from "zod";
+import { auth } from "@/lib/auth/server";
+import { createPresignedPutUrl } from "@/lib/storage";
+
+const presignSchema = z.object({
+  audioFileName: z.string().trim().min(1).max(255),
+  audioContentType: z.string().trim().min(1).max(120),
+});
+
+function sanitizeAudioExtension(fileName: string): string {
+  const match = fileName.toLowerCase().match(/\.([a-z0-9]{1,8})$/);
+  if (!match) return "mp3";
+  return match[1];
+}
+
+export async function POST(request: Request) {
+  try {
+    const { data: session } = await auth.getSession();
+    if (!session?.user) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => null);
+    const parsed = presignSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        {
+          error: "Invalid presign payload",
+          details: parsed.error.flatten().fieldErrors,
+        },
+        { status: 400 },
+      );
+    }
+
+    const { audioFileName, audioContentType } = parsed.data;
+    if (!audioContentType.startsWith("audio/")) {
+      return Response.json(
+        { error: "Audio content type must be an audio/* MIME type" },
+        { status: 400 },
+      );
+    }
+
+    const trackId = crypto.randomUUID();
+    const ext = sanitizeAudioExtension(audioFileName);
+    const audioKey = `tracks/${trackId}/audio.${ext}`;
+    const choreographyKey = `tracks/${trackId}/choreography.json`;
+
+    const [audioPresign, choreographyPresign] = await Promise.all([
+      createPresignedPutUrl({
+        key: audioKey,
+        contentType: audioContentType,
+      }),
+      createPresignedPutUrl({
+        key: choreographyKey,
+        contentType: "application/json",
+      }),
+    ]);
+
+    return Response.json({
+      trackId,
+      audio: {
+        key: audioKey,
+        uploadUrl: audioPresign.uploadUrl,
+        publicUrl: audioPresign.publicUrl,
+      },
+      choreography: {
+        key: choreographyKey,
+        uploadUrl: choreographyPresign.uploadUrl,
+        publicUrl: choreographyPresign.publicUrl,
+      },
+    });
+  } catch (error) {
+    console.error("Failed to generate presigned upload URLs:", error);
+    return Response.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to prepare storage upload",
+      },
+      { status: 500 },
+    );
+  }
+}

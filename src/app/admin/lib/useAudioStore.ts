@@ -21,6 +21,7 @@ export interface AudioData {
 
 export interface AudioActions {
   uploadAudio: (val: { audio: File; title: string; artist: string }) => void;
+  updateMetadata: (val: { title: string; artist: string }) => void;
   setupWavesurfer: (
     container: HTMLDivElement,
     onReady?: (
@@ -33,6 +34,7 @@ export interface AudioActions {
   pause: () => void;
   restart: () => void;
   delete: () => void;
+  reset: () => void;
 }
 
 export type AudioStore = AudioData & AudioActions;
@@ -52,6 +54,10 @@ export const useAudioStore = create<AudioStore>((set, get) => ({
   ...DEFAULT_VALUES,
   uploadAudio: (val) => {
     set({ ...val, isPlaying: false, currentTime: 0 });
+  },
+
+  updateMetadata: (val) => {
+    set({ title: val.title, artist: val.artist });
   },
 
   setupWavesurfer: (container, onReady) => {
@@ -152,5 +158,13 @@ export const useAudioStore = create<AudioStore>((set, get) => ({
 
   delete: () => {
     set({ audio: null, title: null, artist: null });
+  },
+
+  reset: () => {
+    const { ws } = get();
+    if (ws) {
+      ws.destroy();
+    }
+    set({ ...DEFAULT_VALUES });
   },
 }));

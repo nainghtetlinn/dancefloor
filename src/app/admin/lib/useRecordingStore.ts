@@ -21,6 +21,7 @@ export interface RecordedTake {
 }
 
 export type RecordingStatus = "idle" | "countdown" | "recording";
+export type TakeStage = "editor" | "preview";
 
 export interface RecordingData {
   status: RecordingStatus;
@@ -28,6 +29,7 @@ export interface RecordingData {
   pendingFrames: RecordedFrame[];
   take: RecordedTake | null;
   trash: RecordedTake | null;
+  stage: TakeStage;
 }
 
 export interface RecordingActions {
@@ -38,6 +40,8 @@ export interface RecordingActions {
   cancelRecording: () => void;
   deleteTake: () => void;
   recoverTake: () => void;
+  setStage: (stage: TakeStage) => void;
+  reset: () => void;
   updateTakeFrames: (frames: RecordedFrame[]) => void;
   addKeyPose: (pose: KeyPose) => void;
   removeKeyPose: (frameIndex: number) => void;
@@ -52,6 +56,7 @@ const DEFAULT_VALUES: RecordingData = {
   pendingFrames: [],
   take: null,
   trash: null,
+  stage: "editor",
 };
 
 export const useRecordingStore = create<RecordingStore>((set, get) => ({
@@ -90,6 +95,7 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
       status: "idle",
       pendingFrames: [],
       take,
+      stage: "editor",
     });
   },
 
@@ -100,13 +106,21 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   deleteTake: () => {
     const oldTake = get().take;
     if (!oldTake) return;
-    set({ take: null, trash: oldTake });
+    set({ take: null, trash: oldTake, stage: "editor" });
   },
 
   recoverTake: () => {
     const oldTake = get().trash;
     if (!oldTake) return;
-    set({ take: oldTake, trash: null });
+    set({ take: oldTake, trash: null, stage: "editor" });
+  },
+
+  setStage: (stage) => {
+    set({ stage });
+  },
+
+  reset: () => {
+    set({ ...DEFAULT_VALUES });
   },
 
   updateTakeFrames: (frames) => {

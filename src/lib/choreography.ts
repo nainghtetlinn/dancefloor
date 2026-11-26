@@ -1,0 +1,203 @@
+import type { KeyPose, RecordedFrame } from "@/app/admin/lib/useRecordingStore";
+import type { Keypoints } from "@/stores/useMoveNetStore";
+
+export const CHOREOGRAPHY_VERSION = 1 as const;
+export const KEY_POSE_LEAD_IN_SEC = 2.5;
+export const KEY_POSE_EXIT_SEC = 0.35;
+
+export interface ChoreographyExport {
+  version: typeof CHOREOGRAPHY_VERSION;
+  frames: RecordedFrame[];
+  keyPoses: KeyPose[];
+}
+
+export interface KeyPoseCue {
+  pose: KeyPose;
+  index: number;
+  /** Remaining seconds until pose.audioTimestamp (> 0 during lead-in, <= 0 during exit). */
+  timeRemaining: number;
+  /** Normalized progress from 0 (spawn at right edge) to 1 (target hit-zone). */
+  progress: number;
+  /** Normalized exit progress from 0 (at hit-zone) to 1 (fully faded). */
+  exitProgress: number;
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+/**
+ * Converts a frame's keypoints into threshold-filtered `[y, x, 0 | 1]` points.
+ */
+export function thresholdKeypoints(
+  keypoints: Keypoints,
+  threshold: number,
+): Keypoints {
+  return keypoints.map(([y, x, score]) => [
+    y,
+    x,
+    score >= threshold ? 1 : 0,
+  ]) as Keypoints;
+}
+
+/**
+ * Computes a virtual interpolated pose at `time` from discrete recorded keyframes.
+ * Keypoints are linearly interpolated in `[y, x]` only when both surrounding frames
+ * meet `threshold`, preventing limb snapping across occluded joints.
+ */
+export function interpolateFrameAtTime(
+  frames: readonly RecordedFrame[],
+  time: number,
+  threshold: number,
+): Keypoints | null {
+  if (frames.length === 0) return null;
+  if (frames.length === 1 || time <= frames[0].audioTimestamp) {
+    return thresholdKeypoints(frames[0].keypoints, threshold);
+  }
+
+  const lastIdx = frames.length - 1;
+  if (time >= frames[lastIdx].audioTimestamp) {
+    return thresholdKeypoints(frames[lastIdx].keypoints, threshold);
+  }
+
+  let low = 0;
+  let high = lastIdx;
+  let idx = 0;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (frames[mid].audioTimestamp <= time) {
+      idx = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  const f0 = frames[idx];
+  const f1 = frames[Math.min(lastIdx, idx + 1)];
+  const span = f1.audioTimestamp - f0.audioTimestamp;
+
+  if (span <= 0) {
+    return thresholdKeypoints(f0.keypoints, threshold);
+  }
+
+  const alpha = clamp01((time - f0.audioTimestamp) / span);
+  const kp0 = f0.keypoints;
+  const kp1 = f1.keypoints;
+  const len = Math.min(kp0.length, kp1.length);
+  const result: Keypoints = new Array(len);
+
+  for (let i = 0; i < len; i++) {
+    const p0 = kp0[i];
+    const p1 = kp1[i];
+    const isVisible = p0[2] >= threshold && p1[2] >= threshold;
+    if (isVisible) {
+      result[i] = [
+        p0[0] + (p1[0] - p0[0]) * alpha,
+        p0[1] + (p1[1] - p0[1]) * alpha,
+        1,
+      ];
+    } else {
+      result[i] = [p0[0], p0[1], 0];
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Returns upcoming key poses within `[currentTime, currentTime + leadInSec]`
+ * (plus recently hit poses within `exitSec` after their timestamp)
+ * ordered chronologically so earlier poses sit closer to the hit-zone.
+ */
+export function getActiveKeyPoseCues(
+  keyPoses: readonly KeyPose[],
+  currentTime: number,
+  leadInSec: number = KEY_POSE_LEAD_IN_SEC,
+  exitSec: number = 0,
+): KeyPoseCue[] {
+  const cues: KeyPoseCue[] = [];
+  for (let i = 0; i < keyPoses.length; i++) {
+    const pose = keyPoses[i];
+    const timeRemaining = pose.audioTimestamp - currentTime;
+    if (timeRemaining > 0 && timeRemaining <= leadInSec) {
+      cues.push({
+        pose,
+        index: i,
+        timeRemaining,
+        progress: clamp01(1 - timeRemaining / leadInSec),
+        exitProgress: 0,
+      });
+    } else if (exitSec > 0 && timeRemaining <= 0 && timeRemaining > -exitSec) {
+      cues.push({
+        pose,
+        index: i,
+        timeRemaining,
+        progress: 1,
+        exitProgress: clamp01(-timeRemaining / exitSec),
+      });
+    }
+  }
+  return cues;
+}
+
+/**
+ * Binarizes confidence scores to `0 | 1` and bakes horizontal mirroring into
+ * canonical screen coordinates before uploading choreography JSON.
+ */
+function normalizeKeypointsForExport(
+  keypoints: Keypoints,
+  threshold: number,
+  mirrorCamera: boolean,
+): Keypoints {
+  return keypoints.map(([y, x, score]) => [
+    clamp01(y),
+    clamp01(mirrorCamera ? 1 - x : x),
+    score >= threshold ? 1 : 0,
+  ]) as Keypoints;
+}
+
+/**
+ * Builds the canonical upload payload containing binarized (`0 | 1`) and
+ * orientation-normalized `frames` and `keyPoses`.
+ */
+export function prepareChoreographyExport(
+  frames: readonly RecordedFrame[],
+  keyPoses: readonly KeyPose[],
+  options: { threshold: number; mirrorCamera: boolean },
+): ChoreographyExport {
+  const { threshold, mirrorCamera } = options;
+
+  const normalizedFrames: RecordedFrame[] = frames.map((frame) => ({
+    audioTimestamp: frame.audioTimestamp,
+    keypoints: normalizeKeypointsForExport(
+      frame.keypoints,
+      threshold,
+      mirrorCamera,
+    ),
+  }));
+
+  const normalizedKeyPoses: KeyPose[] = [...keyPoses]
+    .sort((a, b) => a.audioTimestamp - b.audioTimestamp)
+    .map((kp) => {
+      const sourceFrame = frames[kp.frameIndex];
+      const sourceKeypoints = sourceFrame?.keypoints ?? kp.keypoints;
+      const sourceTimestamp = sourceFrame?.audioTimestamp ?? kp.audioTimestamp;
+      return {
+        frameIndex: kp.frameIndex,
+        audioTimestamp: sourceTimestamp,
+        keypoints: normalizeKeypointsForExport(
+          sourceKeypoints,
+          threshold,
+          mirrorCamera,
+        ),
+      };
+    });
+
+  return {
+    version: CHOREOGRAPHY_VERSION,
+    frames: normalizedFrames,
+    keyPoses: normalizedKeyPoses,
+  };
+}
