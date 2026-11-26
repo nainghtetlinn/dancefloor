@@ -24,6 +24,8 @@ export const useRecorder = ({
   const isModelReady = useMoveNetStore((s) => s.isReady);
   const detectFrame = useMoveNetStore((s) => s.detectFrame);
 
+  const ws = useAudioStore((s) => s.ws);
+
   const stream = useWebcamStore((s) => s.stream);
   const isWebcamEnabled = useWebcamStore((s) => s.isEnabled);
   const enableWebcam = useWebcamStore((s) => s.enableWebcam);
@@ -125,13 +127,31 @@ export const useRecorder = ({
   }, [isWebcamEnabled, enableWebcam, startDetection]);
 
   const stopRecording = useCallback(() => {
-    useAudioStore.getState().pause();
     useRecordingStore.getState().stopRecording();
+    useAudioStore.getState().pause();
   }, []);
 
   const cancelRecording = useCallback(() => {
     useRecordingStore.getState().cancelRecording();
   }, []);
+
+  useEffect(() => {
+    if (!ws) return;
+
+    const handleAudioStop = () => {
+      if (useRecordingStore.getState().status === "recording") {
+        stopRecording();
+      }
+    };
+
+    const unsubPause = ws.on("pause", handleAudioStop);
+    const unsubFinish = ws.on("finish", handleAudioStop);
+
+    return () => {
+      unsubPause();
+      unsubFinish();
+    };
+  }, [ws, stopRecording]);
 
   useEffect(() => {
     if (!videoRef.current) return;
