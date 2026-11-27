@@ -4,6 +4,8 @@ import type { KeyPose, RecordedFrame } from "@/app/admin/lib/useRecordingStore";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   CHOREOGRAPHY_VERSION,
+  computeKeyPoseCueTransform,
+  computePlayStageLayout,
   getActiveKeyPoseCues,
   interpolateFrameAtTime,
   parseChoreographyExport,
@@ -223,4 +225,95 @@ test("parseChoreographyExport rejects malformed or unsupported payloads", () => 
   for (const payload of invalidPayloads) {
     assert.throws(() => parseChoreographyExport(payload), Error);
   }
+});
+
+test("computePlayStageLayout enforces non-overlapping Main Stage and bottom-right Cue Lane", () => {
+  const layout = computePlayStageLayout(800, 520);
+
+  assert.ok(layout.mainStage.bottom <= layout.cueLane.top);
+  assert.ok(layout.poseBox.bottom <= layout.mainStage.bottom);
+  assert.ok(layout.poseBox.top >= layout.mainStage.top);
+  assert.ok(layout.cueLane.left >= layout.width * 0.3);
+  assert.equal(layout.cueLane.right, layout.width);
+  assert.equal(layout.cueLane.bottom, layout.height);
+  assert.ok(layout.hitZoneCenterX >= layout.cueLane.left);
+  assert.ok(layout.cueStartCenterX > layout.hitZoneCenterX);
+  assert.ok(layout.cueStartCenterX <= layout.cueLane.right);
+  assert.ok(layout.cuePoseHeight * 1.32 <= layout.cueLane.height);
+});
+
+test("computeKeyPoseCueTransform bounds enter/exit scale, alpha, and right-to-left travel", () => {
+  const layout = computePlayStageLayout(800, 520);
+  const pose: KeyPose = {
+    frameIndex: 1,
+    audioTimestamp: 5.0,
+    keypoints: makeKeypoints(),
+  };
+
+  const atStart = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 2.5, progress: 0, exitProgress: 0 },
+    layout,
+  );
+  assert.equal(atStart.centerX, layout.cueStartCenterX);
+  assert.ok(Math.abs(atStart.scale - 0.8) < 1e-6);
+  assert.equal(atStart.alpha, 0);
+  assert.equal(atStart.isExiting, false);
+  assert.equal(atStart.hitPulse, 0);
+
+  const midLeadIn = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 1.25, progress: 0.5, exitProgress: 0 },
+    layout,
+  );
+  assert.ok(
+    Math.abs(
+      midLeadIn.centerX -
+        (layout.cueStartCenterX + layout.hitZoneCenterX) * 0.5,
+    ) < 1e-6,
+  );
+  assert.equal(midLeadIn.scale, 1);
+  assert.equal(midLeadIn.alpha, 1);
+  assert.equal(midLeadIn.hitPulse, 0);
+
+  const atHit = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 0, progress: 1, exitProgress: 0 },
+    layout,
+  );
+  assert.equal(atHit.centerX, layout.hitZoneCenterX);
+  assert.equal(atHit.scale, 1);
+  assert.equal(atHit.alpha, 1);
+  assert.equal(atHit.hitPulse, 1);
+
+  const midExit = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: -0.175, progress: 1, exitProgress: 0.5 },
+    layout,
+  );
+  assert.equal(midExit.isExiting, true);
+  assert.ok(midExit.scale > 1 && midExit.scale < 1.32);
+  assert.ok(midExit.alpha > 0 && midExit.alpha < 1);
+  assert.ok(midExit.hitPulse > 0 && midExit.hitPulse < 1);
+
+  const atEnd = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: -0.35, progress: 1, exitProgress: 1 },
+    layout,
+  );
+  assert.ok(Math.abs(atEnd.scale - 1.32) < 1e-6);
+  assert.equal(atEnd.alpha, 0);
+  assert.equal(atEnd.hitPulse, 0);
+
+  // Out-of-range inputs remain bounded
+  const clampedLow = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 5, progress: -1, exitProgress: -0.5 },
+    layout,
+  );
+  assert.ok(clampedLow.scale >= 0.8 && clampedLow.scale <= 1.32);
+  assert.ok(clampedLow.alpha >= 0 && clampedLow.alpha <= 1);
+  assert.ok(clampedLow.hitPulse >= 0 && clampedLow.hitPulse <= 1);
+
+  const clampedHigh = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: -5, progress: 2, exitProgress: 2 },
+    layout,
+  );
+  assert.ok(clampedHigh.scale >= 0.8 && clampedHigh.scale <= 1.32);
+  assert.ok(clampedHigh.alpha >= 0 && clampedHigh.alpha <= 1);
+  assert.ok(clampedHigh.hitPulse >= 0 && clampedHigh.hitPulse <= 1);
 });

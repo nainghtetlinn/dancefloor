@@ -5,6 +5,39 @@ import type { Keypoints } from "@/stores/useMoveNetStore";
 export const CHOREOGRAPHY_VERSION = 1 as const;
 export const KEY_POSE_LEAD_IN_SEC = 2.5;
 export const KEY_POSE_EXIT_SEC = 0.35;
+export const DEFAULT_MAIN_STAGE_RATIO = 0.76;
+
+export interface StageRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface PlayStageLayout {
+  width: number;
+  height: number;
+  mainStage: StageRect;
+  poseBox: StageRect;
+  cueLane: StageRect;
+  hitZoneCenterX: number;
+  hitZoneCenterY: number;
+  hitZoneRadius: number;
+  cueStartCenterX: number;
+  cuePoseWidth: number;
+  cuePoseHeight: number;
+}
+
+export interface KeyPoseCueTransform {
+  centerX: number;
+  centerY: number;
+  scale: number;
+  alpha: number;
+  isExiting: boolean;
+  hitPulse: number;
+}
 
 export interface ChoreographyExport {
   version: typeof CHOREOGRAPHY_VERSION;
@@ -305,5 +338,120 @@ export function parseChoreographyExport(input: unknown): ChoreographyExport {
     version: CHOREOGRAPHY_VERSION,
     frames,
     keyPoses,
+  };
+}
+
+function makeStageRect(
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): StageRect {
+  const safeW = Math.max(0, width);
+  const safeH = Math.max(0, height);
+  return {
+    left,
+    top,
+    right: left + safeW,
+    bottom: top + safeH,
+    width: safeW,
+    height: safeH,
+  };
+}
+
+/**
+ * Computes strictly disjoint vertical bands for the Main Stage (top ~76%) and
+ * the bottom-right Key Pose Cue Lane (bottom ~24%) so centered choreography
+ * and scrolling Key Pose Cues never overlap.
+ */
+export function computePlayStageLayout(
+  width: number,
+  height: number,
+  mainStageRatio: number = DEFAULT_MAIN_STAGE_RATIO,
+): PlayStageLayout {
+  const safeWidth = Math.max(0, width);
+  const safeHeight = Math.max(0, height);
+  const clampedRatio = Math.max(0.5, Math.min(0.9, mainStageRatio));
+
+  const mainStageHeight = Math.round(safeHeight * clampedRatio);
+  const mainStage = makeStageRect(0, 0, safeWidth, mainStageHeight);
+
+  const posePadY = Math.min(16, Math.floor(mainStageHeight * 0.08));
+  const poseHeight = Math.max(0, mainStageHeight - posePadY * 2);
+  const poseWidth = Math.min(safeWidth, Math.round(poseHeight * (4 / 3)));
+  const poseLeft = Math.round((safeWidth - poseWidth) * 0.5);
+  const poseBox = makeStageRect(poseLeft, posePadY, poseWidth, poseHeight);
+
+  const cueLaneTop = mainStage.bottom;
+  const cueLaneHeight = Math.max(0, safeHeight - cueLaneTop);
+  const cueLaneLeft = Math.round(safeWidth * 0.36);
+  const cueLane = makeStageRect(
+    cueLaneLeft,
+    cueLaneTop,
+    safeWidth - cueLaneLeft,
+    cueLaneHeight,
+  );
+
+  const cuePoseHeight = Math.round(cueLaneHeight * 0.64);
+  const cuePoseWidth = Math.round(cuePoseHeight * (4 / 3));
+  const hitZoneRadius = Math.round(
+    Math.min(cuePoseWidth, cuePoseHeight) * 0.52,
+  );
+  const hitZoneCenterX =
+    cueLane.left +
+    Math.max(hitZoneRadius + 20, Math.round(cuePoseWidth * 0.5) + 16);
+  const hitZoneCenterY = cueLane.top + Math.round(cueLane.height * 0.5);
+  const cueStartCenterX = Math.max(
+    hitZoneCenterX,
+    cueLane.right - Math.round(cuePoseWidth * 0.5) - 12,
+  );
+
+  return {
+    width: safeWidth,
+    height: safeHeight,
+    mainStage,
+    poseBox,
+    cueLane,
+    hitZoneCenterX,
+    hitZoneCenterY,
+    hitZoneRadius,
+    cueStartCenterX,
+    cuePoseWidth,
+    cuePoseHeight,
+  };
+}
+
+/**
+ * Computes bounded screen position, scale (`0.8..1.32`), alpha (`0..1`), and
+ * hit-zone pulse (`0..1`) for a Key Pose Cue inside `layout.cueLane`.
+ */
+export function computeKeyPoseCueTransform(
+  cue: KeyPoseCue,
+  layout: PlayStageLayout,
+): KeyPoseCueTransform {
+  const progress = clamp01(cue.progress);
+  const exitProgress = clamp01(cue.exitProgress);
+  const isExiting = exitProgress > 0;
+
+  const enterT = clamp01(progress / 0.22);
+  const easeEnter = 1 - (1 - enterT) ** 3;
+  const easeExit = 1 - (1 - exitProgress) ** 3;
+
+  const centerX =
+    layout.cueStartCenterX +
+    (layout.hitZoneCenterX - layout.cueStartCenterX) * progress;
+  const centerY = layout.hitZoneCenterY + (isExiting ? 0 : (1 - easeEnter) * 8);
+
+  const scale = isExiting ? 1 + 0.32 * easeExit : 0.8 + 0.2 * easeEnter;
+  const alpha = isExiting ? clamp01(1 - exitProgress ** 1.25) : easeEnter;
+  const hitPulse = progress >= 1 ? clamp01(1 - exitProgress) : 0;
+
+  return {
+    centerX,
+    centerY,
+    scale,
+    alpha,
+    isExiting,
+    hitPulse,
   };
 }
