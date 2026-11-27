@@ -14,6 +14,9 @@ export interface TrackRecord extends PublishedTrack {
   status?: TrackStatus;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function toPublishedTrack(record: TrackRecord): PublishedTrack {
   return {
     id: record.id,
@@ -24,6 +27,26 @@ function toPublishedTrack(record: TrackRecord): PublishedTrack {
     keyPosesCount: record.keyPosesCount,
     audioUrl: record.audioUrl,
   };
+}
+
+/**
+ * Loads a single published track by ID, returning `null` for malformed IDs,
+ * missing records, or non-published tracks.
+ */
+export async function getPublishedTrackById(
+  id: string,
+  loadTrack: (id: string) => Promise<TrackRecord | null>,
+): Promise<PublishedTrack | null> {
+  if (!UUID_RE.test(id)) {
+    return null;
+  }
+
+  const record = await loadTrack(id);
+  if (!record || (record.status ?? "published") !== "published") {
+    return null;
+  }
+
+  return toPublishedTrack(record);
 }
 
 /**

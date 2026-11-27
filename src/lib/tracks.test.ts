@@ -5,6 +5,7 @@ import {
   createPreviewState,
   filterTracks,
   formatTrackDuration,
+  getPublishedTrackById,
   isPreviewAudible,
   type PublishedTrack,
   setPreviewMuted,
@@ -161,4 +162,63 @@ test("preview state transitions enforce single active preview and respect mute",
   state = toggleTrackPreview(state, "track-1");
   state = stopTrackPreview(state);
   assert.equal(state.activeTrackId, null);
+});
+
+const VALID_TRACK_UUID = "550e8400-e29b-41d4-a716-446655440000";
+
+test("getPublishedTrackById returns null for malformed IDs without querying", async () => {
+  let called = false;
+  const result = await getPublishedTrackById("not-a-uuid", async () => {
+    called = true;
+    return null;
+  });
+
+  assert.equal(result, null);
+  assert.equal(called, false);
+});
+
+test("getPublishedTrackById returns player-safe fields for published tracks and null for drafts or missing tracks", async () => {
+  const published = await getPublishedTrackById(
+    VALID_TRACK_UUID,
+    async (id) => ({
+      id,
+      title: "Neon Pulse",
+      artist: "Synth Runner",
+      description: "Fast cyber beat",
+      status: "published" as const,
+      duration: 185,
+      keyPosesCount: 24,
+      audioUrl: "https://cdn.example.com/neon-pulse.mp3",
+      createdBy: "creator-1",
+      audioKey: "audio/neon-pulse.mp3",
+    }),
+  );
+
+  assert.deepEqual(published, {
+    id: VALID_TRACK_UUID,
+    title: "Neon Pulse",
+    artist: "Synth Runner",
+    description: "Fast cyber beat",
+    duration: 185,
+    keyPosesCount: 24,
+    audioUrl: "https://cdn.example.com/neon-pulse.mp3",
+  });
+
+  const draft = await getPublishedTrackById(VALID_TRACK_UUID, async (id) => ({
+    id,
+    title: "Secret WIP",
+    artist: "Hidden Creator",
+    description: "Unfinished choreography",
+    status: "draft" as const,
+    duration: 120,
+    keyPosesCount: 8,
+    audioUrl: "https://cdn.example.com/secret-wip.mp3",
+  }));
+  assert.equal(draft, null);
+
+  const missing = await getPublishedTrackById(
+    VALID_TRACK_UUID,
+    async () => null,
+  );
+  assert.equal(missing, null);
 });
