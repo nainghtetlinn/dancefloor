@@ -24,6 +24,7 @@ test("createGetTracksHandler returns published tracks with player-safe fields an
       duration: 185,
       keyPosesCount: 24,
       audioUrl: "https://cdn.example.com/neon-pulse.mp3",
+      choreographyUrl: "https://cdn.example.com/neon-pulse.json",
       createdBy: "creator-1",
       audioKey: "audio/neon-pulse.mp3",
     },
@@ -36,6 +37,7 @@ test("createGetTracksHandler returns published tracks with player-safe fields an
       duration: 120,
       keyPosesCount: 8,
       audioUrl: "https://cdn.example.com/secret-wip.mp3",
+      choreographyUrl: "https://cdn.example.com/secret-wip.json",
       createdBy: "creator-1",
       audioKey: "audio/secret-wip.mp3",
     },
@@ -54,6 +56,7 @@ test("createGetTracksHandler returns published tracks with player-safe fields an
     duration: 185,
     keyPosesCount: 24,
     audioUrl: "https://cdn.example.com/neon-pulse.mp3",
+    choreographyUrl: "https://cdn.example.com/neon-pulse.json",
   });
 });
 
@@ -97,6 +100,7 @@ const SAMPLE_TRACKS: PublishedTrack[] = [
     duration: 190,
     keyPosesCount: 16,
     audioUrl: "https://cdn.example.com/1.mp3",
+    choreographyUrl: "https://cdn.example.com/1.json",
   },
   {
     id: "2",
@@ -106,6 +110,7 @@ const SAMPLE_TRACKS: PublishedTrack[] = [
     duration: 210,
     keyPosesCount: 22,
     audioUrl: "https://cdn.example.com/2.mp3",
+    choreographyUrl: "https://cdn.example.com/2.json",
   },
 ];
 
@@ -189,6 +194,7 @@ test("getPublishedTrackById returns player-safe fields for published tracks and 
       duration: 185,
       keyPosesCount: 24,
       audioUrl: "https://cdn.example.com/neon-pulse.mp3",
+      choreographyUrl: "https://cdn.example.com/neon-pulse.json",
       createdBy: "creator-1",
       audioKey: "audio/neon-pulse.mp3",
     }),
@@ -202,6 +208,7 @@ test("getPublishedTrackById returns player-safe fields for published tracks and 
     duration: 185,
     keyPosesCount: 24,
     audioUrl: "https://cdn.example.com/neon-pulse.mp3",
+    choreographyUrl: "https://cdn.example.com/neon-pulse.json",
   });
 
   const draft = await getPublishedTrackById(VALID_TRACK_UUID, async (id) => ({
@@ -213,6 +220,7 @@ test("getPublishedTrackById returns player-safe fields for published tracks and 
     duration: 120,
     keyPosesCount: 8,
     audioUrl: "https://cdn.example.com/secret-wip.mp3",
+    choreographyUrl: "https://cdn.example.com/secret-wip.json",
   }));
   assert.equal(draft, null);
 

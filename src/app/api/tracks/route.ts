@@ -16,6 +16,7 @@ export const GET = createGetTracksHandler(async () => {
       duration: tracks.duration,
       keyPosesCount: tracks.keyPosesCount,
       audioUrl: tracks.audioUrl,
+      choreographyUrl: tracks.choreographyUrl,
     })
     .from(tracks)
     .where(eq(tracks.status, "published"))

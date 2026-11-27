@@ -1,4 +1,5 @@
 import type { KeyPose, RecordedFrame } from "@/app/admin/lib/useRecordingStore";
+import { KEYPOINT_NAMES } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 
 export const CHOREOGRAPHY_VERSION = 1 as const;
@@ -199,5 +200,110 @@ export function prepareChoreographyExport(
     version: CHOREOGRAPHY_VERSION,
     frames: normalizedFrames,
     keyPoses: normalizedKeyPoses,
+  };
+}
+
+function isFiniteNonNegative(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isValidKeypoints(value: unknown): value is Keypoints {
+  if (!Array.isArray(value) || value.length !== KEYPOINT_NAMES.length) {
+    return false;
+  }
+  return value.every(
+    (point) =>
+      Array.isArray(point) &&
+      point.length >= 3 &&
+      typeof point[0] === "number" &&
+      Number.isFinite(point[0]) &&
+      typeof point[1] === "number" &&
+      Number.isFinite(point[1]) &&
+      typeof point[2] === "number" &&
+      Number.isFinite(point[2]),
+  );
+}
+
+function parseTimedPoseItem(
+  item: unknown,
+  index: number,
+  label: "frame" | "keyPose",
+): {
+  audioTimestamp: number;
+  keypoints: Keypoints;
+  raw: Record<string, unknown>;
+} {
+  if (typeof item !== "object" || item === null) {
+    throw new Error(`Invalid choreography ${label} at index ${index}`);
+  }
+  const raw = item as Record<string, unknown>;
+  if (!isFiniteNonNegative(raw.audioTimestamp)) {
+    throw new Error(`Invalid ${label} audioTimestamp at index ${index}`);
+  }
+  if (!isValidKeypoints(raw.keypoints)) {
+    throw new Error(`Invalid ${label} keypoints at index ${index}`);
+  }
+  return {
+    audioTimestamp: raw.audioTimestamp,
+    keypoints: raw.keypoints,
+    raw,
+  };
+}
+
+/**
+ * Validates and parses an unknown JSON value into a v1 `ChoreographyExport`.
+ * Throws an `Error` if the payload is malformed or has an unsupported version.
+ */
+export function parseChoreographyExport(input: unknown): ChoreographyExport {
+  if (typeof input !== "object" || input === null) {
+    throw new Error("Invalid choreography payload: expected an object");
+  }
+
+  const record = input as Record<string, unknown>;
+  if (record.version !== CHOREOGRAPHY_VERSION) {
+    throw new Error(
+      `Unsupported choreography version: ${String(record.version)}`,
+    );
+  }
+
+  if (!Array.isArray(record.frames)) {
+    throw new Error("Invalid choreography payload: frames must be an array");
+  }
+  if (!Array.isArray(record.keyPoses)) {
+    throw new Error("Invalid choreography payload: keyPoses must be an array");
+  }
+
+  const frames: RecordedFrame[] = record.frames.map((item, index) => {
+    const { audioTimestamp, keypoints } = parseTimedPoseItem(
+      item,
+      index,
+      "frame",
+    );
+    return { audioTimestamp, keypoints };
+  });
+
+  const keyPoses: KeyPose[] = record.keyPoses.map((item, index) => {
+    const { audioTimestamp, keypoints, raw } = parseTimedPoseItem(
+      item,
+      index,
+      "keyPose",
+    );
+    if (
+      !isFiniteNonNegative(raw.frameIndex) ||
+      !Number.isInteger(raw.frameIndex)
+    ) {
+      throw new Error(`Invalid keyPose frameIndex at index ${index}`);
+    }
+    return {
+      frameIndex: raw.frameIndex,
+      audioTimestamp,
+      keypoints,
+    };
+  });
+
+  return {
+    version: CHOREOGRAPHY_VERSION,
+    frames,
+    keyPoses,
   };
 }

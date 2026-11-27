@@ -6,6 +6,7 @@ import {
   CHOREOGRAPHY_VERSION,
   getActiveKeyPoseCues,
   interpolateFrameAtTime,
+  parseChoreographyExport,
   prepareChoreographyExport,
 } from "./choreography";
 
@@ -157,4 +158,69 @@ test("prepareChoreographyExport binarizes scores to 0/1, bakes mirror, and syncs
   assert.equal(exported.keyPoses[0].keypoints[0][2], 1);
   assert.ok(Math.abs(exported.keyPoses[0].keypoints[0][1] - 0.9) < 1e-6);
   assert.equal(exported.keyPoses[0].keypoints[1][2], 0);
+});
+
+test("parseChoreographyExport accepts valid v1 payloads", () => {
+  const validPayload = {
+    version: 1,
+    frames: [
+      { audioTimestamp: 0, keypoints: makeKeypoints({ 0: [0.2, 0.5, 1] }) },
+      { audioTimestamp: 0.5, keypoints: makeKeypoints({ 0: [0.3, 0.5, 1] }) },
+    ],
+    keyPoses: [
+      {
+        frameIndex: 1,
+        audioTimestamp: 0.5,
+        keypoints: makeKeypoints({ 0: [0.3, 0.5, 1] }),
+      },
+    ],
+  };
+
+  const parsed = parseChoreographyExport(validPayload);
+  assert.equal(parsed.version, 1);
+  assert.equal(parsed.frames.length, 2);
+  assert.equal(parsed.keyPoses.length, 1);
+  assert.deepEqual(parsed.frames[0].keypoints[0], [0.2, 0.5, 1]);
+});
+
+test("parseChoreographyExport rejects malformed or unsupported payloads", () => {
+  const invalidPayloads: unknown[] = [
+    null,
+    "not-an-object",
+    {},
+    { version: 2, frames: [], keyPoses: [] },
+    { version: 1, frames: "bad", keyPoses: [] },
+    { version: 1, frames: [], keyPoses: "bad" },
+    {
+      version: 1,
+      frames: [{ audioTimestamp: -1, keypoints: makeKeypoints() }],
+      keyPoses: [],
+    },
+    {
+      version: 1,
+      frames: [{ audioTimestamp: 0, keypoints: [[0.5, 0.5, 1]] }],
+      keyPoses: [],
+    },
+    {
+      version: 1,
+      frames: [{ audioTimestamp: 0, keypoints: makeKeypoints() }],
+      keyPoses: [
+        { frameIndex: -1, audioTimestamp: 0, keypoints: makeKeypoints() },
+      ],
+    },
+    {
+      version: 1,
+      frames: [
+        {
+          audioTimestamp: Number.NaN,
+          keypoints: makeKeypoints(),
+        },
+      ],
+      keyPoses: [],
+    },
+  ];
+
+  for (const payload of invalidPayloads) {
+    assert.throws(() => parseChoreographyExport(payload), Error);
+  }
 });

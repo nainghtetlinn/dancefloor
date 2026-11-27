@@ -8,6 +8,7 @@ export interface PublishedTrack {
   duration: number;
   keyPosesCount: number;
   audioUrl: string;
+  choreographyUrl: string;
 }
 
 export interface TrackRecord extends PublishedTrack {
@@ -26,6 +27,7 @@ function toPublishedTrack(record: TrackRecord): PublishedTrack {
     duration: record.duration,
     keyPosesCount: record.keyPosesCount,
     audioUrl: record.audioUrl,
+    choreographyUrl: record.choreographyUrl,
   };
 }
 
