@@ -2,13 +2,16 @@
 
 import {
   FlipHorizontal2,
+  ListMusic,
   Loader2,
   Pause,
   Play,
   RotateCcw,
+  Sparkles,
   Volume2,
   VolumeX,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import { Button } from "@/components/ui/button";
@@ -55,6 +58,7 @@ export function PlayStage({ track }: PlayStageProps) {
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isComplete, setIsComplete] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(track.duration);
   const [playerMirror, setPlayerMirror] = useState(false);
@@ -129,6 +133,7 @@ export function PlayStage({ track }: PlayStageProps) {
     setAudioReady(false);
     setAudioError(null);
     setIsPlaying(false);
+    setIsComplete(false);
     setCurrentTime(0);
 
     const instance = WaveSurfer.create({
@@ -155,10 +160,14 @@ export function PlayStage({ track }: PlayStageProps) {
       setDuration(decodedDuration > 0 ? decodedDuration : track.duration);
       setAudioReady(true);
     });
-    const unsubPlay = instance.on("play", () => setIsPlaying(true));
+    const unsubPlay = instance.on("play", () => {
+      setIsPlaying(true);
+      setIsComplete(false);
+    });
     const unsubPause = instance.on("pause", () => setIsPlaying(false));
     const unsubFinish = instance.on("finish", () => {
       setIsPlaying(false);
+      setIsComplete(true);
       setCurrentTime(instance.getDuration() || track.duration);
     });
     const unsubError = instance.on("error", (err) => {
@@ -195,7 +204,7 @@ export function PlayStage({ track }: PlayStageProps) {
       const layout = STAGE_LAYOUT;
       const { mainStage, poseBox } = layout;
 
-      // 1. Stage background
+      // 1. Stage background & Main Stage arcade neon spotlight/floor lighting
       ctx.clearRect(0, 0, layout.width, layout.height);
       const bgGrad = ctx.createRadialGradient(
         layout.width * 0.5,
@@ -209,6 +218,8 @@ export function PlayStage({ track }: PlayStageProps) {
       bgGrad.addColorStop(1, "#09090d");
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, layout.width, layout.height);
+
+      drawMainStageLighting(ctx, layout);
 
       // 2. Interpolated choreography centered inside Main Stage (strictly clipped)
       if (choreography && choreography.frames.length > 0) {
@@ -260,6 +271,7 @@ export function PlayStage({ track }: PlayStageProps) {
     if (!ws) return;
 
     const unsubInteraction = ws.on("interaction", (time) => {
+      setIsComplete(false);
       setCurrentTime(time);
       renderAtTime(time);
     });
@@ -300,21 +312,31 @@ export function PlayStage({ track }: PlayStageProps) {
     return () => cancelAnimationFrame(rafId);
   }, [ws, isPlaying, choreography, renderAtTime]);
 
+  const handleRestart = useCallback(() => {
+    if (!ws || !isStageReady) return;
+    setIsComplete(false);
+    ws.setTime(0);
+    setCurrentTime(0);
+    renderAtTime(0);
+  }, [ws, isStageReady, renderAtTime]);
+
   const handlePlayPause = useCallback(() => {
     if (!ws || !isStageReady) return;
     if (ws.isPlaying()) {
       ws.pause();
     } else {
+      if (isComplete) {
+        handleRestart();
+      }
       void ws.play();
     }
-  }, [ws, isStageReady]);
+  }, [ws, isStageReady, isComplete, handleRestart]);
 
-  const handleRestart = useCallback(() => {
+  const handleReplay = useCallback(() => {
     if (!ws || !isStageReady) return;
-    ws.setTime(0);
-    setCurrentTime(0);
-    renderAtTime(0);
-  }, [ws, isStageReady, renderAtTime]);
+    handleRestart();
+    void ws.play();
+  }, [ws, isStageReady, handleRestart]);
 
   const handleRetry = useCallback(() => {
     if (choreographyError) {
@@ -420,6 +442,45 @@ export function PlayStage({ track }: PlayStageProps) {
             >
               Retry
             </Button>
+          </div>
+        )}
+
+        {isComplete && isStageReady && !stageError && (
+          <div
+            role="dialog"
+            aria-labelledby="track-complete-title"
+            className="absolute inset-0 z-15 flex flex-col items-center justify-center gap-4 bg-[#09090d]/82 p-6 text-center backdrop-blur-sm"
+          >
+            <div className="flex items-center gap-2 border border-accent/40 bg-accent/10 px-3 py-1 font-mono text-accent text-xs uppercase tracking-[0.22em]">
+              <Sparkles aria-hidden="true" className="size-3.5" />
+              <span>Track Cleared</span>
+            </div>
+            <h2
+              id="track-complete-title"
+              className="font-extrabold text-2xl text-foreground uppercase tracking-[0.14em] drop-shadow-[0_0_18px_rgba(34,211,238,0.45)] sm:text-4xl"
+            >
+              TRACK COMPLETE!
+            </h2>
+            <p className="max-w-md truncate text-muted-foreground text-sm">
+              {track.title} &mdash; {track.artist}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
+              <Button
+                type="button"
+                onClick={handleReplay}
+                className="rounded-none font-mono text-xs uppercase tracking-wider"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Replay</span>
+              </Button>
+              <Link
+                href="/tracks"
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-none border border-white/20 bg-white/[0.04] px-4 font-mono text-foreground text-xs uppercase tracking-wider transition-colors hover:border-accent/60 hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
+                <ListMusic className="size-3.5" />
+                <span>Browse Tracks</span>
+              </Link>
+            </div>
           </div>
         )}
       </div>
@@ -530,6 +591,72 @@ export function PlayStage({ track }: PlayStageProps) {
   );
 }
 
+function drawMainStageLighting(
+  ctx: CanvasRenderingContext2D,
+  layout: PlayStageLayout,
+): void {
+  const { mainStage, poseBox } = layout;
+  const centerX = layout.width * 0.5;
+  const floorY = mainStage.bottom - 14;
+  const floorRadiusX = Math.max(poseBox.width * 0.56, layout.width * 0.28);
+  const floorRadiusY = 26;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(mainStage.left, mainStage.top, mainStage.width, mainStage.height);
+  ctx.clip();
+
+  // Overhead arcade spotlight cone
+  const spotGrad = ctx.createLinearGradient(
+    centerX,
+    mainStage.top,
+    centerX,
+    mainStage.bottom,
+  );
+  spotGrad.addColorStop(0, "rgba(34, 211, 238, 0.14)");
+  spotGrad.addColorStop(0.55, "rgba(217, 70, 239, 0.06)");
+  spotGrad.addColorStop(1, "rgba(9, 9, 13, 0)");
+  ctx.fillStyle = spotGrad;
+  ctx.beginPath();
+  ctx.moveTo(centerX - poseBox.width * 0.24, mainStage.top);
+  ctx.lineTo(centerX + poseBox.width * 0.24, mainStage.top);
+  ctx.lineTo(centerX + floorRadiusX * 0.95, mainStage.bottom);
+  ctx.lineTo(centerX - floorRadiusX * 0.95, mainStage.bottom);
+  ctx.closePath();
+  ctx.fill();
+
+  // Neon stage floor glow under the choreography
+  ctx.save();
+  ctx.translate(centerX, floorY);
+  ctx.scale(1, floorRadiusY / floorRadiusX);
+  const floorGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, floorRadiusX);
+  floorGrad.addColorStop(0, "rgba(217, 70, 239, 0.26)");
+  floorGrad.addColorStop(0.55, "rgba(34, 211, 238, 0.14)");
+  floorGrad.addColorStop(1, "rgba(9, 9, 13, 0)");
+  ctx.fillStyle = floorGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, floorRadiusX, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle neon stage floor ring
+  ctx.strokeStyle = "rgba(34, 211, 238, 0.22)";
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.ellipse(
+    centerX,
+    floorY,
+    floorRadiusX * 0.72,
+    floorRadiusY * 0.56,
+    0,
+    0,
+    Math.PI * 2,
+  );
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawCueLane(
   ctx: CanvasRenderingContext2D,
   layout: PlayStageLayout,
@@ -537,7 +664,29 @@ function drawCueLane(
   currentTime: number,
   mirror: boolean,
 ): void {
-  const { cueLane } = layout;
+  const { cueLane, mainStage } = layout;
+
+  // Clean visual separation between Main Stage and Cue Lane
+  ctx.save();
+  ctx.fillStyle = "rgba(6, 7, 14, 0.55)";
+  ctx.fillRect(
+    0,
+    mainStage.bottom,
+    layout.width,
+    layout.height - mainStage.bottom,
+  );
+
+  const dividerGrad = ctx.createLinearGradient(0, 0, layout.width, 0);
+  dividerGrad.addColorStop(0, "rgba(34, 211, 238, 0.04)");
+  dividerGrad.addColorStop(0.5, "rgba(34, 211, 238, 0.35)");
+  dividerGrad.addColorStop(1, "rgba(217, 70, 239, 0.08)");
+  ctx.strokeStyle = dividerGrad;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, mainStage.bottom + 0.5);
+  ctx.lineTo(layout.width, mainStage.bottom + 0.5);
+  ctx.stroke();
+  ctx.restore();
 
   const cues = getActiveKeyPoseCues(
     keyPoses,
