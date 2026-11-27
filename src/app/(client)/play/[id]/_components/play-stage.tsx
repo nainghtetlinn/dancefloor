@@ -210,16 +210,6 @@ export function PlayStage({ track }: PlayStageProps) {
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, layout.width, layout.height);
 
-      // Subtle Main Stage / Cue Lane boundary line
-      ctx.save();
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, mainStage.bottom);
-      ctx.lineTo(layout.width, mainStage.bottom);
-      ctx.stroke();
-      ctx.restore();
-
       // 2. Interpolated choreography centered inside Main Stage (strictly clipped)
       if (choreography && choreography.frames.length > 0) {
         const virtualKeypoints = interpolateFrameAtTime(
@@ -568,36 +558,36 @@ function drawCueLane(
   ctx.rect(cueLane.left, cueLane.top, cueLane.width, cueLane.height);
   ctx.clip();
 
-  // Subtle Cue Lane track backdrop
-  const laneGrad = ctx.createLinearGradient(
-    cueLane.left,
-    cueLane.top,
-    cueLane.right,
-    cueLane.top,
-  );
-  laneGrad.addColorStop(0, "rgba(34, 211, 238, 0.08)");
-  laneGrad.addColorStop(1, "rgba(217, 70, 239, 0.03)");
-  ctx.fillStyle = laneGrad;
-  ctx.fillRect(cueLane.left, cueLane.top, cueLane.width, cueLane.height);
+  // Whisper-soft travel guide from right edge of hit-zone toward spawn edge
+  const railStartX = layout.hitZoneCenterX + layout.hitZoneRadius + 8;
+  const railEndX = cueLane.right - 16;
+  if (railEndX > railStartX) {
+    const railGrad = ctx.createLinearGradient(
+      railStartX,
+      layout.hitZoneCenterY,
+      railEndX,
+      layout.hitZoneCenterY,
+    );
+    railGrad.addColorStop(0, "rgba(34, 211, 238, 0.12)");
+    railGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
+    ctx.strokeStyle = railGrad;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(railStartX, layout.hitZoneCenterY);
+    ctx.lineTo(railEndX, layout.hitZoneCenterY);
+    ctx.stroke();
+  }
 
-  // Travel rail connecting spawn edge to hit-zone target
-  ctx.strokeStyle = "rgba(34, 211, 238, 0.18)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(layout.hitZoneCenterX, layout.hitZoneCenterY);
-  ctx.lineTo(cueLane.right - 12, layout.hitZoneCenterY);
-  ctx.stroke();
-
-  // Glowing hit-zone target ring (pulses when a Key Pose Cue hits its timestamp)
-  const targetRadius = layout.hitZoneRadius * (1 + 0.14 * maxHitPulse);
+  // Subtle glowing hit-zone target ring (pulses when a Key Pose Cue hits its timestamp)
+  const targetRadius = layout.hitZoneRadius * (1 + 0.1 * maxHitPulse);
   ctx.save();
   ctx.shadowColor = "#22d3ee";
-  ctx.shadowBlur = 12 + 18 * maxHitPulse;
+  ctx.shadowBlur = 6 + 12 * maxHitPulse;
   ctx.strokeStyle =
     maxHitPulse > 0
-      ? `rgba(34, 211, 238, ${0.65 + 0.35 * maxHitPulse})`
-      : "rgba(34, 211, 238, 0.48)";
-  ctx.lineWidth = 2 + 1.5 * maxHitPulse;
+      ? `rgba(34, 211, 238, ${0.28 + 0.32 * maxHitPulse})`
+      : "rgba(34, 211, 238, 0.2)";
+  ctx.lineWidth = 1.5 + maxHitPulse;
   ctx.beginPath();
   ctx.arc(
     layout.hitZoneCenterX,
@@ -609,13 +599,13 @@ function drawCueLane(
   ctx.stroke();
 
   if (maxHitPulse > 0) {
-    ctx.strokeStyle = `rgba(240, 171, 252, ${0.55 * maxHitPulse})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(240, 171, 252, ${0.32 * maxHitPulse})`;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(
       layout.hitZoneCenterX,
       layout.hitZoneCenterY,
-      layout.hitZoneRadius * (1 + 0.36 * (1 - maxHitPulse)),
+      layout.hitZoneRadius * (1 + 0.28 * (1 - maxHitPulse)),
       0,
       Math.PI * 2,
     );
@@ -629,7 +619,7 @@ function drawCueLane(
     const transform = transforms[i];
 
     ctx.save();
-    ctx.globalAlpha = transform.alpha;
+    ctx.globalAlpha = transform.alpha * 0.85;
     ctx.translate(transform.centerX, transform.centerY);
     ctx.scale(transform.scale, transform.scale);
     ctx.translate(-layout.cuePoseWidth * 0.5, -layout.cuePoseHeight * 0.5);
