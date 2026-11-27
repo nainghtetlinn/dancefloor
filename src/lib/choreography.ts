@@ -384,23 +384,26 @@ export function computePlayStageLayout(
 
   const cueLaneTop = mainStage.bottom;
   const cueLaneHeight = Math.max(0, safeHeight - cueLaneTop);
-  const cueLaneLeft = Math.round(safeWidth * 0.36);
-  const cueLane = makeStageRect(
-    cueLaneLeft,
-    cueLaneTop,
-    safeWidth - cueLaneLeft,
-    cueLaneHeight,
-  );
 
   const cuePoseHeight = Math.round(cueLaneHeight * 0.64);
   const cuePoseWidth = Math.round(cuePoseHeight * (4 / 3));
   const hitZoneRadius = Math.round(
     Math.min(cuePoseWidth, cuePoseHeight) * 0.52,
   );
-  const hitZoneCenterX =
-    cueLane.left +
-    Math.max(hitZoneRadius + 20, Math.round(cuePoseWidth * 0.5) + 16);
-  const hitZoneCenterY = cueLane.top + Math.round(cueLane.height * 0.5);
+  const hitZoneCenterX = Math.round(safeWidth * 0.5);
+  const hitZoneCenterY = cueLaneTop + Math.round(cueLaneHeight * 0.5);
+
+  const hitZoneHalfSpan = Math.max(
+    hitZoneRadius + 16,
+    Math.round(cuePoseWidth * 0.5 * 1.32) + 8,
+  );
+  const cueLaneLeft = Math.max(0, hitZoneCenterX - hitZoneHalfSpan);
+  const cueLane = makeStageRect(
+    cueLaneLeft,
+    cueLaneTop,
+    safeWidth - cueLaneLeft,
+    cueLaneHeight,
+  );
   const cueStartCenterX = Math.max(
     hitZoneCenterX,
     cueLane.right - Math.round(cuePoseWidth * 0.5) - 12,

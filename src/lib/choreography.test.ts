@@ -236,7 +236,10 @@ test("computePlayStageLayout enforces non-overlapping Main Stage and bottom-righ
   assert.ok(layout.cueLane.left >= layout.width * 0.3);
   assert.equal(layout.cueLane.right, layout.width);
   assert.equal(layout.cueLane.bottom, layout.height);
-  assert.ok(layout.hitZoneCenterX >= layout.cueLane.left);
+  assert.equal(layout.hitZoneCenterX, Math.round(layout.width * 0.5));
+  assert.ok(
+    layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,
+  );
   assert.ok(layout.cueStartCenterX > layout.hitZoneCenterX);
   assert.ok(layout.cueStartCenterX <= layout.cueLane.right);
   assert.ok(layout.cuePoseHeight * 1.32 <= layout.cueLane.height);
