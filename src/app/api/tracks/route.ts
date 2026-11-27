@@ -1,7 +1,26 @@
+import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
 import { auth } from "@/lib/auth/server";
+import { createGetTracksHandler } from "@/lib/tracks";
+
+export const GET = createGetTracksHandler(async () => {
+  return db
+    .select({
+      id: tracks.id,
+      title: tracks.title,
+      artist: tracks.artist,
+      description: tracks.description,
+      status: tracks.status,
+      duration: tracks.duration,
+      keyPosesCount: tracks.keyPosesCount,
+      audioUrl: tracks.audioUrl,
+    })
+    .from(tracks)
+    .where(eq(tracks.status, "published"))
+    .orderBy(desc(tracks.createdAt), desc(tracks.id));
+});
 
 const createTrackSchema = z.object({
   id: z.string().uuid(),
