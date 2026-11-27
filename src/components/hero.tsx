@@ -1,16 +1,17 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { Camera, Play } from "lucide-react";
+import Link from "next/link";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 
 interface DancefloorHeroProps {
-  onPlay?: () => void;
+  onOpenSettings?: () => void;
 }
 
-export function DancefloorHero({ onPlay }: DancefloorHeroProps) {
+export function DancefloorHero({ onOpenSettings }: DancefloorHeroProps) {
   const [driftX, setDriftX] = useState(0);
   const [mounted, setMounted] = useState(false);
 
@@ -20,14 +21,25 @@ export function DancefloorHero({ onPlay }: DancefloorHeroProps) {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (typeof window === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
     const x = (e.clientX / window.innerWidth - 0.5) * 36;
     setDriftX(x);
   };
 
+  const playButtonClasses = cn(
+    "h-12 rounded-full border border-primary/40 bg-primary px-9 text-primary-foreground",
+    "font-bold text-sm uppercase tracking-wider md:text-base",
+    "shadow-lg shadow-primary/35 transition-all duration-200 hover:scale-105 hover:bg-primary/90 hover:shadow-primary/60 active:scale-95",
+    "focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+    "motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100",
+  );
+
   return (
     <div
       onPointerMove={handlePointerMove}
-      className="relative isolate min-h-screen w-full overflow-hidden bg-background text-foreground flex flex-col items-center justify-center select-none"
+      className="relative isolate flex h-dvh w-full select-none flex-col items-center justify-center overflow-hidden bg-background text-foreground"
       style={{
         background:
           "radial-gradient(ellipse at 50% 66%, #301044 0%, #10122c 42%, var(--background) 83%)",
@@ -35,17 +47,20 @@ export function DancefloorHero({ onPlay }: DancefloorHeroProps) {
     >
       {/* Ambient Spotlight Glows */}
       <div
-        className="pointer-events-none absolute -left-[15%] -top-[18%] z-0 h-[72%] w-[36vw] -rotate-[25deg] bg-primary opacity-25 blur-[70px] animate-pulse"
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-[18%] -left-[15%] z-0 h-[72%] w-[36vw] -rotate-[25deg] animate-pulse bg-primary opacity-25 blur-[70px] motion-reduce:animate-none"
         style={{ animationDuration: "3.75s" }}
       />
       <div
-        className="pointer-events-none absolute -right-[15%] -top-[18%] z-0 h-[72%] w-[36vw] rotate-[25deg] bg-accent opacity-25 blur-[70px] animate-pulse"
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-[18%] -right-[15%] z-0 h-[72%] w-[36vw] rotate-[25deg] animate-pulse bg-accent opacity-25 blur-[70px] motion-reduce:animate-none"
         style={{ animationDuration: "3.75s", animationDelay: "0.5s" }}
       />
 
       {/* Cyberpunk Grid Plane */}
       <div
-        className="pointer-events-none absolute -bottom-[51%] -left-[55%] z-0 h-[105%] w-[210%] origin-top transition-transform duration-150 ease-out animate-[gridPan_2.8s_linear_infinite]"
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-[51%] -left-[55%] z-0 h-[105%] w-[210%] origin-top animate-[gridPan_2.8s_linear_infinite] transition-transform duration-150 ease-out motion-reduce:animate-none motion-reduce:transition-none"
         style={{
           transform: `perspective(450px) rotateX(64deg) translateX(${mounted ? driftX.toFixed(1) : 0}px)`,
           backgroundImage:
@@ -59,16 +74,16 @@ export function DancefloorHero({ onPlay }: DancefloorHeroProps) {
       />
 
       {/* Content Container */}
-      <div className="relative z-10 flex flex-col items-center text-center px-4">
+      <div className="relative z-10 flex flex-col items-center px-4 pt-16 pb-6 text-center">
         {/* Eyebrow */}
-        <p className="font-mono text-[11px] md:text-[13px] tracking-[0.24em] uppercase text-accent drop-shadow-[0_0_8px_var(--accent)] mb-3">
+        <p className="mb-2 font-mono text-[11px] text-accent uppercase tracking-[0.24em] drop-shadow-[0_0_8px_var(--accent)] sm:mb-3 md:text-[13px]">
           Find your beat. Own the floor.
         </p>
 
         {/* Dancefloor Title */}
-        <div className="relative mt-2 mb-10 max-w-full">
+        <div className="relative mt-1 mb-6 max-w-full sm:mt-2 sm:mb-9">
           <h1
-            className="font-black tracking-[-0.07em] text-foreground text-[clamp(52px,11vw,160px)] leading-[0.95]"
+            className="font-black text-[clamp(52px,11vw,160px)] text-foreground leading-[0.95] tracking-[-0.07em]"
             style={{
               textShadow:
                 "5px 5px 0 #f52da4c0, -5px -3px 0 #30eaf0b0, 0 0 60px #f12d9ecc",
@@ -78,22 +93,30 @@ export function DancefloorHero({ onPlay }: DancefloorHeroProps) {
           </h1>
         </div>
 
-        {/* Play Button */}
-        <Button
-          size="lg"
-          onClick={onPlay}
-          className={cn(
-            "h-12 px-9 rounded-full bg-primary hover:bg-primary/90 text-primary-foreground",
-            "font-bold uppercase tracking-wider text-sm md:text-base",
-            "shadow-lg shadow-primary/35 hover:shadow-primary/60",
-            "border border-primary/40 transition-all duration-200",
-            "hover:scale-105 active:scale-95",
-            "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        {/* Actions */}
+        <div className="flex flex-col items-center gap-3 sm:gap-4">
+          <Button
+            size="lg"
+            nativeButton={false}
+            render={<Link href="/tracks" />}
+            className={playButtonClasses}
+          >
+            <Play className="mr-2 size-4 fill-current" />
+            Play
+          </Button>
+
+          {onOpenSettings && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onOpenSettings}
+              className="h-9 rounded-none border border-white/10 bg-white/[0.03] px-4 font-mono text-muted-foreground text-xs uppercase tracking-[0.16em] transition-colors hover:border-white/25 hover:bg-white/10 hover:text-foreground focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <Camera data-icon="inline-start" className="size-3.5" />
+              Camera &amp; Settings
+            </Button>
           )}
-        >
-          <Play className="w-4 h-4 fill-current mr-2 transition-transform duration-200 group-hover:scale-110" />
-          Play
-        </Button>
+        </div>
       </div>
     </div>
   );

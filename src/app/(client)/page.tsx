@@ -1,11 +1,5 @@
-import { DancefloorHero } from "@/components/hero";
-import { Nav } from "@/components/nav";
+import { HomeScreen } from "./_components/home-screen";
 
 export default async function Home() {
-  return (
-    <main className="relative">
-      <Nav />
-      <DancefloorHero />
-    </main>
-  );
+  return <HomeScreen />;
 }
