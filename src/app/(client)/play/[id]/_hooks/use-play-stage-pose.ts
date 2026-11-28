@@ -13,6 +13,10 @@ import {
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
 } from "../_lib/play-stage-session";
+import {
+  createPoseDetectionGate,
+  type PoseDetectionGate,
+} from "../_lib/pose-detection-gate";
 
 async function prepareCameraAndModel(
   cameraDeviceId: string | null,
@@ -35,10 +39,7 @@ async function prepareCameraAndModel(
 export function usePlayStagePose() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const isMountedRef = useRef(true);
-  const isDetectingRef = useRef(false);
-  const pendingSampleTimeRef = useRef<number | null>(null);
-  const lastVideoTimeRef = useRef(-1);
-  const detectionGenerationRef = useRef(0);
+  const detectionGateRef = useRef<PoseDetectionGate>(createPoseDetectionGate());
   const cameraModeRef = useRef<PlayStageCameraMode>("preparing");
   const [poseSetupSettled, setPoseSetupSettled] = useState(false);
   const [isRetryingCamera, setIsRetryingCamera] = useState(false);
@@ -141,54 +142,32 @@ export function usePlayStagePose() {
   cameraModeRef.current = cameraMode;
 
   const resetPoseDetectionGuards = useCallback(() => {
-    detectionGenerationRef.current += 1;
-    lastVideoTimeRef.current = -1;
-    pendingSampleTimeRef.current = null;
+    detectionGateRef.current.halt();
   }, []);
 
   const getPendingDetectionSampleTime = useCallback(() => {
-    return isDetectingRef.current ? pendingSampleTimeRef.current : null;
+    return detectionGateRef.current.getPendingSampleTime();
   }, []);
 
   const triggerPoseDetection = useCallback(
     (sampleTime: number, onResult: (keypoints: Keypoints | null) => void) => {
-      if (cameraModeRef.current !== "ready" || isDetectingRef.current) {
+      if (cameraModeRef.current !== "ready") {
         return;
       }
 
       const video = videoRef.current;
-      if (
-        !video ||
-        video.readyState < 2 ||
-        video.currentTime === lastVideoTimeRef.current
-      ) {
+      if (!video || video.readyState < 2) {
         return;
       }
 
-      isDetectingRef.current = true;
-      pendingSampleTimeRef.current = sampleTime;
-      lastVideoTimeRef.current = video.currentTime;
-      const generation = detectionGenerationRef.current;
-
-      void useMoveNetStore
-        .getState()
-        .detectFrame(video)
-        .then((keypoints) => {
-          if (
-            !isMountedRef.current ||
-            cameraModeRef.current !== "ready" ||
-            detectionGenerationRef.current !== generation
-          ) {
-            return;
-          }
-          onResult(keypoints);
-        })
-        .finally(() => {
-          isDetectingRef.current = false;
-          if (detectionGenerationRef.current === generation) {
-            pendingSampleTimeRef.current = null;
-          }
-        });
+      detectionGateRef.current.trigger({
+        sampleTime,
+        videoTime: video.currentTime,
+        detect: () => useMoveNetStore.getState().detectFrame(video),
+        isActive: () =>
+          isMountedRef.current && cameraModeRef.current === "ready",
+        onResult,
+      });
     },
     [],
   );

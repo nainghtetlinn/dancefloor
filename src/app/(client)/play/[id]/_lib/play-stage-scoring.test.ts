@@ -247,6 +247,87 @@ test("scrubScoringState and finalizeRemainingOnComplete keep scoring synchronize
   assert.equal(state.finalizedScores[2], 100);
 });
 
+test("Backward scrub to T clears finalized scores at or after T, clears active peaks and pop-ups, and allows re-scoring", () => {
+  const keyPoses: KeyPose[] = [
+    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
+    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
+    { frameIndex: 3, audioTimestamp: 3.0, keypoints: makePose(0, false) },
+  ];
+
+  let state = createInitialScoringState();
+  // Finalize Key Pose 0 (100) and Key Pose 1 (0), plus build active peak on Key Pose 2
+  state = advanceScoringPlayback(state, keyPoses, 0.95);
+  state = recordPoseDetectionFrame(state, keyPoses, 1.0, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  state = advanceScoringPlayback(state, keyPoses, 1.12);
+  state = advanceScoringPlayback(state, keyPoses, 2.12);
+  assert.equal(state.finalizedScores[0], 100);
+  assert.equal(state.finalizedScores[1], 0);
+  assert.equal(state.activePopups.length, 1);
+  assert.equal(computeRunningAverageScore(state), 50);
+
+  state = recordPoseDetectionFrame(state, keyPoses, 2.95, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  assert.equal(state.activePeaks[2], 100);
+
+  // Scrub backward to exact timestamp T = 2.0: keeps Pose 0 (< 2.0), clears Pose 1 (>= 2.0), active peaks, and pop-ups
+  state = scrubScoringState(state, keyPoses, 2.0);
+  assert.equal(state.finalizedScores[0], 100);
+  assert.equal(state.finalizedScores[1], undefined);
+  assert.deepEqual(state.activePeaks, {});
+  assert.deepEqual(state.activePopups, []);
+  assert.equal(computeRunningAverageScore(state), 100);
+
+  // Re-playing through Pose 1 (2.0s) and Pose 2 (3.0s) scores them cleanly again
+  assert.equal(hasActiveEvaluationWindow(state, keyPoses, 2.0), true);
+  state = recordPoseDetectionFrame(state, keyPoses, 2.0, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  state = advanceScoringPlayback(state, keyPoses, 2.11);
+  assert.equal(state.finalizedScores[1], 100);
+  assert.equal(state.activePopups[0]?.judgment, "Perfect!");
+  assert.equal(computeRunningAverageScore(state), 100);
+});
+
+test("Forward scrub to T skips passed Key Poses (including at exact window end) without delayed detections or pop-ups", () => {
+  const keyPoses: KeyPose[] = [
+    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
+    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
+    { frameIndex: 3, audioTimestamp: 4.0, keypoints: makePose(0, false) },
+  ];
+
+  let state = createInitialScoringState();
+  // Emit a popup for Key Pose 0 at 1.11s
+  state = advanceScoringPlayback(state, keyPoses, 1.11);
+  assert.equal(state.activePopups.length, 1);
+
+  // Forward scrub to exact end of Key Pose 1's Evaluation Window (2.0 + 0.1 = 2.1s)
+  state = scrubScoringState(state, keyPoses, 2.1);
+  assert.deepEqual(state.activePopups, []);
+  assert.equal(hasActiveEvaluationWindow(state, keyPoses, 2.1), false);
+
+  // Even if a frame arrives at 2.1s or playback advances to 2.2s, Key Pose 1 must not score or emit a Miss! pop-up
+  state = recordPoseDetectionFrame(state, keyPoses, 2.1, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  assert.equal(state.activePeaks[1], undefined);
+
+  state = advanceScoringPlayback(state, keyPoses, 2.2);
+  assert.equal(state.finalizedScores[1], undefined);
+  assert.deepEqual(state.activePopups, []);
+
+  // Key Pose 2 at 4.0s remains unskipped and scores normally
+  assert.equal(hasActiveEvaluationWindow(state, keyPoses, 4.0), true);
+  state = recordPoseDetectionFrame(state, keyPoses, 4.0, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  state = advanceScoringPlayback(state, keyPoses, 4.11);
+  assert.equal(state.finalizedScores[2], 100);
+  assert.equal(state.activePopups[0]?.keyPoseIndex, 2);
+});
+
 test("advanceScoringPlayback defers closing a window while an in-flight detection from inside it is pending", () => {
   const keyPoses: KeyPose[] = [
     { frameIndex: 1, audioTimestamp: 2.0, keypoints: makePose(0, false) },
@@ -366,4 +447,47 @@ test("computeTrackScoreSummary returns 0 overall score and zeroed tier counts wh
       "Miss!": 0,
     },
   });
+});
+
+test("Restart or Replay scoring reset clears finalized scores, active peaks, skipped indices, and pop-ups", () => {
+  const keyPoses: KeyPose[] = [
+    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
+    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
+  ];
+
+  // Build non-empty finalized score, popup, skipped index, and active window peak
+  let scoring = createInitialScoringState();
+  scoring = scrubScoringState(scoring, keyPoses, 1.5); // skips Pose 0
+  scoring = recordPoseDetectionFrame(
+    scoring,
+    keyPoses,
+    2.0,
+    makePose(0, true),
+    {
+      mirrorCamera: true,
+    },
+  );
+  scoring = {
+    ...scoring,
+    finalizedScores: { 0: 88 },
+    activePopups: [
+      {
+        keyPoseIndex: 0,
+        score: 88,
+        judgment: "Perfect!",
+        emittedAtTime: 1.11,
+      },
+    ],
+  };
+
+  assert.equal(computeRunningAverageScore(scoring), 88);
+  assert.equal(scoring.activePeaks[1], 100);
+  assert.equal(scoring.skippedIndices[0], true);
+
+  const reset = createInitialScoringState();
+  assert.deepEqual(reset.finalizedScores, {});
+  assert.deepEqual(reset.activePeaks, {});
+  assert.deepEqual(reset.skippedIndices, {});
+  assert.deepEqual(reset.activePopups, []);
+  assert.equal(computeRunningAverageScore(reset), null);
 });

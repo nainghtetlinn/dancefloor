@@ -256,7 +256,7 @@ export function scrubScoringState(
       nextFinalized[i] = state.finalizedScores[i];
     } else if (
       state.skippedIndices[i] ||
-      t + EVALUATION_WINDOW_HALF_WIDTH_SEC < targetTime
+      t + EVALUATION_WINDOW_HALF_WIDTH_SEC <= targetTime
     ) {
       nextSkipped[i] = true;
     }

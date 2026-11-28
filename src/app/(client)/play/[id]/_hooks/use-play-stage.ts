@@ -32,6 +32,7 @@ import {
   INITIAL_PLAY_STAGE_SESSION,
   musicVolumeToGain,
   PLAY_COUNTDOWN_SECONDS,
+  type PlayStageEvent,
   type PlayStageSession,
   resolveVolumeChange,
   transitionPlayStageSession,
@@ -53,6 +54,8 @@ export function usePlayStage(track: PublishedTrack) {
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
   const ignoreNextPauseOnFinishRef = useRef(false);
+  const isDraggingWaveformRef = useRef(false);
+  const pendingScrubTimeRef = useRef<number | null>(null);
   const [ws, setWs] = useState<WaveSurfer | null>(null);
 
   const {
@@ -126,6 +129,11 @@ export function usePlayStage(track: PublishedTrack) {
   );
   effectiveTrackDurationRef.current = effectiveTrackDuration;
 
+  const applySessionEvent = useCallback((event: PlayStageEvent) => {
+    sessionRef.current = transitionPlayStageSession(sessionRef.current, event);
+    setSession((prev) => transitionPlayStageSession(prev, event));
+  }, []);
+
   const applyScoringState = useCallback(
     (nextScoringState: PlayStageScoringState) => {
       const prevFinalizedScores = scoringStateRef.current.finalizedScores;
@@ -138,6 +146,8 @@ export function usePlayStage(track: PublishedTrack) {
   );
 
   const resetScoringSession = useCallback(() => {
+    pendingScrubTimeRef.current = null;
+    isDraggingWaveformRef.current = false;
     resetPoseDetectionGuards();
     applyScoringState(createInitialScoringState());
     setTrackSummary(null);
@@ -171,8 +181,8 @@ export function usePlayStage(track: PublishedTrack) {
     setAudioReady(false);
     setWsAudioError(null);
     setCountdownValue(PLAY_COUNTDOWN_SECONDS);
-    setSession((prev) => transitionPlayStageSession(prev, "RESET"));
-  }, [resetScoringSession]);
+    applySessionEvent("RESET");
+  }, [resetScoringSession, applySessionEvent]);
 
   const renderAtTime = useCallback(
     (time: number) => {
@@ -264,11 +274,11 @@ export function usePlayStage(track: PublishedTrack) {
     const unsubReady = instance.on("ready", () => {
       ignoreNextPauseOnFinishRef.current = false;
       setAudioReady(true);
-      setSession((prev) => transitionPlayStageSession(prev, "RESET"));
+      applySessionEvent("RESET");
     });
     const unsubPlay = instance.on("play", () => {
       ignoreNextPauseOnFinishRef.current = false;
-      setSession((prev) => transitionPlayStageSession(prev, "PLAY_START"));
+      applySessionEvent("PLAY_START");
     });
     const unsubPause = instance.on("pause", () => {
       const mediaEnded = instance.getMediaElement()?.ended === true;
@@ -287,17 +297,18 @@ export function usePlayStage(track: PublishedTrack) {
       if (ignoreNextPauseOnFinishRef.current || mediaEnded || reachedTrackEnd) {
         return;
       }
-      setSession((prev) => transitionPlayStageSession(prev, "PAUSE_REQUEST"));
+      resetPoseDetectionGuards();
+      applySessionEvent("PAUSE_REQUEST");
     });
     const unsubFinish = instance.on("finish", () => {
       ignoreNextPauseOnFinishRef.current = true;
       finalizeScoringOnComplete(instance.getCurrentTime());
-      setSession((prev) => transitionPlayStageSession(prev, "TRACK_COMPLETE"));
+      applySessionEvent("TRACK_COMPLETE");
     });
     const unsubError = instance.on("error", (err) => {
       ignoreNextPauseOnFinishRef.current = false;
       setAudioReady(false);
-      setSession((prev) => transitionPlayStageSession(prev, "RESET"));
+      applySessionEvent("RESET");
       setWsAudioError(
         err instanceof Error ? err.message : "Failed to load Track audio.",
       );
@@ -313,7 +324,12 @@ export function usePlayStage(track: PublishedTrack) {
       wsRef.current = null;
       setWs(null);
     };
-  }, [resetAudioPlaybackState, finalizeScoringOnComplete]);
+  }, [
+    resetAudioPlaybackState,
+    finalizeScoringOnComplete,
+    resetPoseDetectionGuards,
+    applySessionEvent,
+  ]);
 
   // Trim decoded audio to Track Duration and load into WaveSurfer once both
   // choreography and decoded audio are available
@@ -378,9 +394,26 @@ export function usePlayStage(track: PublishedTrack) {
 
     if (!ws) return;
 
+    const clearPendingScrubIfSynced = (time: number) => {
+      if (
+        pendingScrubTimeRef.current !== null &&
+        Math.abs(time - pendingScrubTimeRef.current) <= 0.05
+      ) {
+        pendingScrubTimeRef.current = null;
+      }
+    };
+
+    const unsubDragStart = ws.on("dragstart", () => {
+      isDraggingWaveformRef.current = true;
+    });
+    const unsubDragEnd = ws.on("dragend", () => {
+      isDraggingWaveformRef.current = false;
+    });
     const unsubInteraction = ws.on("interaction", (time) => {
       ignoreNextPauseOnFinishRef.current = false;
       resetPoseDetectionGuards();
+      pendingScrubTimeRef.current =
+        Math.abs(ws.getCurrentTime() - time) > 0.02 ? time : null;
       if (choreography) {
         applyScoringState(
           scrubScoringState(
@@ -391,17 +424,24 @@ export function usePlayStage(track: PublishedTrack) {
         );
       }
       setTrackSummary(null);
-      setSession((prev) => transitionPlayStageSession(prev, "SCRUB"));
+      applySessionEvent("SCRUB");
       renderAtTime(time);
     });
+    const unsubSeeking = ws.on("seeking", (time) => {
+      clearPendingScrubIfSynced(time);
+    });
     const unsubTimeUpdate = ws.on("timeupdate", (time) => {
+      clearPendingScrubIfSynced(time);
       if (sessionRef.current.status !== "playing") {
-        renderAtTime(time);
+        renderAtTime(pendingScrubTimeRef.current ?? time);
       }
     });
 
     return () => {
+      unsubDragStart();
+      unsubDragEnd();
       unsubInteraction();
+      unsubSeeking();
       unsubTimeUpdate();
     };
   }, [
@@ -410,6 +450,7 @@ export function usePlayStage(track: PublishedTrack) {
     renderAtTime,
     resetPoseDetectionGuards,
     applyScoringState,
+    applySessionEvent,
   ]);
 
   // Smooth 60fps+ playback loop with burst Evaluation Window MoveNet detection
@@ -419,6 +460,20 @@ export function usePlayStage(track: PublishedTrack) {
     let rafId = 0;
 
     const tick = () => {
+      if (sessionRef.current.status !== "playing") {
+        return;
+      }
+
+      if (
+        isDraggingWaveformRef.current ||
+        pendingScrubTimeRef.current !== null ||
+        ws.isSeeking()
+      ) {
+        renderAtTime(pendingScrubTimeRef.current ?? ws.getCurrentTime());
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
       const { finished, time } = resolvePlaybackTick(
         ws.getCurrentTime(),
         effectiveTrackDuration,
@@ -430,9 +485,7 @@ export function usePlayStage(track: PublishedTrack) {
         ws.pause();
         ws.setTime(time);
         renderAtTime(time);
-        setSession((prev) =>
-          transitionPlayStageSession(prev, "TRACK_COMPLETE"),
-        );
+        applySessionEvent("TRACK_COMPLETE");
         return;
       }
 
@@ -488,6 +541,7 @@ export function usePlayStage(track: PublishedTrack) {
     getPendingDetectionSampleTime,
     finalizeScoringOnComplete,
     applyScoringState,
+    applySessionEvent,
   ]);
 
   const startAudioPlayback = useCallback(() => {
@@ -504,11 +558,10 @@ export function usePlayStage(track: PublishedTrack) {
       renderAtTime(0);
     }
 
-    setSession((prev) =>
-      transitionPlayStageSession(prev, "COUNTDOWN_COMPLETE"),
-    );
+    applySessionEvent("COUNTDOWN_COMPLETE");
     void ws.play().catch((err) => {
       if (err instanceof DOMException && err.name === "AbortError") return;
+      sessionRef.current = previousSession;
       setSession(previousSession);
     });
   }, [
@@ -517,6 +570,7 @@ export function usePlayStage(track: PublishedTrack) {
     effectiveTrackDuration,
     renderAtTime,
     resetScoringSession,
+    applySessionEvent,
   ]);
 
   // 3-second countdown timer driving Play, Resume, Restart, and Replay
@@ -540,6 +594,12 @@ export function usePlayStage(track: PublishedTrack) {
       if (!ws || !isStageReady) return;
       ignoreNextPauseOnFinishRef.current = false;
 
+      if (!options?.forceRestart && pendingScrubTimeRef.current !== null) {
+        const pendingTime = pendingScrubTimeRef.current;
+        pendingScrubTimeRef.current = null;
+        ws.setTime(pendingTime);
+      }
+
       if (
         options?.forceRestart ||
         (effectiveTrackDuration !== null &&
@@ -551,7 +611,7 @@ export function usePlayStage(track: PublishedTrack) {
       }
 
       setCountdownValue(PLAY_COUNTDOWN_SECONDS);
-      setSession((prev) => transitionPlayStageSession(prev, event));
+      applySessionEvent(event);
     },
     [
       ws,
@@ -559,6 +619,7 @@ export function usePlayStage(track: PublishedTrack) {
       effectiveTrackDuration,
       renderAtTime,
       resetScoringSession,
+      applySessionEvent,
     ],
   );
 
@@ -568,12 +629,12 @@ export function usePlayStage(track: PublishedTrack) {
 
   const handlePause = useCallback(() => {
     if (!ws || !isStageReady) return;
+    resetPoseDetectionGuards();
+    applySessionEvent("PAUSE_REQUEST");
     if (ws.isPlaying()) {
       ws.pause();
-    } else {
-      setSession((prev) => transitionPlayStageSession(prev, "PAUSE_REQUEST"));
     }
-  }, [ws, isStageReady]);
+  }, [ws, isStageReady, resetPoseDetectionGuards, applySessionEvent]);
 
   const handleResume = useCallback(() => {
     beginCountdown("RESUME_REQUEST");
@@ -584,8 +645,8 @@ export function usePlayStage(track: PublishedTrack) {
   }, [beginCountdown]);
 
   const handleCancelCountdown = useCallback(() => {
-    setSession((prev) => transitionPlayStageSession(prev, "COUNTDOWN_CANCEL"));
-  }, []);
+    applySessionEvent("COUNTDOWN_CANCEL");
+  }, [applySessionEvent]);
 
   const handleRetry = useCallback(() => {
     if (choreographyError) {
