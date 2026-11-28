@@ -12,6 +12,7 @@ import {
   parseChoreographyExport,
   prepareChoreographyExport,
   resolvePlaybackTick,
+  resolveTrackDuration,
 } from "./choreography";
 
 function makeKeypoints(
@@ -367,4 +368,32 @@ test("resolvePlaybackTick stops and clamps when reaching choreography end time",
     finished: false,
     time: 42.0,
   });
+});
+
+
+test("resolveTrackDuration returns choreography end time when shorter than audio", () => {
+  // Choreography ends at 24.85s, audio is 180s — should return 24.85
+  assert.equal(resolveTrackDuration(24.85, 180), 24.85);
+
+  // Choreography at 1s, audio at 60s
+  assert.equal(resolveTrackDuration(1, 60), 1);
+});
+
+test("resolveTrackDuration clamps to decoded audio when choreography exceeds audio", () => {
+  // Choreography end time exceeds decoded audio duration — clamp to audio
+  assert.equal(resolveTrackDuration(200, 180), 180);
+
+  // Equal — still returns audio duration
+  assert.equal(resolveTrackDuration(180, 180), 180);
+});
+
+test("resolveTrackDuration falls back to decoded audio when choreography is null or non-positive", () => {
+  // null choreography end time
+  assert.equal(resolveTrackDuration(null, 180), 180);
+
+  // Zero choreography end time
+  assert.equal(resolveTrackDuration(0, 180), 180);
+
+  // Negative choreography end time
+  assert.equal(resolveTrackDuration(-5, 180), 180);
 });

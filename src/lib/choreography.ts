@@ -459,6 +459,27 @@ export function computeKeyPoseCueTransform(
   };
 }
 
+/**
+ * Resolves the effective Track Duration given the choreography's final frame
+ * timestamp and the decoded audio duration.
+ *
+ * - Returns `choreographyEndTime` when it is positive and shorter than the audio.
+ * - Clamps to `decodedAudioDuration` when choreography end time equals or exceeds it.
+ * - Falls back to `decodedAudioDuration` when choreography end time is `null` or ≤ 0.
+ */
+export function resolveTrackDuration(
+  choreographyEndTime: number | null,
+  decodedAudioDuration: number,
+): number {
+  if (choreographyEndTime === null || choreographyEndTime <= 0) {
+    return decodedAudioDuration;
+  }
+  if (choreographyEndTime >= decodedAudioDuration) {
+    return decodedAudioDuration;
+  }
+  return choreographyEndTime;
+}
+
 export interface PlaybackTickResult {
   finished: boolean;
   time: number;
