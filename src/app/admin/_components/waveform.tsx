@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAudioStore } from "../lib/useAudioStore";
-import { useRecordingStore } from "../lib/useRecordingStore";
+import { useAudioStore } from "../_lib/useAudioStore";
+import { useRecordingStore } from "../_lib/useRecordingStore";
 
 export const Waveform = () => {
   const audio = useAudioStore((s) => s.audio);

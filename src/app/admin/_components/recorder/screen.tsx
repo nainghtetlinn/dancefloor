@@ -1,7 +1,7 @@
 import type { PropsWithChildren, RefObject } from "react";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useRecordingStore } from "../../lib/useRecordingStore";
+import { useRecordingStore } from "../../_lib/useRecordingStore";
 
 interface Props {
   videoRef: RefObject<HTMLVideoElement | null>;

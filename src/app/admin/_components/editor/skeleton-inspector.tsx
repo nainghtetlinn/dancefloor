@@ -9,7 +9,7 @@ import { KEYPOINT_NAMES, SKELETON_EDGES } from "@/lib/skeleton-topology";
 import { cn } from "@/lib/utils";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { type EditorTool, useEditingStore } from "../../lib/useEditingStore";
+import { type EditorTool, useEditingStore } from "../../_lib/useEditingStore";
 
 // Normalized (0-100, 0-130) anatomical schematic coordinates (unmirrored camera view)
 const SCHEMATIC_COORDS: readonly [number, number][] = [

@@ -5,8 +5,8 @@ import { Editor } from "./_components/editor";
 import { Preview } from "./_components/preview";
 import { Recorder } from "./_components/recorder";
 import { Waveform } from "./_components/waveform";
-import { useAudioStore } from "./lib/useAudioStore";
-import { useRecordingStore } from "./lib/useRecordingStore";
+import { useAudioStore } from "./_lib/useAudioStore";
+import { useRecordingStore } from "./_lib/useRecordingStore";
 
 const Page = () => {
   const audio = useAudioStore((s) => s.audio);

@@ -12,8 +12,8 @@ import {
 } from "@/lib/choreography";
 import { formatDuration } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useAudioStore } from "../../lib/useAudioStore";
-import { useRecordingStore } from "../../lib/useRecordingStore";
+import { useAudioStore } from "../../_lib/useAudioStore";
+import { useRecordingStore } from "../../_lib/useRecordingStore";
 import { PreviewCanvas } from "./preview-canvas";
 import { PublishPanel } from "./publish-panel";
 

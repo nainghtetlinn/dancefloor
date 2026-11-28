@@ -17,7 +17,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { useAudioStore } from "../../lib/useAudioStore";
+import { useAudioStore } from "../../_lib/useAudioStore";
 import { AudioDropzone } from "./audio-dropzone";
 
 const audioSchema = z.object({

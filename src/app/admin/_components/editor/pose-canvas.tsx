@@ -8,7 +8,7 @@ import { KEYPOINT_CONNECTIONS } from "@/lib/skeleton-topology";
 import { cn } from "@/lib/utils";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useEditingStore } from "../../lib/useEditingStore";
+import { useEditingStore } from "../../_lib/useEditingStore";
 
 const CANVAS_W = 640;
 const CANVAS_H = 480;

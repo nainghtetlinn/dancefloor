@@ -29,12 +29,12 @@ import {
   resolvePublishTrackDuration,
 } from "@/lib/choreography";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { useAudioStore } from "../../lib/useAudioStore";
+import { useAudioStore } from "../../_lib/useAudioStore";
 import {
   type KeyPose,
   type RecordedFrame,
   useRecordingStore,
-} from "../../lib/useRecordingStore";
+} from "../../_lib/useRecordingStore";
 
 const publishSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(160),

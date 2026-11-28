@@ -10,7 +10,7 @@ import {
   KEY_POSE_LEAD_IN_SEC,
   resolvePlaybackTick,
 } from "@/lib/choreography";
-import type { KeyPose, RecordedFrame } from "../../lib/useRecordingStore";
+import type { KeyPose, RecordedFrame } from "../../_lib/useRecordingStore";
 
 const CANVAS_W = 640;
 const CANVAS_H = 480;

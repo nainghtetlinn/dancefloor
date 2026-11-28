@@ -6,8 +6,8 @@ import { useDraw } from "@/hooks/use-draw";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useWebcamStore } from "@/stores/useWebcamStore";
-import { useAudioStore } from "../lib/useAudioStore";
-import { useRecordingStore } from "../lib/useRecordingStore";
+import { useAudioStore } from "../_lib/useAudioStore";
+import { useRecordingStore } from "../_lib/useRecordingStore";
 
 const FPS_INTERVAL = 1000 / 30;
 

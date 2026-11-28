@@ -1,7 +1,7 @@
 import { ChevronLeft, Music, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDuration } from "@/lib/utils";
-import { useAudioStore } from "../../lib/useAudioStore";
+import { useAudioStore } from "../../_lib/useAudioStore";
 
 export const PlaybackBar = () => {
   const title = useAudioStore((s) => s.title);

@@ -3,16 +3,16 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
-import { useAudioStore } from "../../lib/useAudioStore";
+import { useAudioStore } from "../../_lib/useAudioStore";
 import {
   areFramesEqual,
   useEditingStore,
   useTemporalEditingStore,
-} from "../../lib/useEditingStore";
+} from "../../_lib/useEditingStore";
 import {
   type RecordedFrame,
   useRecordingStore,
-} from "../../lib/useRecordingStore";
+} from "../../_lib/useRecordingStore";
 import { EditorHeader } from "./editor-header";
 import { KeyposesFooter } from "./keyposes-footer";
 import { PoseCanvas } from "./pose-canvas";

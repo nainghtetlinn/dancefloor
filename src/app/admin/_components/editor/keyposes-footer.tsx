@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { CardFooter } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import type { KeyPose } from "../../lib/useRecordingStore";
+import type { KeyPose } from "../../_lib/useRecordingStore";
 import { PoseThumbnail } from "./pose-thumbnail";
 
 interface KeyposesFooterProps {
