@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Gauge, Music, SlidersHorizontal } from "lucide-react";
+import { Camera, Music, SlidersHorizontal } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -10,8 +10,8 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AudioTab } from "./audio-tab";
-import { GraphicsTab } from "./graphics-tab";
-import { HardwareTab } from "./hardware-tab";
+import { InputTab } from "./input-tab";
+import { PerformanceTab } from "./performance-tab";
 
 export function SettingsModal({
   open,
@@ -24,12 +24,9 @@ export function SettingsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            <Gauge data-icon="inline-start" />
-            Settings
-          </DialogTitle>
+          <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Configure hardware, audio, graphics, and controls.
+            Configure camera, audio, graphics, and controls.
           </DialogDescription>
         </DialogHeader>
 
@@ -50,13 +47,13 @@ export function SettingsModal({
           </TabsList>
 
           <TabsContent value="hardware" className="pt-4">
-            <HardwareTab />
+            <InputTab />
           </TabsContent>
           <TabsContent value="audio" className="pt-4">
             <AudioTab />
           </TabsContent>
           <TabsContent value="graphics" className="pt-4">
-            <GraphicsTab />
+            <PerformanceTab />
           </TabsContent>
         </Tabs>
       </DialogContent>

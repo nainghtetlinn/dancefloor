@@ -1,17 +1,16 @@
 import { FlipHorizontal } from "lucide-react";
+import { CameraDeviceSelect } from "@/components/camera-devices-select";
 import {
   Field,
   FieldGroup,
   FieldLabel,
   FieldTitle,
 } from "@/components/ui/field";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import { CameraDeviceSelect } from "../camera-devices-select";
 import { CameraPreview } from "./camera-preview";
 
-export function HardwareTab() {
+export function InputTab() {
   const cameraDeviceId = useSettingsStore((state) => state.cameraDeviceId);
   const mirrorCamera = useSettingsStore((state) => state.mirrorCamera);
   const setSetting = useSettingsStore((state) => state.setSetting);
@@ -19,7 +18,7 @@ export function HardwareTab() {
   return (
     <FieldGroup className="gap-5">
       <Field>
-        <FieldLabel htmlFor="camera-select">Camera Device</FieldLabel>
+        <FieldLabel htmlFor="camera-select">Camera Source</FieldLabel>
         <CameraDeviceSelect
           deviceId={cameraDeviceId}
           onSelect={(deviceId) => {
@@ -32,8 +31,6 @@ export function HardwareTab() {
         <FieldLabel>Live Preview</FieldLabel>
         <CameraPreview deviceId={cameraDeviceId} mirror={mirrorCamera} />
       </Field>
-
-      <Separator />
 
       <Field orientation="horizontal">
         <FieldTitle id="mirror-label">

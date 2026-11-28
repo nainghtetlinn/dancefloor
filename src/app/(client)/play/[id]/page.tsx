@@ -3,7 +3,7 @@ import { ArrowLeft, Disc3 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Nav } from "@/components/nav";
+import { Nav } from "@/app/(client)/_components/nav";
 import { StageBackdrop } from "@/components/stage-backdrop";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";

@@ -8,8 +8,11 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 
-export function GraphicsTab() {
+const FPS_OPTIONS = [30, 60] as const;
+
+export function PerformanceTab() {
   const moveNetModel = useSettingsStore((state) => state.moveNetModel);
+  const targetFps = useSettingsStore((state) => state.targetFps);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
   return (
@@ -35,6 +38,27 @@ export function GraphicsTab() {
           <ToggleGroupItem value="thunder" variant="outline">
             <CloudLightning /> Thunder
           </ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+
+      <Field>
+        <FieldTitle id="target-fps-label">Target FPS</FieldTitle>
+        <FieldDescription>
+          Higher frame rates produce smoother tracking but use more CPU/GPU.
+        </FieldDescription>
+        <ToggleGroup
+          value={[String(targetFps ?? 30)]}
+          onValueChange={(v: string[]) => {
+            if (v[0]) setSetting("targetFps", Number(v[0]));
+          }}
+          spacing={0}
+          aria-labelledby="target-fps-label"
+        >
+          {FPS_OPTIONS.map((fps) => (
+            <ToggleGroupItem key={fps} value={String(fps)} variant="outline">
+              {fps} FPS
+            </ToggleGroupItem>
+          ))}
         </ToggleGroup>
       </Field>
     </FieldGroup>

@@ -1,5 +1,5 @@
 import { Camera, CameraOff, Settings } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface CameraPreviewProps {
   deviceId: string | null;
@@ -8,60 +8,24 @@ interface CameraPreviewProps {
 
 export function CameraPreview({ deviceId, mirror = true }: CameraPreviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [isStreamActive, setIsStreamActive] = useState(false);
 
-  const stopStream = useCallback(() => {
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop();
-      }
-      streamRef.current = null;
-    }
-    setIsStreamActive(false);
-  }, []);
-
-  const startStream = useCallback(async () => {
-    stopStream();
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        // Pass `true` to use the system default camera when deviceId is null/undefined
-        video: deviceId ? { deviceId: { exact: deviceId } } : true,
-        audio: false,
-      });
-
-      streamRef.current = stream;
-      setPermissionDenied(false);
-      setIsStreamActive(true);
-
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch (err) {
-      if (
-        err instanceof DOMException &&
-        (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")
-      ) {
-        setPermissionDenied(true);
-      }
-    }
-  }, [deviceId, stopStream]);
-
-  // Listen to permission state changes so it recovers without needing a page refresh
+  // Listen to permission state changes so it recovers without a page refresh
   useEffect(() => {
     let permissionStatus: PermissionStatus | null = null;
+    let isMounted = true;
 
     if (navigator.permissions?.query) {
       navigator.permissions
         .query({ name: "camera" as PermissionName })
         .then((status) => {
+          if (!isMounted) return;
           permissionStatus = status;
           status.onchange = () => {
+            if (!isMounted) return;
             if (status.state === "granted") {
               setPermissionDenied(false);
-              startStream();
             } else if (status.state === "denied") {
               setPermissionDenied(true);
             }
@@ -71,26 +35,83 @@ export function CameraPreview({ deviceId, mirror = true }: CameraPreviewProps) {
     }
 
     return () => {
+      isMounted = false;
       if (permissionStatus) {
         permissionStatus.onchange = null;
       }
     };
-  }, [startStream]);
+  }, []);
 
+  // Open and clean up the camera stream
   useEffect(() => {
-    startStream();
+    if (permissionDenied) {
+      setStream(null);
+      return;
+    }
+
+    let cancelled = false;
+    let activeStream: MediaStream | null = null;
+
+    async function openCamera() {
+      try {
+        const mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: deviceId
+            ? { deviceId: { exact: deviceId }, aspectRatio: { ideal: 4 / 3 } }
+            : { aspectRatio: { ideal: 4 / 3 } },
+          audio: false,
+        });
+
+        // Stop tracks immediately if unmounted or dependencies changed while awaiting
+        if (cancelled) {
+          for (const track of mediaStream.getTracks()) {
+            track.stop();
+          }
+          return;
+        }
+
+        activeStream = mediaStream;
+        setStream(mediaStream);
+      } catch (err) {
+        if (cancelled) return;
+
+        if (
+          err instanceof DOMException &&
+          (err.name === "NotAllowedError" ||
+            err.name === "PermissionDeniedError")
+        ) {
+          setPermissionDenied(true);
+        }
+      }
+    }
+
+    openCamera();
 
     return () => {
-      stopStream();
+      cancelled = true;
+      if (activeStream) {
+        for (const track of activeStream.getTracks()) {
+          track.stop();
+        }
+      }
+      setStream(null);
     };
-  }, [startStream, stopStream]);
+  }, [deviceId, permissionDenied]);
+
+  // Attach or clear the video element's stream
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+    }
+  }, [stream]);
+
+  const isStreamActive = stream !== null;
 
   return (
     <div
       className={`relative w-full rounded-md bg-muted transition-all ${
         permissionDenied
           ? "flex min-h-[240px] flex-col items-center justify-center p-4"
-          : "aspect-video overflow-hidden"
+          : "aspect-[4/3] overflow-hidden"
       }`}
     >
       {permissionDenied ? (

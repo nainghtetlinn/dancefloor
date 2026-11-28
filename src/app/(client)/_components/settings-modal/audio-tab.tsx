@@ -1,11 +1,5 @@
-import { Music, SlidersHorizontal, Volume2 } from "lucide-react";
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldTitle,
-} from "@/components/ui/field";
-import { Separator } from "@/components/ui/separator";
+import { Music, Volume2 } from "lucide-react";
+import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 
 import { click8bitSound } from "@/lib/click-8bit";
@@ -15,7 +9,6 @@ import { useSettingsStore } from "@/stores/useSettingsStore";
 export function AudioTab() {
   const musicVolume = useSettingsStore((state) => state.musicVolume);
   const sfxVolume = useSettingsStore((state) => state.sfxVolume);
-  const avLatencyOffset = useSettingsStore((state) => state.avLatencyOffset);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
   return (
@@ -39,7 +32,7 @@ export function AudioTab() {
             step={1}
             aria-labelledby="music-vol-label"
           />
-          <span className="w-8 text-right text-xs tabular-nums text-muted-foreground">
+          <span className="w-8 text-right text-muted-foreground text-xs tabular-nums">
             {musicVolume}
           </span>
         </div>
@@ -64,37 +57,8 @@ export function AudioTab() {
             step={1}
             aria-labelledby="sfx-vol-label"
           />
-          <span className="w-8 text-right text-xs tabular-nums text-muted-foreground">
+          <span className="w-8 text-right text-muted-foreground text-xs tabular-nums">
             {sfxVolume}
-          </span>
-        </div>
-      </Field>
-
-      <Separator />
-
-      <Field>
-        <FieldTitle id="latency-label">
-          <SlidersHorizontal data-icon="inline-start" />
-          Audio-Video Latency
-        </FieldTitle>
-        <FieldDescription>
-          Adjust if audio and video feel out of sync. Negative values delay
-          video, positive values delay audio.
-        </FieldDescription>
-        <div className="flex items-center gap-3">
-          <Slider
-            value={avLatencyOffset}
-            onValueChange={(v: number | readonly number[]) =>
-              setSetting("avLatencyOffset", typeof v === "number" ? v : v[0])
-            }
-            min={-200}
-            max={200}
-            step={5}
-            aria-labelledby="latency-label"
-          />
-          <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
-            {avLatencyOffset > 0 ? `+${avLatencyOffset}` : avLatencyOffset}
-            ms
           </span>
         </div>
       </Field>

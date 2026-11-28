@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Disc3, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Nav } from "@/components/nav";
+import { Nav } from "@/app/(client)/_components/nav";
 import { StageBackdrop } from "@/components/stage-backdrop";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
