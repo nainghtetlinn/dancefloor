@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, Pause, Play, RotateCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -36,13 +36,21 @@ export const Preview = () => {
   const keyPoses = take?.keyPoses ?? [];
   const endTime = getChoreographyEndTime(frames) ?? duration;
 
-  // Keep scrubber timestamp synced and clamped with WaveSurfer during idle/interaction
-  useEffect(() => {
-    if (!ws) return;
+  const applyPreviewTime = useCallback(
+    (
+      rawTime: number,
+      options?: {
+        syncWaveSurfer?: boolean;
+        preserveEndStateOnSubMsDrift?: boolean;
+      },
+    ) => {
+      const { syncWaveSurfer = false, preserveEndStateOnSubMsDrift = false } =
+        options ?? {};
 
-    const syncClampedTime = (rawTime: number, allowEndJitter = true) => {
+      // WaveSurfer can emit a post-pause `timeupdate` slightly (< 1e-3s) before
+      // `endTime`; preserve `reachedEndRef` so Play still restarts from 0.
       if (
-        allowEndJitter &&
+        preserveEndStateOnSubMsDrift &&
         reachedEndRef.current &&
         rawTime <= endTime &&
         endTime - rawTime < 1e-3
@@ -50,19 +58,31 @@ export const Preview = () => {
         setDisplayTime(endTime);
         return;
       }
+
       const { finished, time } = resolvePlaybackTick(rawTime, endTime);
       reachedEndRef.current = finished;
+      if (syncWaveSurfer && ws) {
+        ws.setTime(time);
+      }
       setDisplayTime(time);
-    };
+    },
+    [ws, endTime],
+  );
 
-    syncClampedTime(ws.getCurrentTime());
+  // Keep scrubber timestamp synced and clamped with WaveSurfer during idle/interaction
+  useEffect(() => {
+    if (!ws) return;
+
+    applyPreviewTime(ws.getCurrentTime(), {
+      preserveEndStateOnSubMsDrift: true,
+    });
 
     const unsubscribeInteraction = ws.on("interaction", (time) => {
-      syncClampedTime(time, false);
+      applyPreviewTime(time);
     });
     const unsubscribeTimeUpdate = ws.on("timeupdate", (time) => {
       if (!isPlaying) {
-        syncClampedTime(time);
+        applyPreviewTime(time, { preserveEndStateOnSubMsDrift: true });
       }
     });
 
@@ -70,7 +90,7 @@ export const Preview = () => {
       unsubscribeInteraction();
       unsubscribeTimeUpdate();
     };
-  }, [ws, isPlaying, endTime]);
+  }, [ws, isPlaying, applyPreviewTime]);
 
   // Smooth scrubber updates and end-of-choreography pause during playback
   useEffect(() => {
@@ -213,13 +233,7 @@ export const Preview = () => {
                 if (!ws) return;
                 const rawTime = Array.isArray(val) ? val[0] : val;
                 if (typeof rawTime === "number" && !Number.isNaN(rawTime)) {
-                  const { finished, time } = resolvePlaybackTick(
-                    rawTime,
-                    endTime,
-                  );
-                  reachedEndRef.current = finished;
-                  ws.setTime(time);
-                  setDisplayTime(time);
+                  applyPreviewTime(rawTime, { syncWaveSurfer: true });
                 }
               }}
               disabled={!ws || frames.length === 0}
