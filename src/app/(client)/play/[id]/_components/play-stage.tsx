@@ -17,6 +17,7 @@ interface PlayStageProps {
  */
 export function PlayStage({ track }: PlayStageProps) {
   const stage = usePlayStage(track);
+  const isCameraScoringActive = stage.cameraMode === "ready";
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden">
@@ -37,6 +38,8 @@ export function PlayStage({ track }: PlayStageProps) {
         audioReady={stage.audioReady}
         audioError={stage.audioError}
         waveformDisabled={stage.showCountdownOverlay}
+        showScore={isCameraScoringActive}
+        runningScore={stage.runningScore}
         showPauseButton={stage.showPauseButton}
         onPause={stage.handlePause}
       />
@@ -62,6 +65,7 @@ export function PlayStage({ track }: PlayStageProps) {
         showCountdownOverlay={stage.showCountdownOverlay}
         countdownValue={stage.countdownValue}
         showCompleteOverlay={stage.showCompleteOverlay}
+        trackSummary={isCameraScoringActive ? stage.trackSummary : null}
         onRetry={stage.handleRetry}
         onReplay={stage.handleReplay}
         onCancelCountdown={stage.handleCancelCountdown}

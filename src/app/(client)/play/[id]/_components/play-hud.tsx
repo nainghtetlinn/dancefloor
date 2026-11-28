@@ -13,13 +13,15 @@ interface PlayHudProps {
   audioReady: boolean;
   audioError: string | null;
   waveformDisabled?: boolean;
+  showScore: boolean;
+  runningScore: number | null;
   showPauseButton: boolean;
   onPause: () => void;
 }
 
 /**
  * Compact top HUD with Track title/artist on the left, interactive waveform in the center,
- * and Pause button on the right (wrapping cleanly into two rows on narrow screens).
+ * and live running Pose Score + Pause button on the right (wrapping cleanly on narrow screens).
  */
 export function PlayHud({
   title,
@@ -28,6 +30,8 @@ export function PlayHud({
   audioReady,
   audioError,
   waveformDisabled = false,
+  showScore,
+  runningScore,
   showPauseButton,
   onPause,
 }: PlayHudProps) {
@@ -58,7 +62,20 @@ export function PlayHud({
         </div>
       </section>
 
-      <div className="col-start-2 row-start-1 flex h-9 shrink-0 items-center justify-self-end sm:col-start-3">
+      <div className="col-start-2 row-start-1 flex h-9 shrink-0 items-center gap-2.5 justify-self-end sm:col-start-3">
+        {showScore && (
+          <output
+            aria-label="Running Pose Score"
+            className="flex h-9 items-center gap-2 border border-accent/30 bg-[#141633]/75 px-3 font-mono backdrop-blur-sm"
+          >
+            <span className="hidden text-[10px] text-accent uppercase tracking-[0.16em] sm:inline">
+              Score
+            </span>
+            <span className="font-bold text-foreground text-xs tabular-nums sm:text-sm">
+              {runningScore !== null ? `${runningScore} / 100` : "-- / 100"}
+            </span>
+          </output>
+        )}
         {showPauseButton && (
           <Button
             type="button"

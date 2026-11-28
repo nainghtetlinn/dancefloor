@@ -4,7 +4,20 @@ import { ArrowLeft, ListMusic, RotateCcw, X } from "lucide-react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  POSE_JUDGMENT_TIERS,
+  type TrackScoreSummary,
+} from "../_lib/play-stage-scoring";
+import type { PoseJudgment } from "../_lib/pose-comparison";
 import { StageLoadingOverlay } from "./stage-loading-overlay";
+
+const JUDGMENT_TIER_STYLES: Record<PoseJudgment, string> = {
+  "Perfect!": "border-cyan-400/40 bg-cyan-500/10 text-cyan-300",
+  "Nice!": "border-fuchsia-400/40 bg-fuchsia-500/10 text-fuchsia-200",
+  "Good!": "border-green-400/40 bg-green-500/10 text-green-300",
+  "Okay!": "border-amber-400/40 bg-amber-500/10 text-amber-200",
+  "Miss!": "border-rose-400/40 bg-rose-500/10 text-rose-300",
+};
 
 interface StageOverlaysProps {
   title: string;
@@ -16,6 +29,7 @@ interface StageOverlaysProps {
   showCountdownOverlay: boolean;
   countdownValue: number;
   showCompleteOverlay: boolean;
+  trackSummary: TrackScoreSummary | null;
   onRetry: () => void;
   onReplay: () => void;
   onCancelCountdown: () => void;
@@ -35,6 +49,7 @@ export function StageOverlays({
   showCountdownOverlay,
   countdownValue,
   showCompleteOverlay,
+  trackSummary,
   onRetry,
   onReplay,
   onCancelCountdown,
@@ -135,6 +150,42 @@ export function StageOverlays({
           <p className="max-w-md truncate text-muted-foreground text-sm">
             {title} &mdash; {artist}
           </p>
+          {trackSummary && (
+            <div className="flex w-full max-w-md flex-col gap-3 border border-accent/30 bg-[#141633]/85 p-4 backdrop-blur-md">
+              <div className="flex flex-col items-center gap-1 border-white/10 border-b pb-3">
+                <span className="font-mono text-[11px] text-accent uppercase tracking-[0.2em]">
+                  Track Score
+                </span>
+                <div className="flex items-baseline gap-1.5 font-mono">
+                  <span className="font-black text-4xl text-white tabular-nums sm:text-5xl">
+                    {trackSummary.overallScore}
+                  </span>
+                  <span className="text-sm text-white/60 tabular-nums">
+                    / 100
+                  </span>
+                </div>
+              </div>
+
+              <dl className="grid grid-cols-5 gap-1.5 font-mono">
+                {POSE_JUDGMENT_TIERS.map((tier) => (
+                  <div
+                    key={tier}
+                    className={cn(
+                      "flex flex-col items-center justify-center gap-1 border px-1 py-2",
+                      JUDGMENT_TIER_STYLES[tier],
+                    )}
+                  >
+                    <dt className="text-[10px] uppercase tracking-wider">
+                      {tier}
+                    </dt>
+                    <dd className="font-bold text-base text-white tabular-nums">
+                      {trackSummary.judgmentCounts[tier]}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
             <Button
               type="button"

@@ -18,12 +18,15 @@ import {
 } from "@/stores/useSettingsStore";
 import {
   advanceScoringPlayback,
+  computeRunningAverageScore,
+  computeTrackScoreSummary,
   createInitialScoringState,
   finalizeRemainingOnComplete,
   hasActiveEvaluationWindow,
   type PlayStageScoringState,
   recordPoseDetectionFrame,
   scrubScoringState,
+  type TrackScoreSummary,
 } from "../_lib/play-stage-scoring";
 import {
   INITIAL_PLAY_STAGE_SESSION,
@@ -66,6 +69,10 @@ export function usePlayStage(track: PublishedTrack) {
   cameraModeRef.current = cameraMode;
   const scoringStateRef = useRef<PlayStageScoringState>(
     createInitialScoringState(),
+  );
+  const [runningScore, setRunningScore] = useState<number | null>(null);
+  const [trackSummary, setTrackSummary] = useState<TrackScoreSummary | null>(
+    null,
   );
 
   const {
@@ -119,24 +126,43 @@ export function usePlayStage(track: PublishedTrack) {
   );
   effectiveTrackDurationRef.current = effectiveTrackDuration;
 
+  const applyScoringState = useCallback(
+    (nextScoringState: PlayStageScoringState) => {
+      const prevFinalizedScores = scoringStateRef.current.finalizedScores;
+      scoringStateRef.current = nextScoringState;
+      if (nextScoringState.finalizedScores !== prevFinalizedScores) {
+        setRunningScore(computeRunningAverageScore(nextScoringState));
+      }
+    },
+    [],
+  );
+
   const resetScoringSession = useCallback(() => {
     resetPoseDetectionGuards();
-    scoringStateRef.current = createInitialScoringState();
-  }, [resetPoseDetectionGuards]);
+    applyScoringState(createInitialScoringState());
+    setTrackSummary(null);
+  }, [resetPoseDetectionGuards, applyScoringState]);
 
   const finalizeScoringOnComplete = useCallback(
     (endTime: number) => {
       resetPoseDetectionGuards();
       const currentChoreography = choreographyRef.current;
       if (cameraModeRef.current === "ready" && currentChoreography) {
-        scoringStateRef.current = finalizeRemainingOnComplete(
+        const nextScoringState = finalizeRemainingOnComplete(
           scoringStateRef.current,
           currentChoreography.keyPoses,
           endTime,
         );
+        applyScoringState(nextScoringState);
+        setTrackSummary(
+          computeTrackScoreSummary(
+            nextScoringState,
+            currentChoreography.keyPoses,
+          ),
+        );
       }
     },
-    [resetPoseDetectionGuards],
+    [resetPoseDetectionGuards, applyScoringState],
   );
 
   const resetAudioPlaybackState = useCallback(() => {
@@ -356,12 +382,15 @@ export function usePlayStage(track: PublishedTrack) {
       ignoreNextPauseOnFinishRef.current = false;
       resetPoseDetectionGuards();
       if (choreography) {
-        scoringStateRef.current = scrubScoringState(
-          scoringStateRef.current,
-          choreography.keyPoses,
-          time,
+        applyScoringState(
+          scrubScoringState(
+            scoringStateRef.current,
+            choreography.keyPoses,
+            time,
+          ),
         );
       }
+      setTrackSummary(null);
       setSession((prev) => transitionPlayStageSession(prev, "SCRUB"));
       renderAtTime(time);
     });
@@ -375,7 +404,13 @@ export function usePlayStage(track: PublishedTrack) {
       unsubInteraction();
       unsubTimeUpdate();
     };
-  }, [ws, choreography, renderAtTime, resetPoseDetectionGuards]);
+  }, [
+    ws,
+    choreography,
+    renderAtTime,
+    resetPoseDetectionGuards,
+    applyScoringState,
+  ]);
 
   // Smooth 60fps+ playback loop with burst Evaluation Window MoveNet detection
   useEffect(() => {
@@ -402,11 +437,13 @@ export function usePlayStage(track: PublishedTrack) {
       }
 
       if (cameraModeRef.current === "ready") {
-        scoringStateRef.current = advanceScoringPlayback(
-          scoringStateRef.current,
-          choreography.keyPoses,
-          time,
-          getPendingDetectionSampleTime(),
+        applyScoringState(
+          advanceScoringPlayback(
+            scoringStateRef.current,
+            choreography.keyPoses,
+            time,
+            getPendingDetectionSampleTime(),
+          ),
         );
 
         if (
@@ -450,6 +487,7 @@ export function usePlayStage(track: PublishedTrack) {
     resetPoseDetectionGuards,
     getPendingDetectionSampleTime,
     finalizeScoringOnComplete,
+    applyScoringState,
   ]);
 
   const startAudioPlayback = useCallback(() => {
@@ -637,6 +675,8 @@ export function usePlayStage(track: PublishedTrack) {
     stageError,
     cameraMode,
     isRetryingCamera,
+    runningScore,
+    trackSummary,
     countdownValue,
     showPauseButton:
       session.status === "playing" && isStageReady && !stageError,

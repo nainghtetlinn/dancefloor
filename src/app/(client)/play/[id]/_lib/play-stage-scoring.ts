@@ -11,6 +11,21 @@ import {
 export const EVALUATION_WINDOW_HALF_WIDTH_SEC = 0.1;
 export const POSE_JUDGMENT_POPUP_DURATION_SEC = 0.75;
 
+export const POSE_JUDGMENT_TIERS: readonly PoseJudgment[] = [
+  "Perfect!",
+  "Nice!",
+  "Good!",
+  "Okay!",
+  "Miss!",
+];
+
+export type PoseJudgmentCounts = Record<PoseJudgment, number>;
+
+export interface TrackScoreSummary {
+  overallScore: number;
+  judgmentCounts: PoseJudgmentCounts;
+}
+
 export interface PoseJudgmentPopup {
   keyPoseIndex: number;
   score: number;
@@ -252,5 +267,61 @@ export function scrubScoringState(
     activePeaks: {},
     skippedIndices: nextSkipped,
     activePopups: [],
+  };
+}
+
+/**
+ * Computes the Player's live running average Pose Score (`0–100`) across all
+ * finalized Key Poses so far, or returns `null` before the first Evaluation Window closes.
+ */
+export function computeRunningAverageScore(
+  state: PlayStageScoringState,
+): number | null {
+  const scores = Object.values(state.finalizedScores);
+  if (scores.length === 0) {
+    return null;
+  }
+
+  let sum = 0;
+  for (const score of scores) {
+    sum += score;
+  }
+  return clampPoseScore(sum / scores.length);
+}
+
+/**
+ * Computes the overall Track score (`0–100`) and per-tier Pose Judgment counts
+ * across all Key Poses in the Track, counting any unattempted Key Poses as `0` (`Miss!`).
+ */
+export function computeTrackScoreSummary(
+  state: PlayStageScoringState,
+  keyPoses: readonly KeyPose[],
+): TrackScoreSummary {
+  const judgmentCounts: PoseJudgmentCounts = {
+    "Perfect!": 0,
+    "Nice!": 0,
+    "Good!": 0,
+    "Okay!": 0,
+    "Miss!": 0,
+  };
+
+  const totalKeyPoses = keyPoses.length;
+  if (totalKeyPoses === 0) {
+    return {
+      overallScore: 0,
+      judgmentCounts,
+    };
+  }
+
+  let sum = 0;
+  for (let i = 0; i < totalKeyPoses; i++) {
+    const score = clampPoseScore(state.finalizedScores[i] ?? 0);
+    sum += score;
+    judgmentCounts[scoreToPoseJudgment(score)] += 1;
+  }
+
+  return {
+    overallScore: clampPoseScore(sum / totalKeyPoses),
+    judgmentCounts,
   };
 }

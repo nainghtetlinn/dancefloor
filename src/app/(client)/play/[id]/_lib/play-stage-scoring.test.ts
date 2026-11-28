@@ -5,11 +5,14 @@ import { computePlayStageLayout } from "@/lib/choreography";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   advanceScoringPlayback,
+  computeRunningAverageScore,
+  computeTrackScoreSummary,
   createInitialScoringState,
   finalizeRemainingOnComplete,
   hasActiveEvaluationWindow,
   isInsideEvaluationWindow,
   POSE_JUDGMENT_POPUP_DURATION_SEC,
+  POSE_JUDGMENT_TIERS,
   recordPoseDetectionFrame,
   scrubScoringState,
 } from "./play-stage-scoring";
@@ -263,4 +266,104 @@ test("advanceScoringPlayback defers closing a window while an in-flight detectio
   assert.equal(state.finalizedScores[0], 100);
   assert.equal(state.activePopups.length, 1);
   assert.equal(state.activePopups[0].judgment, "Perfect!");
+});
+
+test("computeRunningAverageScore returns null before first Evaluation Window closes and updates with rounded average after each Key Pose finalizes", () => {
+  const keyPoses: KeyPose[] = [
+    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
+    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
+    { frameIndex: 3, audioTimestamp: 3.0, keypoints: makePose(0, false) },
+  ];
+
+  let state = createInitialScoringState();
+  assert.equal(computeRunningAverageScore(state), null);
+
+  // Inside first window before closing: active peak exists, still null for HUD running average
+  state = recordPoseDetectionFrame(state, keyPoses, 1.0, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  assert.equal(computeRunningAverageScore(state), null);
+
+  // First Key Pose finalizes at 100
+  state = advanceScoringPlayback(state, keyPoses, 1.11);
+  assert.equal(computeRunningAverageScore(state), 100);
+
+  // Second Key Pose misses at 0 -> average (100 + 0) / 2 = 50
+  state = advanceScoringPlayback(state, keyPoses, 2.11);
+  assert.equal(computeRunningAverageScore(state), 50);
+
+  // Third Key Pose scores a non-integer average that rounds cleanly
+  state = {
+    ...state,
+    finalizedScores: {
+      0: 91,
+      1: 82,
+      2: 75,
+    },
+  };
+  // (91 + 82 + 75) / 3 = 248 / 3 = 82.666... -> 83
+  assert.equal(computeRunningAverageScore(state), 83);
+
+  // Scrubbing back before first Key Pose clears running average back to null
+  state = scrubScoringState(state, keyPoses, 0.5);
+  assert.equal(computeRunningAverageScore(state), null);
+});
+
+test("computeTrackScoreSummary computes overall Track average and Pose Judgment tier counts across all Key Poses including missed/unattempted ones", () => {
+  const keyPoses: KeyPose[] = [
+    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) }, // 90 -> Perfect!
+    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) }, // skipped/unattempted -> 0 (Miss!)
+    { frameIndex: 3, audioTimestamp: 3.0, keypoints: makePose(0, false) }, // 80 -> Nice!
+    { frameIndex: 4, audioTimestamp: 4.0, keypoints: makePose(0, false) }, // 70 -> Good!
+    { frameIndex: 5, audioTimestamp: 5.0, keypoints: makePose(0, false) }, // 50 -> Okay!
+    { frameIndex: 6, audioTimestamp: 6.0, keypoints: makePose(0, false) }, // 20 -> Miss!
+  ];
+
+  const state = {
+    ...createInitialScoringState(),
+    finalizedScores: {
+      0: 90,
+      2: 80,
+      3: 70,
+      4: 50,
+      5: 20,
+    },
+    skippedIndices: {
+      1: true,
+    },
+  };
+
+  // Sum = 90 + 0 + 80 + 70 + 50 + 20 = 310; 310 / 6 = 51.666... -> 52
+  const summary = computeTrackScoreSummary(state, keyPoses);
+  assert.deepEqual(POSE_JUDGMENT_TIERS, [
+    "Perfect!",
+    "Nice!",
+    "Good!",
+    "Okay!",
+    "Miss!",
+  ]);
+  assert.deepEqual(summary, {
+    overallScore: 52,
+    judgmentCounts: {
+      "Perfect!": 1,
+      "Nice!": 1,
+      "Good!": 1,
+      "Okay!": 1,
+      "Miss!": 2,
+    },
+  });
+});
+
+test("computeTrackScoreSummary returns 0 overall score and zeroed tier counts when a Track has no Key Poses", () => {
+  const summary = computeTrackScoreSummary(createInitialScoringState(), []);
+  assert.deepEqual(summary, {
+    overallScore: 0,
+    judgmentCounts: {
+      "Perfect!": 0,
+      "Nice!": 0,
+      "Good!": 0,
+      "Okay!": 0,
+      "Miss!": 0,
+    },
+  });
 });
