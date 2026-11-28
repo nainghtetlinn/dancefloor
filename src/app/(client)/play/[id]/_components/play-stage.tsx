@@ -76,6 +76,17 @@ export function PlayStage({ track }: PlayStageProps) {
   const choreographyEndTime = choreography
     ? getChoreographyEndTime(choreography.frames)
     : null;
+  const effectiveTrackDuration = decodedAudio
+    ? resolveTrackDuration(choreographyEndTime, decodedAudio.duration)
+    : null;
+
+  const resetAudioPlaybackState = useCallback(() => {
+    setAudioReady(false);
+    setAudioError(null);
+    setIsPlaying(false);
+    setIsComplete(false);
+    setCurrentTime(0);
+  }, []);
 
   const loadChoreography = useCallback(async () => {
     choreographyAbortRef.current?.abort();
@@ -126,11 +137,7 @@ export function PlayStage({ track }: PlayStageProps) {
     audioAbortRef.current = controller;
 
     setDecodedAudio(null);
-    setAudioReady(false);
-    setAudioError(null);
-    setIsPlaying(false);
-    setIsComplete(false);
-    setCurrentTime(0);
+    resetAudioPlaybackState();
 
     try {
       const response = await fetch(track.audioUrl, {
@@ -169,7 +176,7 @@ export function PlayStage({ track }: PlayStageProps) {
         error instanceof Error ? error.message : "Failed to load Track audio.",
       );
     }
-  }, [track.audioUrl]);
+  }, [track.audioUrl, resetAudioPlaybackState]);
 
   // Fetch & decode Track audio into Web Audio AudioBuffer for playback-time trimming
   useEffect(() => {
@@ -198,11 +205,7 @@ export function PlayStage({ track }: PlayStageProps) {
     const container = waveformContainerRef.current;
     if (!container) return;
 
-    setAudioReady(false);
-    setAudioError(null);
-    setIsPlaying(false);
-    setIsComplete(false);
-    setCurrentTime(0);
+    resetAudioPlaybackState();
 
     const instance = WaveSurfer.create({
       container,
@@ -254,25 +257,21 @@ export function PlayStage({ track }: PlayStageProps) {
       instance.destroy();
       setWs(null);
     };
-  }, [track.duration]);
+  }, [track.duration, resetAudioPlaybackState]);
 
   // Trim decoded audio to Track Duration and load into WaveSurfer once both
   // choreography and decoded audio are available
   useEffect(() => {
-    if (!ws || !choreography || !decodedAudio) return;
+    if (
+      !ws ||
+      !choreography ||
+      !decodedAudio ||
+      effectiveTrackDuration === null
+    )
+      return;
 
-    setAudioReady(false);
-    setAudioError(null);
-    setIsPlaying(false);
-    setIsComplete(false);
-    setCurrentTime(0);
-
-    const endTime = getChoreographyEndTime(choreography.frames);
-    const effectiveDuration = resolveTrackDuration(
-      endTime,
-      decodedAudio.duration,
-    );
-    setDuration(effectiveDuration);
+    resetAudioPlaybackState();
+    setDuration(effectiveTrackDuration);
 
     const channels: Float32Array[] = [];
     for (let ch = 0; ch < decodedAudio.numberOfChannels; ch++) {
@@ -282,7 +281,7 @@ export function PlayStage({ track }: PlayStageProps) {
     const wavBuffer = trimAudioToWav(
       channels,
       decodedAudio.sampleRate,
-      effectiveDuration,
+      effectiveTrackDuration,
     );
     const blob = new Blob([wavBuffer], { type: "audio/wav" });
     const blobUrl = URL.createObjectURL(blob);
@@ -301,7 +300,13 @@ export function PlayStage({ track }: PlayStageProps) {
       cancelled = true;
       URL.revokeObjectURL(blobUrl);
     };
-  }, [ws, choreography, decodedAudio]);
+  }, [
+    ws,
+    choreography,
+    decodedAudio,
+    effectiveTrackDuration,
+    resetAudioPlaybackState,
+  ]);
 
   // Sync volume & mute to WaveSurfer
   useEffect(() => {
@@ -412,7 +417,7 @@ export function PlayStage({ track }: PlayStageProps) {
     const tick = () => {
       const { finished, time } = resolvePlaybackTick(
         ws.getCurrentTime(),
-        choreographyEndTime,
+        effectiveTrackDuration,
       );
 
       if (finished) {
@@ -438,7 +443,7 @@ export function PlayStage({ track }: PlayStageProps) {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [ws, isPlaying, choreography, choreographyEndTime, renderAtTime]);
+  }, [ws, isPlaying, choreography, effectiveTrackDuration, renderAtTime]);
 
   const handleRestart = useCallback(() => {
     if (!ws || !isStageReady) return;
@@ -455,14 +460,14 @@ export function PlayStage({ track }: PlayStageProps) {
     } else {
       if (
         isComplete ||
-        (choreographyEndTime !== null &&
-          ws.getCurrentTime() >= choreographyEndTime)
+        (effectiveTrackDuration !== null &&
+          ws.getCurrentTime() >= effectiveTrackDuration)
       ) {
         handleRestart();
       }
       void ws.play();
     }
-  }, [ws, isStageReady, isComplete, choreographyEndTime, handleRestart]);
+  }, [ws, isStageReady, isComplete, effectiveTrackDuration, handleRestart]);
 
   const handleReplay = useCallback(() => {
     if (!ws || !isStageReady) return;

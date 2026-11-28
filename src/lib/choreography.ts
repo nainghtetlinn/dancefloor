@@ -459,6 +459,10 @@ export function computeKeyPoseCueTransform(
   };
 }
 
+function isPositiveFinite(value: number | null): value is number {
+  return value !== null && Number.isFinite(value) && value > 0;
+}
+
 /**
  * Resolves the effective Track Duration given the choreography's final frame
  * timestamp and the decoded audio duration.
@@ -471,15 +475,10 @@ export function resolveTrackDuration(
   choreographyEndTime: number | null,
   decodedAudioDuration: number,
 ): number {
-  const safeAudioDuration =
-    Number.isFinite(decodedAudioDuration) && decodedAudioDuration > 0
-      ? decodedAudioDuration
-      : 0;
-  if (
-    choreographyEndTime === null ||
-    !Number.isFinite(choreographyEndTime) ||
-    choreographyEndTime <= 0
-  ) {
+  const safeAudioDuration = isPositiveFinite(decodedAudioDuration)
+    ? decodedAudioDuration
+    : 0;
+  if (!isPositiveFinite(choreographyEndTime)) {
     return safeAudioDuration;
   }
   if (choreographyEndTime >= safeAudioDuration) {
@@ -501,14 +500,10 @@ export function resolvePublishTrackDuration(
   audioDuration: number,
 ): number {
   const choreographyEndTime = getChoreographyEndTime(frames);
-  if (Number.isFinite(audioDuration) && audioDuration > 0) {
+  if (isPositiveFinite(audioDuration)) {
     return resolveTrackDuration(choreographyEndTime, audioDuration);
   }
-  if (
-    choreographyEndTime !== null &&
-    Number.isFinite(choreographyEndTime) &&
-    choreographyEndTime > 0
-  ) {
+  if (isPositiveFinite(choreographyEndTime)) {
     return choreographyEndTime;
   }
   return 1;
