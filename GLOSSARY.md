@@ -12,6 +12,10 @@ _Avoid_: Song, level, stage, beatmap
 A milestone body-pose frame in a track's choreography used to evaluate player timing and form.
 _Avoid_: Keyframe, checkpoint, move
 
+**Key Pose Cue**:
+The approaching right-to-left visual prompt on the stage that previews an upcoming Key Pose and triggers as its timestamp arrives.
+_Avoid_: Cue card, prompt, marker
+
 **Player**:
 A guest or signed-in person using the player-facing routes (`/`, `/tracks`, `/play/[id]`) to browse and dance to published tracks.
 _Avoid_: User, dancer, client
