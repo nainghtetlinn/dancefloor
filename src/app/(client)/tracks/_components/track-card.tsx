@@ -3,8 +3,8 @@
 import { Pause, Play, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { formatTrackDuration, type PublishedTrack } from "@/lib/tracks";
-import { cn } from "@/lib/utils";
+import { cn, formatDuration } from "@/lib/utils";
+import type { PublishedTrack } from "@/schemas/track";
 
 interface TrackCardProps {
   track: PublishedTrack;
@@ -37,7 +37,7 @@ export function TrackCard({
         {/* Metadata Telemetry Row */}
         <div className="mb-3 flex items-center justify-between gap-2 font-mono text-xs uppercase tabular-nums tracking-wider">
           <span className="border border-accent/30 bg-accent/10 px-2 py-0.5 text-accent">
-            {formatTrackDuration(track.duration)}
+            {formatDuration(track.duration)}
           </span>
           <span className="text-muted-foreground">{keyPoseLabel}</span>
         </div>

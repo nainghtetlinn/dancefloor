@@ -1,6 +1,6 @@
 import { ChevronLeft, Music, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatTime } from "@/lib/utils";
+import { formatDuration } from "@/lib/utils";
 import { useAudioStore } from "../../lib/useAudioStore";
 
 export const PlaybackBar = () => {
@@ -29,7 +29,7 @@ export const PlaybackBar = () => {
 
       <div className="flex items-center gap-2">
         <p className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
-          {formatTime(currentTime)} / {formatTime(duration)}
+          {formatDuration(currentTime)} / {formatDuration(duration)}
         </p>
         <Button size={"icon"} variant={"outline"} onClick={restart}>
           <RotateCcw />

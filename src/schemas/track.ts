@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { trackStatusEnum } from "@/db/schema";
+
+export const trackIdSchema = z.uuid();
+
+const trackMetadataFields = {
+  title: z.string().trim().min(1, "Title is required").max(160),
+  artist: z.string().trim().min(1, "Artist is required").max(160),
+  description: z.string().trim().min(1, "Description is required").max(2000),
+  status: z.enum(trackStatusEnum.enumValues),
+};
+
+export const publishTrackSchema = z.object(trackMetadataFields);
+
+export const createTrackSchema = z.object({
+  id: trackIdSchema,
+  ...trackMetadataFields,
+  duration: z.number().positive("Duration must be greater than zero"),
+  audioKey: z.string().trim().min(1),
+  audioUrl: z.url(),
+  choreographyKey: z.string().trim().min(1),
+  choreographyUrl: z.url(),
+  framesCount: z.number().int().nonnegative(),
+  keyPosesCount: z.number().int().nonnegative(),
+});
+
+export const presignTrackUploadSchema = z.object({
+  audioFileName: z.string().trim().min(1).max(255),
+  audioContentType: z.string().trim().min(1).max(120),
+});
+
+export const publishedTrackSchema = z.object({
+  id: trackIdSchema,
+  title: z.string(),
+  artist: z.string(),
+  description: z.string(),
+  duration: z.number(),
+  keyPosesCount: z.number().int().nonnegative(),
+  audioUrl: z.url(),
+  choreographyUrl: z.url(),
+});
+
+export type PublishTrackInput = z.infer<typeof publishTrackSchema>;
+export type CreateTrackInput = z.infer<typeof createTrackSchema>;
+export type PresignTrackUploadInput = z.infer<typeof presignTrackUploadSchema>;
+export type PublishedTrack = z.infer<typeof publishedTrackSchema>;

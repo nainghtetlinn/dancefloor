@@ -7,29 +7,31 @@ import { StageBackdrop } from "@/components/stage-backdrop";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
-import { getPublishedTrackById, type PublishedTrack } from "@/lib/tracks";
+import { type PublishedTrack, trackIdSchema } from "@/schemas/track";
 import { PlayStage } from "./_components/play-stage";
 
 async function loadTrackById(id: string): Promise<PublishedTrack | null> {
-  return getPublishedTrackById(id, async (trackId) => {
-    const [row] = await db
-      .select({
-        id: tracks.id,
-        title: tracks.title,
-        artist: tracks.artist,
-        description: tracks.description,
-        status: tracks.status,
-        duration: tracks.duration,
-        keyPosesCount: tracks.keyPosesCount,
-        audioUrl: tracks.audioUrl,
-        choreographyUrl: tracks.choreographyUrl,
-      })
-      .from(tracks)
-      .where(and(eq(tracks.id, trackId), eq(tracks.status, "published")))
-      .limit(1);
+  const parsedId = trackIdSchema.safeParse(id);
+  if (!parsedId.success) {
+    return null;
+  }
 
-    return row ?? null;
-  });
+  const [row] = await db
+    .select({
+      id: tracks.id,
+      title: tracks.title,
+      artist: tracks.artist,
+      description: tracks.description,
+      duration: tracks.duration,
+      keyPosesCount: tracks.keyPosesCount,
+      audioUrl: tracks.audioUrl,
+      choreographyUrl: tracks.choreographyUrl,
+    })
+    .from(tracks)
+    .where(and(eq(tracks.id, parsedId.data), eq(tracks.status, "published")))
+    .limit(1);
+
+  return row ?? null;
 }
 
 export const metadata: Metadata = {

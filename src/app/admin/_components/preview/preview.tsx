@@ -10,7 +10,7 @@ import {
   getChoreographyEndTime,
   resolvePlaybackTick,
 } from "@/lib/choreography";
-import { formatTime } from "@/lib/utils";
+import { formatDuration } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../../lib/useAudioStore";
 import { useRecordingStore } from "../../lib/useRecordingStore";
@@ -243,7 +243,7 @@ export const Preview = () => {
 
             {/* Time counter */}
             <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
-              {formatTime(displayTime)} / {formatTime(endTime)}
+              {formatDuration(displayTime)} / {formatDuration(endTime)}
             </span>
           </div>
         </CardHeader>
