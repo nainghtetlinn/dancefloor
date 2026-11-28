@@ -62,6 +62,8 @@ export const Preview = () => {
     const tick = (now: number) => {
       const currentTime = ws.getCurrentTime();
       if (currentTime >= endTime) {
+        ws.pause();
+        ws.setTime(endTime);
         setDisplayTime(endTime);
         return;
       }
