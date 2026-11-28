@@ -20,6 +20,16 @@ export function PlayStage({ track }: PlayStageProps) {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden">
+      <video
+        ref={stage.videoRef}
+        autoPlay
+        playsInline
+        muted
+        aria-hidden="true"
+        tabIndex={-1}
+        className="pointer-events-none absolute top-0 left-0 size-px opacity-0"
+      />
+
       <PlayHud
         title={track.title}
         artist={track.artist}
@@ -36,7 +46,10 @@ export function PlayStage({ track }: PlayStageProps) {
         canvasRef={stage.canvasRef}
         title={track.title}
         showPrePlayOverlay={stage.showPrePlayOverlay}
+        cameraMode={stage.cameraMode}
+        isRetryingCamera={stage.isRetryingCamera}
         onStart={stage.handleStart}
+        onRetryCamera={stage.handleRetryCamera}
       />
 
       <StageOverlays
@@ -44,6 +57,7 @@ export function PlayStage({ track }: PlayStageProps) {
         artist={track.artist}
         isLoading={stage.isLoading}
         choreographyLoading={stage.choreographyLoading}
+        audioReady={stage.audioReady}
         stageError={stage.stageError}
         showCountdownOverlay={stage.showCountdownOverlay}
         countdownValue={stage.countdownValue}

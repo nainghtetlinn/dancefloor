@@ -1,3 +1,5 @@
+import type { ModelVariant } from "@/stores/useMoveNetStore";
+
 export type PlayStageStatus =
   | "pre-play"
   | "countdown"
@@ -126,4 +128,47 @@ export function resolveVolumeChange(
     musicVolume,
     muted: musicVolume > 0 && currentlyMuted ? false : currentlyMuted,
   };
+}
+
+export type PlayStageCameraMode = "preparing" | "ready" | "practice";
+
+export interface StageCameraInputs {
+  setupSettled: boolean;
+  hasStream: boolean;
+  isWebcamEnabled: boolean;
+  isModelReady: boolean;
+}
+
+/**
+ * Resolves the persisted MoveNet preference to a concrete model variant,
+ * defaulting to `"lightning"` when unset.
+ */
+export function resolveMoveNetVariant(
+  moveNetModel: ModelVariant | null | undefined,
+): ModelVariant {
+  return moveNetModel ?? "lightning";
+}
+
+/**
+ * Derives whether Play Stage camera pose detection is still preparing,
+ * ready for live scoring, or in Practice Mode fallback.
+ */
+export function resolvePlayStageCameraMode({
+  setupSettled,
+  hasStream,
+  isWebcamEnabled,
+  isModelReady,
+}: StageCameraInputs): PlayStageCameraMode {
+  if (!setupSettled) return "preparing";
+  if (hasStream && isWebcamEnabled && isModelReady) return "ready";
+  return "practice";
+}
+
+/**
+ * Returns the compact Pre-Play status label for the resolved camera mode.
+ */
+export function getCameraStatusLabel(
+  mode: Exclude<PlayStageCameraMode, "preparing">,
+): string {
+  return mode === "ready" ? "Camera Ready" : "Practice Mode — No Score";
 }

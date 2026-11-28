@@ -1,26 +1,38 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { Camera, CameraOff, Loader2, Play, RefreshCw } from "lucide-react";
 import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import {
+  getCameraStatusLabel,
+  type PlayStageCameraMode,
+} from "../_lib/play-stage-session";
 
 interface StageCanvasProps {
   stageContainerRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   title: string;
   showPrePlayOverlay: boolean;
+  cameraMode: PlayStageCameraMode;
+  isRetryingCamera: boolean;
   onStart: () => void;
+  onRetryCamera: () => void;
 }
 
 /**
- * Full-bleed transparent Play Stage canvas container with floating Pre-Play start button.
+ * Full-bleed transparent Play Stage canvas container with floating Pre-Play start button
+ * and compact camera status / Practice Mode retry control.
  */
 export function StageCanvas({
   stageContainerRef,
   canvasRef,
   title,
   showPrePlayOverlay,
+  cameraMode,
+  isRetryingCamera,
   onStart,
+  onRetryCamera,
 }: StageCanvasProps) {
   return (
     <div ref={stageContainerRef} className="relative min-h-0 w-full flex-1">
@@ -31,7 +43,7 @@ export function StageCanvas({
       />
 
       {showPrePlayOverlay && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-4">
           <Button
             type="button"
             size="lg"
@@ -41,6 +53,49 @@ export function StageCanvas({
             <Play className="size-4 fill-current" />
             <span>Play</span>
           </Button>
+
+          {cameraMode !== "preparing" && (
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 border border-white/15 bg-[#141633]/80 px-3 py-1.5 backdrop-blur-md">
+              <span
+                role="status"
+                aria-live="polite"
+                className={cn(
+                  "inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em]",
+                  cameraMode === "ready" ? "text-accent" : "text-amber-300",
+                )}
+              >
+                {cameraMode === "ready" ? (
+                  <Camera className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <CameraOff className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{getCameraStatusLabel(cameraMode)}</span>
+              </span>
+
+              {cameraMode !== "ready" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isRetryingCamera}
+                  onClick={onRetryCamera}
+                  className="h-7 rounded-none border-accent/45 bg-accent/10 px-2.5 font-mono text-[11px] text-foreground uppercase tracking-wider hover:border-accent hover:bg-accent/20"
+                >
+                  {isRetryingCamera ? (
+                    <>
+                      <Loader2 className="size-3 animate-spin" />
+                      <span>Enabling...</span>
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="size-3" />
+                      <span>Enable Camera</span>
+                    </>
+                  )}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getCameraStatusLabel,
   INITIAL_PLAY_STAGE_SESSION,
   musicVolumeToGain,
   type PlayStageSession,
+  resolveMoveNetVariant,
+  resolvePlayStageCameraMode,
   resolveVolumeChange,
   transitionPlayStageSession,
 } from "./play-stage-session";
@@ -147,4 +150,66 @@ test("musicVolumeToGain and resolveVolumeChange clamp bounds and auto-unmute abo
     musicVolume: 0,
     muted: false,
   });
+});
+
+test("resolveMoveNetVariant defaults unset model preference to lightning", () => {
+  assert.equal(resolveMoveNetVariant(null), "lightning");
+  assert.equal(resolveMoveNetVariant(undefined), "lightning");
+  assert.equal(resolveMoveNetVariant("lightning"), "lightning");
+  assert.equal(resolveMoveNetVariant("thunder"), "thunder");
+});
+
+test("resolvePlayStageCameraMode resolves preparing, Camera Ready, and Practice Mode fallback", () => {
+  assert.equal(
+    resolvePlayStageCameraMode({
+      setupSettled: false,
+      hasStream: false,
+      isWebcamEnabled: false,
+      isModelReady: false,
+    }),
+    "preparing",
+  );
+
+  // Ready only when setup settled and both webcam stream and MoveNet model are ready
+  assert.equal(
+    resolvePlayStageCameraMode({
+      setupSettled: true,
+      hasStream: true,
+      isWebcamEnabled: true,
+      isModelReady: true,
+    }),
+    "ready",
+  );
+
+  // Missing stream, disabled webcam, or failed MoveNet falls back to practice mode
+  assert.equal(
+    resolvePlayStageCameraMode({
+      setupSettled: true,
+      hasStream: false,
+      isWebcamEnabled: false,
+      isModelReady: true,
+    }),
+    "practice",
+  );
+  assert.equal(
+    resolvePlayStageCameraMode({
+      setupSettled: true,
+      hasStream: true,
+      isWebcamEnabled: true,
+      isModelReady: false,
+    }),
+    "practice",
+  );
+  assert.equal(
+    resolvePlayStageCameraMode({
+      setupSettled: true,
+      hasStream: true,
+      isWebcamEnabled: false,
+      isModelReady: true,
+    }),
+    "practice",
+  );
+
+  assert.equal(getCameraStatusLabel("ready"), "Camera Ready");
+  assert.equal(getCameraStatusLabel("practice"), "Practice Mode — No Score");
 });

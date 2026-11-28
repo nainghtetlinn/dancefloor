@@ -12,15 +12,32 @@ interface WebcamState {
   error: string | null;
 }
 
+export interface EnableWebcamOptions {
+  /** Whether to fall back to `selectedDeviceId` when `deviceId` is omitted. Defaults to `true`. */
+  useSelectedFallback?: boolean;
+}
+
 interface WebcamActions {
   refreshDevices: () => Promise<void>;
-  enableWebcam: (deviceId?: string) => Promise<void>;
+  enableWebcam: (
+    deviceId?: string,
+    options?: EnableWebcamOptions,
+  ) => Promise<void>;
   disableWebcam: () => void;
   toggleWebcam: () => Promise<void>;
   changeDevice: (deviceId: string) => Promise<void>;
 }
 
 type WebcamStore = WebcamState & WebcamActions;
+
+let activeRequestId = 0;
+
+function stopMediaStream(stream: MediaStream | null): void {
+  if (!stream) return;
+  for (const track of stream.getTracks()) {
+    track.stop();
+  }
+}
 
 export const DEFAULT_VALUES: WebcamState = {
   stream: null,
@@ -87,16 +104,33 @@ export const useWebcamStore = create<WebcamStore>((set, get) => ({
     }
   },
 
-  enableWebcam: async (deviceId?: string) => {
+  enableWebcam: async (deviceId, options) => {
+    const requestId = ++activeRequestId;
     const { stream: currentStream, selectedDeviceId } = get();
-    const targetDeviceId = deviceId ?? selectedDeviceId;
+    const useSelectedFallback = options?.useSelectedFallback ?? true;
+    const targetDeviceId =
+      deviceId ?? (useSelectedFallback ? selectedDeviceId : null);
 
     set({ isLoading: true, error: null });
 
-    try {
-      if (currentStream) {
-        currentStream.getTracks().forEach((track) => track.stop());
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      stopMediaStream(currentStream);
+      if (requestId === activeRequestId) {
+        set({
+          stream: null,
+          isEnabled: false,
+          isLoading: false,
+          error: "Camera access is unavailable in this browser context",
+        });
       }
+      return;
+    }
+
+    try {
+      stopMediaStream(currentStream);
 
       const width = 640;
       const height = 480;
@@ -111,6 +145,11 @@ export const useWebcamStore = create<WebcamStore>((set, get) => ({
         audio: false,
       });
 
+      if (requestId !== activeRequestId) {
+        stopMediaStream(newStream);
+        return;
+      }
+
       const activeTrack = newStream.getVideoTracks()[0];
       const activeDeviceId =
         activeTrack?.getSettings().deviceId || targetDeviceId;
@@ -122,6 +161,7 @@ export const useWebcamStore = create<WebcamStore>((set, get) => ({
         isLoading: false,
       });
     } catch (err) {
+      if (requestId !== activeRequestId) return;
       console.error("Webcam failed:", err);
       set({
         stream: null,
@@ -133,13 +173,12 @@ export const useWebcamStore = create<WebcamStore>((set, get) => ({
   },
 
   disableWebcam: () => {
-    const { stream } = get();
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
-    }
+    activeRequestId++;
+    stopMediaStream(get().stream);
     set({
       stream: null,
       isEnabled: false,
+      isLoading: false,
       error: null,
     });
   },

@@ -11,6 +11,7 @@ interface StageOverlaysProps {
   artist: string;
   isLoading: boolean;
   choreographyLoading: boolean;
+  audioReady: boolean;
   stageError: string | null;
   showCountdownOverlay: boolean;
   countdownValue: number;
@@ -29,6 +30,7 @@ export function StageOverlays({
   artist,
   isLoading,
   choreographyLoading,
+  audioReady,
   stageError,
   showCountdownOverlay,
   countdownValue,
@@ -44,7 +46,9 @@ export function StageOverlays({
           message={
             choreographyLoading
               ? "Loading Choreography..."
-              : "Preparing Audio Stage..."
+              : !audioReady
+                ? "Preparing Audio Stage..."
+                : "Preparing Camera & Pose Model..."
           }
         />
       )}

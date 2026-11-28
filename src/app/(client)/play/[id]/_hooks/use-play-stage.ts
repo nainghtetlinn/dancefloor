@@ -25,6 +25,7 @@ import {
   transitionPlayStageSession,
 } from "../_lib/play-stage-session";
 import { renderPlayStageFrame } from "../_lib/stage-renderer";
+import { usePlayStagePose } from "./use-play-stage-pose";
 import { useTrackAssets } from "./use-track-assets";
 
 /**
@@ -41,6 +42,14 @@ export function usePlayStage(track: PublishedTrack) {
   const wsRef = useRef<WaveSurfer | null>(null);
   const ignoreNextPauseOnFinishRef = useRef(false);
   const [ws, setWs] = useState<WaveSurfer | null>(null);
+
+  const {
+    videoRef,
+    poseSetupSettled,
+    cameraMode,
+    isRetryingCamera,
+    handleRetryCamera,
+  } = usePlayStagePose();
 
   const {
     choreography,
@@ -79,7 +88,7 @@ export function usePlayStage(track: PublishedTrack) {
 
   const audioError = audioFetchError ?? wsAudioError;
   const stageError = choreographyError ?? audioError;
-  const isStageReady = choreography !== null && audioReady;
+  const isStageReady = choreography !== null && audioReady && poseSetupSettled;
   const choreographyEndTime = choreography
     ? getChoreographyEndTime(choreography.frames)
     : null;
@@ -505,12 +514,17 @@ export function usePlayStage(track: PublishedTrack) {
   return {
     stageContainerRef,
     canvasRef,
+    videoRef,
     waveformContainerRef,
-    isLoading: choreographyLoading || (!audioReady && !stageError),
+    isLoading:
+      choreographyLoading ||
+      ((!audioReady || !poseSetupSettled) && !stageError),
     choreographyLoading,
     audioReady,
     audioError,
     stageError,
+    cameraMode,
+    isRetryingCamera,
     countdownValue,
     showPauseButton:
       session.status === "playing" && isStageReady && !stageError,
@@ -529,6 +543,7 @@ export function usePlayStage(track: PublishedTrack) {
     handleReplay,
     handleCancelCountdown,
     handleRetry,
+    handleRetryCamera,
     handleToggleMuted,
     handleVolumeChange,
   };
