@@ -27,3 +27,11 @@ _Avoid_: User, dancer, client
 **Creator**:
 An authenticated user on `/admin` who records, edits, and publishes tracks.
 _Avoid_: Admin, author, editor
+
+**Play Stage**:
+The full-viewport gameplay area on `/play/[id]` where a Player watches choreography and performs a Track.
+_Avoid_: Game screen, player canvas
+
+**Cue Lane**:
+The lower horizontal band of the Play Stage where upcoming Key Pose Cues travel right-to-left toward the hit-zone target.
+_Avoid_: Cue track, timeline, prompt bar

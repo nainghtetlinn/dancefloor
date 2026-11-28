@@ -249,6 +249,46 @@ test("computePlayStageLayout enforces non-overlapping Main Stage and bottom-righ
   assert.ok(layout.cuePoseHeight * 1.32 <= layout.cueLane.height);
 });
 
+test("computePlayStageLayout preserves non-overlapping bounds across full-viewport aspect ratios", () => {
+  const viewports = [
+    { label: "widescreen desktop", width: 1440, height: 760 },
+    { label: "compact height", width: 1024, height: 420 },
+    { label: "narrow portrait", width: 360, height: 680 },
+  ];
+
+  for (const vp of viewports) {
+    const layout = computePlayStageLayout(vp.width, vp.height);
+    assert.ok(
+      layout.mainStage.bottom <= layout.cueLane.top,
+      `${vp.label}: mainStage overlaps cueLane`,
+    );
+    assert.ok(
+      layout.poseBox.width <= vp.width &&
+        layout.poseBox.height <= layout.mainStage.height,
+      `${vp.label}: poseBox exceeds mainStage`,
+    );
+    assert.ok(
+      layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,
+      `${vp.label}: hitZone overflows cueLane left`,
+    );
+    assert.ok(
+      layout.cueStartCenterX > layout.hitZoneCenterX &&
+        layout.cueStartCenterX <= layout.cueLane.right,
+      `${vp.label}: cueStartCenterX out of cueLane travel bounds`,
+    );
+    assert.ok(
+      layout.cuePoseHeight * 1.32 <= layout.cueLane.height,
+      `${vp.label}: scaled exit cue exceeds cueLane height`,
+    );
+  }
+
+  const empty = computePlayStageLayout(0, 0);
+  assert.equal(empty.width, 0);
+  assert.equal(empty.height, 0);
+  assert.equal(empty.mainStage.height, 0);
+  assert.equal(empty.cueLane.height, 0);
+});
+
 test("computeKeyPoseCueTransform bounds enter/exit scale, alpha, and right-to-left travel", () => {
   const layout = computePlayStageLayout(800, 520);
   const pose: KeyPose = {
