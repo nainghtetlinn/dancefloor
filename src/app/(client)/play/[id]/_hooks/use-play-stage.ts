@@ -17,6 +17,15 @@ import {
   useSettingsStore,
 } from "@/stores/useSettingsStore";
 import {
+  advanceScoringPlayback,
+  createInitialScoringState,
+  finalizeRemainingOnComplete,
+  hasActiveEvaluationWindow,
+  type PlayStageScoringState,
+  recordPoseDetectionFrame,
+  scrubScoringState,
+} from "../_lib/play-stage-scoring";
+import {
   INITIAL_PLAY_STAGE_SESSION,
   musicVolumeToGain,
   PLAY_COUNTDOWN_SECONDS,
@@ -49,7 +58,15 @@ export function usePlayStage(track: PublishedTrack) {
     cameraMode,
     isRetryingCamera,
     handleRetryCamera,
+    triggerPoseDetection,
+    resetPoseDetectionGuards,
+    getPendingDetectionSampleTime,
   } = usePlayStagePose();
+  const cameraModeRef = useRef(cameraMode);
+  cameraModeRef.current = cameraMode;
+  const scoringStateRef = useRef<PlayStageScoringState>(
+    createInitialScoringState(),
+  );
 
   const {
     choreography,
@@ -92,6 +109,8 @@ export function usePlayStage(track: PublishedTrack) {
   const choreographyEndTime = choreography
     ? getChoreographyEndTime(choreography.frames)
     : null;
+  const choreographyRef = useRef(choreography);
+  choreographyRef.current = choreography;
   const effectiveTrackDuration = decodedAudio
     ? resolveTrackDuration(choreographyEndTime, decodedAudio.duration)
     : null;
@@ -100,24 +119,50 @@ export function usePlayStage(track: PublishedTrack) {
   );
   effectiveTrackDurationRef.current = effectiveTrackDuration;
 
+  const resetScoringSession = useCallback(() => {
+    resetPoseDetectionGuards();
+    scoringStateRef.current = createInitialScoringState();
+  }, [resetPoseDetectionGuards]);
+
+  const finalizeScoringOnComplete = useCallback(
+    (endTime: number) => {
+      resetPoseDetectionGuards();
+      const currentChoreography = choreographyRef.current;
+      if (cameraModeRef.current === "ready" && currentChoreography) {
+        scoringStateRef.current = finalizeRemainingOnComplete(
+          scoringStateRef.current,
+          currentChoreography.keyPoses,
+          endTime,
+        );
+      }
+    },
+    [resetPoseDetectionGuards],
+  );
+
   const resetAudioPlaybackState = useCallback(() => {
     ignoreNextPauseOnFinishRef.current = false;
+    resetScoringSession();
     setAudioReady(false);
     setWsAudioError(null);
     setCountdownValue(PLAY_COUNTDOWN_SECONDS);
     setSession((prev) => transitionPlayStageSession(prev, "RESET"));
-  }, []);
+  }, [resetScoringSession]);
 
   const renderAtTime = useCallback(
     (time: number) => {
       const ctx = ctxRef.current;
       if (!ctx) return;
+      const popups =
+        cameraModeRef.current === "ready"
+          ? scoringStateRef.current.activePopups
+          : [];
       renderPlayStageFrame(
         ctx,
         stageLayoutRef.current,
         choreography,
         time,
         false,
+        popups,
       );
     },
     [choreography],
@@ -220,6 +265,7 @@ export function usePlayStage(track: PublishedTrack) {
     });
     const unsubFinish = instance.on("finish", () => {
       ignoreNextPauseOnFinishRef.current = true;
+      finalizeScoringOnComplete(instance.getCurrentTime());
       setSession((prev) => transitionPlayStageSession(prev, "TRACK_COMPLETE"));
     });
     const unsubError = instance.on("error", (err) => {
@@ -241,7 +287,7 @@ export function usePlayStage(track: PublishedTrack) {
       wsRef.current = null;
       setWs(null);
     };
-  }, [resetAudioPlaybackState]);
+  }, [resetAudioPlaybackState, finalizeScoringOnComplete]);
 
   // Trim decoded audio to Track Duration and load into WaveSurfer once both
   // choreography and decoded audio are available
@@ -308,6 +354,14 @@ export function usePlayStage(track: PublishedTrack) {
 
     const unsubInteraction = ws.on("interaction", (time) => {
       ignoreNextPauseOnFinishRef.current = false;
+      resetPoseDetectionGuards();
+      if (choreography) {
+        scoringStateRef.current = scrubScoringState(
+          scoringStateRef.current,
+          choreography.keyPoses,
+          time,
+        );
+      }
       setSession((prev) => transitionPlayStageSession(prev, "SCRUB"));
       renderAtTime(time);
     });
@@ -321,9 +375,9 @@ export function usePlayStage(track: PublishedTrack) {
       unsubInteraction();
       unsubTimeUpdate();
     };
-  }, [ws, renderAtTime]);
+  }, [ws, choreography, renderAtTime, resetPoseDetectionGuards]);
 
-  // Smooth 60fps+ playback loop
+  // Smooth 60fps+ playback loop with burst Evaluation Window MoveNet detection
   useEffect(() => {
     if (session.status !== "playing" || !ws || !choreography) return;
 
@@ -337,6 +391,7 @@ export function usePlayStage(track: PublishedTrack) {
 
       if (finished) {
         ignoreNextPauseOnFinishRef.current = true;
+        finalizeScoringOnComplete(time);
         ws.pause();
         ws.setTime(time);
         renderAtTime(time);
@@ -346,13 +401,56 @@ export function usePlayStage(track: PublishedTrack) {
         return;
       }
 
+      if (cameraModeRef.current === "ready") {
+        scoringStateRef.current = advanceScoringPlayback(
+          scoringStateRef.current,
+          choreography.keyPoses,
+          time,
+          getPendingDetectionSampleTime(),
+        );
+
+        if (
+          hasActiveEvaluationWindow(
+            scoringStateRef.current,
+            choreography.keyPoses,
+            time,
+          )
+        ) {
+          const sampleTime = time;
+          triggerPoseDetection(sampleTime, (keypoints) => {
+            if (sessionRef.current.status !== "playing") return;
+            const { mirrorCamera, threshold } = useSettingsStore.getState();
+            scoringStateRef.current = recordPoseDetectionFrame(
+              scoringStateRef.current,
+              choreography.keyPoses,
+              sampleTime,
+              keypoints,
+              { mirrorCamera, threshold },
+            );
+          });
+        }
+      }
+
       renderAtTime(time);
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [session.status, ws, choreography, effectiveTrackDuration, renderAtTime]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      resetPoseDetectionGuards();
+    };
+  }, [
+    session.status,
+    ws,
+    choreography,
+    effectiveTrackDuration,
+    renderAtTime,
+    triggerPoseDetection,
+    resetPoseDetectionGuards,
+    getPendingDetectionSampleTime,
+    finalizeScoringOnComplete,
+  ]);
 
   const startAudioPlayback = useCallback(() => {
     if (!ws || !isStageReady) return;
@@ -363,6 +461,7 @@ export function usePlayStage(track: PublishedTrack) {
       effectiveTrackDuration !== null &&
       ws.getCurrentTime() >= effectiveTrackDuration
     ) {
+      resetScoringSession();
       ws.setTime(0);
       renderAtTime(0);
     }
@@ -374,7 +473,13 @@ export function usePlayStage(track: PublishedTrack) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setSession(previousSession);
     });
-  }, [ws, isStageReady, effectiveTrackDuration, renderAtTime]);
+  }, [
+    ws,
+    isStageReady,
+    effectiveTrackDuration,
+    renderAtTime,
+    resetScoringSession,
+  ]);
 
   // 3-second countdown timer driving Play, Resume, Restart, and Replay
   useEffect(() => {
@@ -402,6 +507,7 @@ export function usePlayStage(track: PublishedTrack) {
         (effectiveTrackDuration !== null &&
           ws.getCurrentTime() >= effectiveTrackDuration)
       ) {
+        resetScoringSession();
         ws.setTime(0);
         renderAtTime(0);
       }
@@ -409,7 +515,13 @@ export function usePlayStage(track: PublishedTrack) {
       setCountdownValue(PLAY_COUNTDOWN_SECONDS);
       setSession((prev) => transitionPlayStageSession(prev, event));
     },
-    [ws, isStageReady, effectiveTrackDuration, renderAtTime],
+    [
+      ws,
+      isStageReady,
+      effectiveTrackDuration,
+      renderAtTime,
+      resetScoringSession,
+    ],
   );
 
   const handleStart = useCallback(() => {

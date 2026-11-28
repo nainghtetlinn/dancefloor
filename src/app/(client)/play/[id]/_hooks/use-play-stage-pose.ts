@@ -1,10 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type ModelVariant, useMoveNetStore } from "@/stores/useMoveNetStore";
+import {
+  type Keypoints,
+  type ModelVariant,
+  useMoveNetStore,
+} from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useWebcamStore } from "@/stores/useWebcamStore";
 import {
+  type PlayStageCameraMode,
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
 } from "../_lib/play-stage-session";
@@ -30,6 +35,11 @@ async function prepareCameraAndModel(
 export function usePlayStagePose() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const isMountedRef = useRef(true);
+  const isDetectingRef = useRef(false);
+  const pendingSampleTimeRef = useRef<number | null>(null);
+  const lastVideoTimeRef = useRef(-1);
+  const detectionGenerationRef = useRef(0);
+  const cameraModeRef = useRef<PlayStageCameraMode>("preparing");
   const [poseSetupSettled, setPoseSetupSettled] = useState(false);
   const [isRetryingCamera, setIsRetryingCamera] = useState(false);
   const [settingsHydrated, setSettingsHydrated] = useState(() =>
@@ -128,6 +138,60 @@ export function usePlayStagePose() {
     isWebcamEnabled,
     isModelReady: isModelReady && loadedModelType === targetModelVariant,
   });
+  cameraModeRef.current = cameraMode;
+
+  const resetPoseDetectionGuards = useCallback(() => {
+    detectionGenerationRef.current += 1;
+    lastVideoTimeRef.current = -1;
+    pendingSampleTimeRef.current = null;
+  }, []);
+
+  const getPendingDetectionSampleTime = useCallback(() => {
+    return isDetectingRef.current ? pendingSampleTimeRef.current : null;
+  }, []);
+
+  const triggerPoseDetection = useCallback(
+    (sampleTime: number, onResult: (keypoints: Keypoints | null) => void) => {
+      if (cameraModeRef.current !== "ready" || isDetectingRef.current) {
+        return;
+      }
+
+      const video = videoRef.current;
+      if (
+        !video ||
+        video.readyState < 2 ||
+        video.currentTime === lastVideoTimeRef.current
+      ) {
+        return;
+      }
+
+      isDetectingRef.current = true;
+      pendingSampleTimeRef.current = sampleTime;
+      lastVideoTimeRef.current = video.currentTime;
+      const generation = detectionGenerationRef.current;
+
+      void useMoveNetStore
+        .getState()
+        .detectFrame(video)
+        .then((keypoints) => {
+          if (
+            !isMountedRef.current ||
+            cameraModeRef.current !== "ready" ||
+            detectionGenerationRef.current !== generation
+          ) {
+            return;
+          }
+          onResult(keypoints);
+        })
+        .finally(() => {
+          isDetectingRef.current = false;
+          if (detectionGenerationRef.current === generation) {
+            pendingSampleTimeRef.current = null;
+          }
+        });
+    },
+    [],
+  );
 
   return {
     videoRef,
@@ -135,5 +199,8 @@ export function usePlayStagePose() {
     cameraMode,
     isRetryingCamera,
     handleRetryCamera,
+    triggerPoseDetection,
+    resetPoseDetectionGuards,
+    getPendingDetectionSampleTime,
   };
 }

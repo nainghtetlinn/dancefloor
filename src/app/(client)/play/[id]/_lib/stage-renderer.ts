@@ -8,12 +8,98 @@ import {
   KEY_POSE_LEAD_IN_SEC,
   type PlayStageLayout,
 } from "@/lib/choreography";
+import {
+  POSE_JUDGMENT_POPUP_DURATION_SEC,
+  type PoseJudgmentPopup,
+} from "./play-stage-scoring";
+import type { PoseJudgment } from "./pose-comparison";
+
+export interface PoseJudgmentPopupTransform {
+  centerX: number;
+  centerY: number;
+  scale: number;
+  alpha: number;
+  label: string;
+  judgment: PoseJudgment;
+}
+
+/**
+ * Computes the centered rising scale-and-fade transform for a Pose Judgment pop-up
+ * near the Cue Lane hit-zone, or returns `null` if the pop-up is outside its active duration.
+ */
+export function computePoseJudgmentPopupTransform(
+  popup: PoseJudgmentPopup,
+  currentTime: number,
+  layout: PlayStageLayout,
+  stackIndex = 0,
+): PoseJudgmentPopupTransform | null {
+  const elapsed = currentTime - popup.emittedAtTime;
+  if (elapsed < 0 || elapsed >= POSE_JUDGMENT_POPUP_DURATION_SEC) {
+    return null;
+  }
+
+  const progress = elapsed / POSE_JUDGMENT_POPUP_DURATION_SEC;
+
+  // Pop-in scale (0..0.18), then gentle expansion on exit
+  const enterT = Math.min(1, progress / 0.18);
+  const easeEnter = 1 - (1 - enterT) ** 3;
+  const exitT = Math.max(0, (progress - 0.45) / 0.55);
+  const easeExit = 1 - (1 - exitT) ** 2;
+
+  const scale =
+    progress < 0.18 ? 0.82 + 0.24 * easeEnter : 1.06 + 0.12 * easeExit;
+  const alpha = progress < 0.45 ? easeEnter : Math.max(0, 1 - exitT ** 1.4);
+
+  const risePx = 28 * (1 - (1 - progress) ** 2);
+  const stackOffsetPx = stackIndex * 26;
+  const baseY = Math.max(28, layout.hitZoneCenterY - layout.hitZoneRadius - 10);
+
+  return {
+    centerX: layout.hitZoneCenterX,
+    centerY: baseY - risePx - stackOffsetPx,
+    scale,
+    alpha,
+    label: `${popup.judgment} · ${popup.score}`,
+    judgment: popup.judgment,
+  };
+}
 
 const POSE_THRESHOLD = 0.5;
 
+const JUDGMENT_COLORS: Record<
+  PoseJudgment,
+  { border: string; text: string; glow: string }
+> = {
+  "Perfect!": {
+    border: "rgba(34, 211, 238, 0.85)",
+    text: "#67e8f9",
+    glow: "rgba(34, 211, 238, 0.55)",
+  },
+  "Nice!": {
+    border: "rgba(240, 171, 252, 0.85)",
+    text: "#f5d0fe",
+    glow: "rgba(217, 70, 239, 0.5)",
+  },
+  "Good!": {
+    border: "rgba(74, 222, 128, 0.85)",
+    text: "#86efac",
+    glow: "rgba(74, 222, 128, 0.45)",
+  },
+  "Okay!": {
+    border: "rgba(251, 191, 36, 0.85)",
+    text: "#fde68a",
+    glow: "rgba(251, 191, 36, 0.4)",
+  },
+  "Miss!": {
+    border: "rgba(251, 113, 133, 0.85)",
+    text: "#fda4af",
+    glow: "rgba(251, 113, 133, 0.4)",
+  },
+};
+
 /**
  * Renders a transparent Play Stage frame with stage lighting, interpolated choreography,
- * and active Key Pose Cues at `time`.
+ * active Key Pose Cues, and centered Pose Judgment pop-ups at `time`.
  */
 export function renderPlayStageFrame(
   ctx: CanvasRenderingContext2D,
@@ -21,6 +107,7 @@ export function renderPlayStageFrame(
   choreography: ChoreographyExport | null,
   time: number,
   mirror: boolean,
+  popups: readonly PoseJudgmentPopup[] = [],
 ): void {
   if (layout.width <= 0 || layout.height <= 0) return;
 
@@ -63,6 +150,11 @@ export function renderPlayStageFrame(
 
   // 3. Dedicated bottom-right Cue Lane & Hit-Zone target
   drawCueLane(ctx, layout, choreography?.keyPoses ?? [], time, mirror);
+
+  // 4. Centered Pose Judgment fade pop-ups above the Cue Lane hit-zone
+  if (popups.length > 0) {
+    drawPoseJudgmentPopups(ctx, layout, popups, time);
+  }
 }
 
 function drawMainStageLighting(
@@ -256,4 +348,54 @@ function drawCueLane(
   }
 
   ctx.restore();
+}
+
+function drawPoseJudgmentPopups(
+  ctx: CanvasRenderingContext2D,
+  layout: PlayStageLayout,
+  popups: readonly PoseJudgmentPopup[],
+  currentTime: number,
+): void {
+  // Draw oldest first so the newest pop-up sits at the lowest slot cleanly on top
+  for (let i = 0; i < popups.length; i++) {
+    const stackIndex = popups.length - 1 - i;
+    const transform = computePoseJudgmentPopupTransform(
+      popups[i],
+      currentTime,
+      layout,
+      stackIndex,
+    );
+    if (!transform || transform.alpha <= 0.01) continue;
+
+    const palette = JUDGMENT_COLORS[transform.judgment];
+
+    ctx.save();
+    ctx.globalAlpha = transform.alpha;
+    ctx.translate(transform.centerX, transform.centerY);
+    ctx.scale(transform.scale, transform.scale);
+
+    ctx.font =
+      '700 13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const textWidth = ctx.measureText(transform.label).width;
+    const pillWidth = Math.ceil(textWidth + 22);
+    const pillHeight = 26;
+
+    ctx.shadowColor = palette.glow;
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = "rgba(17, 19, 41, 0.88)";
+    ctx.fillRect(-pillWidth * 0.5, -pillHeight * 0.5, pillWidth, pillHeight);
+
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = palette.border;
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(-pillWidth * 0.5, -pillHeight * 0.5, pillWidth, pillHeight);
+
+    ctx.fillStyle = palette.text;
+    ctx.fillText(transform.label, 0, 0.5);
+
+    ctx.restore();
+  }
 }
