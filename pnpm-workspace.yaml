@@ -1,5 +1,12 @@
 allowBuilds:
   core-js: true
-  esbuild: set this to true or false
+  esbuild: true
   sharp: false
   unrs-resolver: false
+permissions:
+  '@better-auth-ui/core':
+    skills: true
+  '@better-auth-ui/react':
+    skills: true
+  drizzle-kit:
+    skills: true
