@@ -2,8 +2,8 @@ import { Music, Volume2 } from "lucide-react";
 import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 
-import { click8bitSound } from "@/lib/click-8bit";
-import { playSound } from "@/lib/sound-engine";
+import { click8bitSound } from "@/lib/sound/click-8bit";
+import { playSound } from "@/lib/sound/sound-engine";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 
 export function AudioTab() {
