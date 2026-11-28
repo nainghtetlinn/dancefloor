@@ -370,7 +370,6 @@ test("resolvePlaybackTick stops and clamps when reaching choreography end time",
   });
 });
 
-
 test("resolveTrackDuration returns choreography end time when shorter than audio", () => {
   // Choreography ends at 24.85s, audio is 180s — should return 24.85
   assert.equal(resolveTrackDuration(24.85, 180), 24.85);
@@ -396,4 +395,13 @@ test("resolveTrackDuration falls back to decoded audio when choreography is null
 
   // Negative choreography end time
   assert.equal(resolveTrackDuration(-5, 180), 180);
+
+  // Non-finite choreography end time
+  assert.equal(resolveTrackDuration(Number.NaN, 180), 180);
+  assert.equal(resolveTrackDuration(Number.POSITIVE_INFINITY, 180), 180);
+  assert.equal(resolveTrackDuration(Number.NEGATIVE_INFINITY, 180), 180);
+
+  // Non-positive or non-finite decoded audio duration
+  assert.equal(resolveTrackDuration(10, 0), 0);
+  assert.equal(resolveTrackDuration(10, Number.NaN), 0);
 });

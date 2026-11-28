@@ -17,6 +17,7 @@ import WaveSurfer from "wavesurfer.js";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { drawPose } from "@/hooks/use-draw";
+import { trimAudioToWav } from "@/lib/audio-trim";
 import {
   type ChoreographyExport,
   computeKeyPoseCueTransform,
@@ -29,6 +30,7 @@ import {
   type PlayStageLayout,
   parseChoreographyExport,
   resolvePlaybackTick,
+  resolveTrackDuration,
 } from "@/lib/choreography";
 import { formatTrackDuration, type PublishedTrack } from "@/lib/tracks";
 
@@ -46,6 +48,7 @@ export function PlayStage({ track }: PlayStageProps) {
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
   const choreographyAbortRef = useRef<AbortController | null>(null);
+  const audioAbortRef = useRef<AbortController | null>(null);
   const [ws, setWs] = useState<WaveSurfer | null>(null);
 
   const [choreography, setChoreography] = useState<ChoreographyExport | null>(
@@ -56,6 +59,7 @@ export function PlayStage({ track }: PlayStageProps) {
     null,
   );
 
+  const [decodedAudio, setDecodedAudio] = useState<AudioBuffer | null>(null);
   const [audioReady, setAudioReady] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
@@ -116,6 +120,65 @@ export function PlayStage({ track }: PlayStageProps) {
     };
   }, [loadChoreography]);
 
+  const loadAudio = useCallback(async () => {
+    audioAbortRef.current?.abort();
+    const controller = new AbortController();
+    audioAbortRef.current = controller;
+
+    setDecodedAudio(null);
+    setAudioReady(false);
+    setAudioError(null);
+    setIsPlaying(false);
+    setIsComplete(false);
+    setCurrentTime(0);
+
+    try {
+      const response = await fetch(track.audioUrl, {
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load Track audio (${response.status} ${response.statusText})`,
+        );
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      if (controller.signal.aborted) return;
+
+      const AudioContextCtor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioContextCtor) {
+        throw new Error("Web Audio API is not supported in this browser.");
+      }
+
+      const audioCtx = new AudioContextCtor();
+      try {
+        const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+        if (!controller.signal.aborted) {
+          setDecodedAudio(decoded);
+        }
+      } finally {
+        void audioCtx.close().catch(() => {});
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setDecodedAudio(null);
+      setAudioReady(false);
+      setAudioError(
+        error instanceof Error ? error.message : "Failed to load Track audio.",
+      );
+    }
+  }, [track.audioUrl]);
+
+  // Fetch & decode Track audio into Web Audio AudioBuffer for playback-time trimming
+  useEffect(() => {
+    void loadAudio();
+    return () => {
+      audioAbortRef.current?.abort();
+    };
+  }, [loadAudio]);
+
   // Configure HiDPI canvas once
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -130,7 +193,7 @@ export function PlayStage({ track }: PlayStageProps) {
     ctxRef.current = ctx;
   }, []);
 
-  // Initialize region-free WaveSurfer waveform
+  // Initialize region-free WaveSurfer waveform (loaded once trimmed audio is ready)
   useEffect(() => {
     const container = waveformContainerRef.current;
     if (!container) return;
@@ -143,7 +206,6 @@ export function PlayStage({ track }: PlayStageProps) {
 
     const instance = WaveSurfer.create({
       container,
-      url: track.audioUrl,
       height: 64,
       barWidth: 2,
       barHeight: 0.8,
@@ -192,7 +254,54 @@ export function PlayStage({ track }: PlayStageProps) {
       instance.destroy();
       setWs(null);
     };
-  }, [track.audioUrl, track.duration]);
+  }, [track.duration]);
+
+  // Trim decoded audio to Track Duration and load into WaveSurfer once both
+  // choreography and decoded audio are available
+  useEffect(() => {
+    if (!ws || !choreography || !decodedAudio) return;
+
+    setAudioReady(false);
+    setAudioError(null);
+    setIsPlaying(false);
+    setIsComplete(false);
+    setCurrentTime(0);
+
+    const endTime = getChoreographyEndTime(choreography.frames);
+    const effectiveDuration = resolveTrackDuration(
+      endTime,
+      decodedAudio.duration,
+    );
+    setDuration(effectiveDuration);
+
+    const channels: Float32Array[] = [];
+    for (let ch = 0; ch < decodedAudio.numberOfChannels; ch++) {
+      channels.push(decodedAudio.getChannelData(ch));
+    }
+
+    const wavBuffer = trimAudioToWav(
+      channels,
+      decodedAudio.sampleRate,
+      effectiveDuration,
+    );
+    const blob = new Blob([wavBuffer], { type: "audio/wav" });
+    const blobUrl = URL.createObjectURL(blob);
+
+    let cancelled = false;
+    void ws.load(blobUrl).catch((err) => {
+      if (cancelled) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setAudioReady(false);
+      setAudioError(
+        err instanceof Error ? err.message : "Failed to load Track audio.",
+      );
+    });
+
+    return () => {
+      cancelled = true;
+      URL.revokeObjectURL(blobUrl);
+    };
+  }, [ws, choreography, decodedAudio]);
 
   // Sync volume & mute to WaveSurfer
   useEffect(() => {
@@ -365,12 +474,10 @@ export function PlayStage({ track }: PlayStageProps) {
     if (choreographyError) {
       void loadChoreography();
     }
-    if (audioError && ws) {
-      setAudioError(null);
-      setAudioReady(false);
-      void ws.load(track.audioUrl);
+    if (audioError) {
+      void loadAudio();
     }
-  }, [choreographyError, audioError, loadChoreography, ws, track.audioUrl]);
+  }, [choreographyError, audioError, loadChoreography, loadAudio]);
 
   // Spacebar Play/Pause shortcut
   useEffect(() => {

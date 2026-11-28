@@ -471,11 +471,19 @@ export function resolveTrackDuration(
   choreographyEndTime: number | null,
   decodedAudioDuration: number,
 ): number {
-  if (choreographyEndTime === null || choreographyEndTime <= 0) {
-    return decodedAudioDuration;
+  const safeAudioDuration =
+    Number.isFinite(decodedAudioDuration) && decodedAudioDuration > 0
+      ? decodedAudioDuration
+      : 0;
+  if (
+    choreographyEndTime === null ||
+    !Number.isFinite(choreographyEndTime) ||
+    choreographyEndTime <= 0
+  ) {
+    return safeAudioDuration;
   }
-  if (choreographyEndTime >= decodedAudioDuration) {
-    return decodedAudioDuration;
+  if (choreographyEndTime >= safeAudioDuration) {
+    return safeAudioDuration;
   }
   return choreographyEndTime;
 }
