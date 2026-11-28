@@ -24,7 +24,10 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { Track, TrackStatus } from "@/db/schema";
-import { prepareChoreographyExport } from "@/lib/choreography";
+import {
+  prepareChoreographyExport,
+  resolvePublishTrackDuration,
+} from "@/lib/choreography";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../../lib/useAudioStore";
 import {
@@ -175,10 +178,7 @@ export const PublishPanel = ({
         }
 
         setUploadStage("saving");
-        const resolvedDuration =
-          duration > 0
-            ? duration
-            : (frames[frames.length - 1]?.audioTimestamp ?? 1);
+        const resolvedDuration = resolvePublishTrackDuration(frames, duration);
 
         const saveRes = await fetch("/api/tracks", {
           method: "POST",

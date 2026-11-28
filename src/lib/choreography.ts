@@ -488,6 +488,32 @@ export function resolveTrackDuration(
   return choreographyEndTime;
 }
 
+/**
+ * Resolves the positive Track Duration (in seconds) to persist when publishing a Track.
+ *
+ * - Uses `getChoreographyEndTime(frames)` clamped to `audioDuration` when `audioDuration > 0`.
+ * - Falls back to `audioDuration` when choreography end time is missing or non-positive.
+ * - When `audioDuration` is missing or non-positive, falls back to the positive
+ *   choreography end time, or `1` second so `/api/tracks` positive validation holds.
+ */
+export function resolvePublishTrackDuration(
+  frames: readonly Pick<RecordedFrame, "audioTimestamp">[],
+  audioDuration: number,
+): number {
+  const choreographyEndTime = getChoreographyEndTime(frames);
+  if (Number.isFinite(audioDuration) && audioDuration > 0) {
+    return resolveTrackDuration(choreographyEndTime, audioDuration);
+  }
+  if (
+    choreographyEndTime !== null &&
+    Number.isFinite(choreographyEndTime) &&
+    choreographyEndTime > 0
+  ) {
+    return choreographyEndTime;
+  }
+  return 1;
+}
+
 export interface PlaybackTickResult {
   finished: boolean;
   time: number;
