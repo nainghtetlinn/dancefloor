@@ -85,18 +85,18 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
   // Scrubbing from complete returns to pre-play so the Player can start from the scrubbed point
   assert.equal(transitionPlayStageSession(session, "SCRUB").status, "pre-play");
 
-  // Restarting from paused enters countdown and cancels back to paused
+  // Restarting from paused enters countdown and cancels back to pre-play (Play button)
   const pausedRestart = transitionPlayStageSession(
     { status: "paused", countdownReturnTo: "pre-play" },
     "RESTART_REQUEST",
   );
   assert.deepEqual(pausedRestart, {
     status: "countdown",
-    countdownReturnTo: "paused",
+    countdownReturnTo: "pre-play",
   });
   assert.equal(
     transitionPlayStageSession(pausedRestart, "COUNTDOWN_CANCEL").status,
-    "paused",
+    "pre-play",
   );
 
   // Replaying from complete enters countdown and cancels back to pre-play

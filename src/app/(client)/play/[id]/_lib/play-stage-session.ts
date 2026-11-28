@@ -57,8 +57,7 @@ export function transitionPlayStageSession(
       ) {
         return {
           status: "countdown",
-          countdownReturnTo:
-            session.status === "paused" ? "paused" : "pre-play",
+          countdownReturnTo: "pre-play",
         };
       }
       return session;
