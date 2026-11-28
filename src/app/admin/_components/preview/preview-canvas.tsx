@@ -8,6 +8,7 @@ import {
   interpolateFrameAtTime,
   KEY_POSE_EXIT_SEC,
   KEY_POSE_LEAD_IN_SEC,
+  resolvePlaybackTick,
 } from "@/lib/choreography";
 import type { KeyPose, RecordedFrame } from "../../lib/useRecordingStore";
 
@@ -99,15 +100,15 @@ export const PreviewCanvas = ({
   // Sync initial / paused / interaction renders
   useEffect(() => {
     const current = ws ? ws.getCurrentTime() : 0;
-    renderAtTime(current);
+    renderAtTime(resolvePlaybackTick(current, endTime).time);
 
     if (!ws) return;
     const unsubscribeInteraction = ws.on("interaction", (time) => {
-      renderAtTime(time);
+      renderAtTime(resolvePlaybackTick(time, endTime).time);
     });
     const unsubscribeTimeUpdate = ws.on("timeupdate", (time) => {
       if (!isPlaying) {
-        renderAtTime(time);
+        renderAtTime(resolvePlaybackTick(time, endTime).time);
       }
     });
 
@@ -115,7 +116,7 @@ export const PreviewCanvas = ({
       unsubscribeInteraction();
       unsubscribeTimeUpdate();
     };
-  }, [ws, isPlaying, renderAtTime]);
+  }, [ws, isPlaying, endTime, renderAtTime]);
 
   // Smooth 60fps+ virtual frame loop during playback
   useEffect(() => {
@@ -124,16 +125,17 @@ export const PreviewCanvas = ({
     let rafId = 0;
 
     const tick = () => {
-      const currentTime = ws.getCurrentTime();
+      const { finished, time } = resolvePlaybackTick(
+        ws.getCurrentTime(),
+        endTime,
+      );
 
-      if (currentTime >= endTime) {
-        ws.pause();
-        ws.setTime(endTime);
-        renderAtTime(endTime);
+      renderAtTime(time);
+
+      if (finished) {
         return;
       }
 
-      renderAtTime(currentTime);
       rafId = requestAnimationFrame(tick);
     };
 

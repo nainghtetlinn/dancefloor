@@ -1,11 +1,15 @@
 "use client";
 
 import { ChevronLeft, Pause, Play, RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Slider } from "@/components/ui/slider";
+import {
+  getChoreographyEndTime,
+  resolvePlaybackTick,
+} from "@/lib/choreography";
 import { formatTime } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../../lib/useAudioStore";
@@ -26,23 +30,39 @@ export const Preview = () => {
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
 
   const [displayTime, setDisplayTime] = useState(0);
+  const reachedEndRef = useRef(false);
 
   const frames = take?.frames ?? [];
   const keyPoses = take?.keyPoses ?? [];
-  const endTime =
-    frames.length > 0 ? frames[frames.length - 1].audioTimestamp : duration;
+  const endTime = getChoreographyEndTime(frames) ?? duration;
 
-  // Keep scrubber timestamp synced with WaveSurfer during idle/interaction
+  // Keep scrubber timestamp synced and clamped with WaveSurfer during idle/interaction
   useEffect(() => {
     if (!ws) return;
-    setDisplayTime(ws.getCurrentTime());
+
+    const syncClampedTime = (rawTime: number, allowEndJitter = true) => {
+      if (
+        allowEndJitter &&
+        reachedEndRef.current &&
+        rawTime <= endTime &&
+        endTime - rawTime < 1e-3
+      ) {
+        setDisplayTime(endTime);
+        return;
+      }
+      const { finished, time } = resolvePlaybackTick(rawTime, endTime);
+      reachedEndRef.current = finished;
+      setDisplayTime(time);
+    };
+
+    syncClampedTime(ws.getCurrentTime());
 
     const unsubscribeInteraction = ws.on("interaction", (time) => {
-      setDisplayTime(time);
+      syncClampedTime(time, false);
     });
     const unsubscribeTimeUpdate = ws.on("timeupdate", (time) => {
       if (!isPlaying) {
-        setDisplayTime(time);
+        syncClampedTime(time);
       }
     });
 
@@ -50,9 +70,9 @@ export const Preview = () => {
       unsubscribeInteraction();
       unsubscribeTimeUpdate();
     };
-  }, [ws, isPlaying]);
+  }, [ws, isPlaying, endTime]);
 
-  // Smooth scrubber updates during playback
+  // Smooth scrubber updates and end-of-choreography pause during playback
   useEffect(() => {
     if (!isPlaying || !ws || frames.length === 0) return;
 
@@ -60,13 +80,21 @@ export const Preview = () => {
     let lastUiSync = 0;
 
     const tick = (now: number) => {
-      const currentTime = ws.getCurrentTime();
-      if (currentTime >= endTime) {
-        setDisplayTime(endTime);
+      const { finished, time } = resolvePlaybackTick(
+        ws.getCurrentTime(),
+        endTime,
+      );
+      if (finished) {
+        reachedEndRef.current = true;
+        if (ws.isPlaying()) {
+          ws.pause();
+        }
+        ws.setTime(time);
+        setDisplayTime(time);
         return;
       }
       if (now - lastUiSync > 50) {
-        setDisplayTime(currentTime);
+        setDisplayTime(time);
         lastUiSync = now;
       }
       rafId = requestAnimationFrame(tick);
@@ -96,14 +124,20 @@ export const Preview = () => {
       ws.pause();
       return;
     }
-    if (ws.getCurrentTime() >= endTime) {
+    if (
+      reachedEndRef.current ||
+      resolvePlaybackTick(ws.getCurrentTime(), endTime).finished
+    ) {
+      reachedEndRef.current = false;
       ws.setTime(0);
+      setDisplayTime(0);
     }
-    ws.play();
+    void ws.play();
   };
 
   const handleRestart = () => {
     if (!ws) return;
+    reachedEndRef.current = false;
     ws.setTime(0);
     setDisplayTime(0);
   };
@@ -177,10 +211,15 @@ export const Preview = () => {
               value={[Math.min(displayTime, sliderMax)]}
               onValueChange={(val) => {
                 if (!ws) return;
-                const nextTime = Array.isArray(val) ? val[0] : val;
-                if (typeof nextTime === "number" && !Number.isNaN(nextTime)) {
-                  ws.setTime(nextTime);
-                  setDisplayTime(nextTime);
+                const rawTime = Array.isArray(val) ? val[0] : val;
+                if (typeof rawTime === "number" && !Number.isNaN(rawTime)) {
+                  const { finished, time } = resolvePlaybackTick(
+                    rawTime,
+                    endTime,
+                  );
+                  reachedEndRef.current = finished;
+                  ws.setTime(time);
+                  setDisplayTime(time);
                 }
               }}
               disabled={!ws || frames.length === 0}
