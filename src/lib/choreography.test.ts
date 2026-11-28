@@ -12,6 +12,7 @@ import {
   parseChoreographyExport,
   prepareChoreographyExport,
   resolvePlaybackTick,
+  resolvePublishTrackDuration,
   resolveTrackDuration,
 } from "./choreography";
 
@@ -404,4 +405,55 @@ test("resolveTrackDuration falls back to decoded audio when choreography is null
   // Non-positive or non-finite decoded audio duration
   assert.equal(resolveTrackDuration(10, 0), 0);
   assert.equal(resolveTrackDuration(10, Number.NaN), 0);
+});
+
+test("resolvePublishTrackDuration returns choreography end time when shorter than audio", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0.5, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 180), 24.85);
+});
+
+test("resolvePublishTrackDuration clamps to audio when choreography exceeds audio", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 200, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 180), 180);
+});
+
+test("resolvePublishTrackDuration falls back to audio duration when choreography end time is missing or invalid", () => {
+  assert.equal(resolvePublishTrackDuration([], 180), 180);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: 0 }], 180), 180);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: -5 }], 180), 180);
+  assert.equal(
+    resolvePublishTrackDuration([{ audioTimestamp: Number.NaN }], 180),
+    180,
+  );
+});
+
+test("resolvePublishTrackDuration uses choreography end time when audio duration is missing or non-positive", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 0), 24.85);
+  assert.equal(resolvePublishTrackDuration(frames, -10), 24.85);
+  assert.equal(resolvePublishTrackDuration(frames, Number.NaN), 24.85);
+});
+
+test("resolvePublishTrackDuration returns positive fallback when both choreography and audio durations are non-positive", () => {
+  assert.equal(resolvePublishTrackDuration([], 0), 1);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: 0 }], 0), 1);
+  assert.equal(
+    resolvePublishTrackDuration([{ audioTimestamp: -2 }], Number.NaN),
+    1,
+  );
+  assert.equal(
+    resolvePublishTrackDuration(
+      [{ audioTimestamp: Number.POSITIVE_INFINITY }],
+      0,
+    ),
+    1,
+  );
 });
