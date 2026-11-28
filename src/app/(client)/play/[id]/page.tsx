@@ -4,11 +4,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { StageBackdrop } from "@/components/stage-backdrop";
-import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
 import { type PublishedTrack, trackIdSchema } from "@/schemas/track";
 import { PlayStage } from "./_components/play-stage";
+import { StageLoadingOverlay } from "./_components/stage-loading-overlay";
 
 async function loadTrackById(id: string): Promise<PublishedTrack | null> {
   const parsedId = trackIdSchema.safeParse(id);
@@ -38,27 +38,6 @@ export const metadata: Metadata = {
   title: "Play Track | Dancefloor",
   description: "Track details and gameplay entry on Dancefloor.",
 };
-
-function PlayTrackSkeleton() {
-  return (
-    <div className="flex h-dvh w-full items-center justify-center p-4">
-      <section
-        aria-label="Loading track"
-        className="w-full max-w-2xl rounded-none border border-white/10 bg-[#141633]/80 p-6 backdrop-blur-md sm:p-8"
-      >
-        <Skeleton className="h-3.5 w-24 rounded-none bg-accent/25" />
-        <Skeleton className="mt-3 h-9 w-2/3 rounded-none bg-white/15" />
-        <Skeleton className="mt-2 h-5 w-1/3 rounded-none bg-white/10" />
-        <div className="mt-5 flex items-center gap-3">
-          <Skeleton className="h-7 w-16 rounded-none bg-accent/20" />
-          <Skeleton className="h-7 w-28 rounded-none bg-white/10" />
-        </div>
-        <Skeleton className="mt-5 h-4 w-full rounded-none bg-white/10" />
-        <Skeleton className="mt-2 h-4 w-4/5 rounded-none bg-white/10" />
-      </section>
-    </div>
-  );
-}
 
 interface PlayPageProps {
   params: Promise<{ id: string }>;
@@ -111,7 +90,7 @@ export default function PlayPage({ params }: PlayPageProps) {
   return (
     <StageBackdrop>
       <main className="h-dvh w-full overflow-hidden">
-        <Suspense fallback={<PlayTrackSkeleton />}>
+        <Suspense fallback={<StageLoadingOverlay message="Loading Track..." />}>
           <PlayTrackDetails params={params} />
         </Suspense>
       </main>

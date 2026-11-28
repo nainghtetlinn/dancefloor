@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  ArrowLeft,
-  FlipHorizontal2,
-  Play,
-  RotateCcw,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import { ArrowLeft, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,17 +18,15 @@ interface PauseDialogProps {
   artist: string;
   musicVolume: number;
   muted: boolean;
-  playerMirror: boolean;
   onResume: () => void;
   onRestart: () => void;
-  onToggleMirror: () => void;
   onToggleMuted: () => void;
   onVolumeChange: (nextVolume: number) => void;
 }
 
 /**
- * Modal Pause dialog exposing Resume, persisted Music Volume/Mute controls,
- * Restart, Mirror toggle, and Back to Tracks navigation.
+ * Modal Pause dialog exposing column-aligned Resume, Restart, and Back to Tracks actions
+ * plus persisted Music Volume/Mute controls.
  */
 export function PauseDialog({
   open,
@@ -43,10 +34,8 @@ export function PauseDialog({
   artist,
   musicVolume,
   muted,
-  playerMirror,
   onResume,
   onRestart,
-  onToggleMirror,
   onToggleMuted,
   onVolumeChange,
 }: PauseDialogProps) {
@@ -61,33 +50,56 @@ export function PauseDialog({
     >
       <DialogContent
         showCloseButton={false}
-        className="rounded-none border border-white/15 bg-[#141633]/95 p-6 text-foreground backdrop-blur-md sm:max-w-sm"
+        className="dark gap-5 rounded-none border border-accent/25 bg-[#111329]/95 p-6 text-foreground shadow-[0_0_40px_rgba(9,9,13,0.9),0_0_24px_rgba(34,211,238,0.12)] ring-0 backdrop-blur-md sm:max-w-sm"
       >
-        <DialogHeader className="gap-1 text-center">
-          <DialogTitle className="font-extrabold text-xl uppercase tracking-[0.14em]">
+        <DialogHeader className="gap-1.5 text-center">
+          <p className="font-mono text-[11px] text-accent uppercase tracking-[0.22em]">
+            Session Paused
+          </p>
+          <DialogTitle className="font-extrabold text-2xl text-white uppercase tracking-[0.14em]">
             Paused
           </DialogTitle>
-          <DialogDescription className="truncate text-xs">
+          <DialogDescription className="truncate text-white/70 text-xs">
             {title} &mdash; {artist}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2.5">
           <Button
             type="button"
             onClick={onResume}
-            className="h-10 w-full rounded-none font-mono text-xs uppercase tracking-wider"
+            className="h-10 w-full rounded-none bg-primary font-mono text-primary-foreground text-xs uppercase tracking-[0.14em] shadow-[0_0_18px_rgba(217,70,239,0.28)] hover:bg-primary/90"
           >
             <Play className="size-3.5 fill-current" />
             <span>Resume</span>
           </Button>
 
-          <div className="flex flex-col gap-2 border border-white/10 bg-white/[0.03] p-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onRestart}
+            className="h-10 w-full rounded-none border-white/20 bg-white/[0.04] font-mono text-white text-xs uppercase tracking-[0.14em] hover:border-accent/60 hover:bg-accent/15 hover:text-white"
+          >
+            <RotateCcw className="size-3.5" />
+            <span>Restart</span>
+          </Button>
+
+          <Link
+            href="/tracks"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-none border border-white/15 bg-transparent px-4 font-mono text-white/85 text-xs uppercase tracking-[0.14em] transition-colors hover:border-white/35 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>Back to Tracks</span>
+          </Link>
+        </div>
+
+        <div className="border-white/10 border-t pt-4">
+          <div className="flex flex-col gap-2.5 border border-white/10 bg-white/[0.03] p-3">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-muted-foreground text-xs uppercase tracking-wider">
+              <span className="font-mono text-white/75 text-xs uppercase tracking-wider">
                 Music Volume
               </span>
-              <span className="font-mono text-foreground text-xs tabular-nums">
+              <span className="font-mono text-white text-xs tabular-nums">
                 {muted ? 0 : musicVolume}%
               </span>
             </div>
@@ -98,10 +110,10 @@ export function PauseDialog({
                 size="icon-sm"
                 onClick={onToggleMuted}
                 aria-label={muted ? "Unmute" : "Mute"}
-                className="shrink-0 rounded-none"
+                className="shrink-0 rounded-none text-white/80 hover:bg-white/10 hover:text-white"
               >
                 {muted || musicVolume === 0 ? (
-                  <VolumeX className="size-4 text-muted-foreground" />
+                  <VolumeX className="size-4 text-white/55" />
                 ) : (
                   <Volume2 className="size-4 text-accent" />
                 )}
@@ -119,36 +131,6 @@ export function PauseDialog({
               />
             </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onRestart}
-              className="rounded-none font-mono text-xs uppercase tracking-wider"
-            >
-              <RotateCcw className="size-3.5" />
-              <span>Restart</span>
-            </Button>
-            <Button
-              type="button"
-              variant={playerMirror ? "default" : "outline"}
-              aria-pressed={playerMirror}
-              onClick={onToggleMirror}
-              className="rounded-none font-mono text-xs uppercase tracking-wider"
-            >
-              <FlipHorizontal2 className="size-3.5" />
-              <span>Mirror</span>
-            </Button>
-          </div>
-
-          <Link
-            href="/tracks"
-            className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-none border border-white/20 bg-white/[0.04] px-4 font-mono text-foreground text-xs uppercase tracking-wider transition-colors hover:border-accent/60 hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <ArrowLeft className="size-3.5" />
-            <span>Back to Tracks</span>
-          </Link>
         </div>
       </DialogContent>
     </Dialog>

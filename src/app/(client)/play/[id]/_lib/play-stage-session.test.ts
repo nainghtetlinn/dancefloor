@@ -1,59 +1,121 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  INITIAL_PLAY_STAGE_STATUS,
+  INITIAL_PLAY_STAGE_SESSION,
   musicVolumeToGain,
+  type PlayStageSession,
   resolveVolumeChange,
   transitionPlayStageSession,
 } from "./play-stage-session";
 
-test("Play Stage session starts in pre-play, transitions to playing, and opens paused only from playing", () => {
-  let status = INITIAL_PLAY_STAGE_STATUS;
-  assert.equal(status, "pre-play");
+test("Play Stage session starts in pre-play, runs countdown on play/resume, and cancels cleanly", () => {
+  let session: PlayStageSession = INITIAL_PLAY_STAGE_SESSION;
+  assert.equal(session.status, "pre-play");
 
   // Pausing while still in pre-play is a no-op so the Pause dialog does not open on load
-  assert.equal(transitionPlayStageSession(status, "PAUSE_REQUEST"), "pre-play");
+  session = transitionPlayStageSession(session, "PAUSE_REQUEST");
+  assert.equal(session.status, "pre-play");
 
-  // Starting playback activates playing state
-  status = transitionPlayStageSession(status, "PLAY_START");
-  assert.equal(status, "playing");
+  // Starting playback enters countdown with return target pre-play
+  session = transitionPlayStageSession(session, "PLAY_REQUEST");
+  assert.deepEqual(session, {
+    status: "countdown",
+    countdownReturnTo: "pre-play",
+  });
 
-  // Pausing mid-Track opens paused state, and resuming returns to playing
-  status = transitionPlayStageSession(status, "PAUSE_REQUEST");
-  assert.equal(status, "paused");
+  // Canceling countdown returns to pre-play
+  session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
+  assert.equal(session.status, "pre-play");
 
-  status = transitionPlayStageSession(status, "RESUME_REQUEST");
-  assert.equal(status, "playing");
+  // Completing countdown enters playing state
+  session = transitionPlayStageSession(session, "PLAY_REQUEST");
+  session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
+  assert.equal(session.status, "playing");
+
+  // Pausing mid-Track opens paused state, and resuming enters countdown with return target paused
+  session = transitionPlayStageSession(session, "PAUSE_REQUEST");
+  assert.equal(session.status, "paused");
+
+  session = transitionPlayStageSession(session, "RESUME_REQUEST");
+  assert.deepEqual(session, {
+    status: "countdown",
+    countdownReturnTo: "paused",
+  });
+
+  // Canceling a resume countdown returns to paused
+  session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
+  assert.equal(session.status, "paused");
+
+  // Completing resume countdown returns to playing
+  session = transitionPlayStageSession(session, "RESUME_REQUEST");
+  session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
+  assert.equal(session.status, "playing");
 });
 
-test("Play Stage session handles scrubbing, restart, track completion, and reset without unintended pause dialogs", () => {
-  // Scrubbing in pre-play keeps pre-play active (no Pause dialog)
-  assert.equal(transitionPlayStageSession("pre-play", "SCRUB"), "pre-play");
+test("Play Stage session handles restart, replay, scrubbing, completion, and reset", () => {
+  // Scrubbing in pre-play keeps pre-play active
+  assert.equal(
+    transitionPlayStageSession(INITIAL_PLAY_STAGE_SESSION, "SCRUB").status,
+    "pre-play",
+  );
 
-  // Scrubbing during playback keeps playing active (no Pause dialog)
-  assert.equal(transitionPlayStageSession("playing", "SCRUB"), "playing");
+  // Scrubbing during playback keeps playing active
+  assert.equal(
+    transitionPlayStageSession(
+      { status: "playing", countdownReturnTo: "pre-play" },
+      "SCRUB",
+    ).status,
+    "playing",
+  );
 
   // Reaching Track Duration enters complete exclusively; pausing while complete is a no-op
-  let status = transitionPlayStageSession("playing", "TRACK_COMPLETE");
-  assert.equal(status, "complete");
-  assert.equal(transitionPlayStageSession(status, "PAUSE_REQUEST"), "complete");
+  let session = transitionPlayStageSession(
+    { status: "playing", countdownReturnTo: "pre-play" },
+    "TRACK_COMPLETE",
+  );
+  assert.equal(session.status, "complete");
+  assert.equal(
+    transitionPlayStageSession(session, "PAUSE_REQUEST").status,
+    "complete",
+  );
 
   // Scrubbing from complete returns to pre-play so the Player can start from the scrubbed point
-  assert.equal(transitionPlayStageSession("complete", "SCRUB"), "pre-play");
+  assert.equal(transitionPlayStageSession(session, "SCRUB").status, "pre-play");
 
-  // Restarting from paused or complete immediately starts playing
-  assert.equal(
-    transitionPlayStageSession("paused", "RESTART_REQUEST"),
-    "playing",
+  // Restarting from paused enters countdown and cancels back to paused
+  const pausedRestart = transitionPlayStageSession(
+    { status: "paused", countdownReturnTo: "pre-play" },
+    "RESTART_REQUEST",
   );
+  assert.deepEqual(pausedRestart, {
+    status: "countdown",
+    countdownReturnTo: "paused",
+  });
   assert.equal(
-    transitionPlayStageSession("complete", "RESTART_REQUEST"),
-    "playing",
+    transitionPlayStageSession(pausedRestart, "COUNTDOWN_CANCEL").status,
+    "paused",
   );
 
-  // Resetting returns to pre-play from any state
-  status = transitionPlayStageSession("paused", "RESET");
-  assert.equal(status, "pre-play");
+  // Replaying from complete enters countdown and cancels back to pre-play
+  const completeReplay = transitionPlayStageSession(
+    { status: "complete", countdownReturnTo: "pre-play" },
+    "RESTART_REQUEST",
+  );
+  assert.deepEqual(completeReplay, {
+    status: "countdown",
+    countdownReturnTo: "pre-play",
+  });
+  assert.equal(
+    transitionPlayStageSession(completeReplay, "COUNTDOWN_CANCEL").status,
+    "pre-play",
+  );
+
+  // Resetting returns to initial pre-play from any state
+  session = transitionPlayStageSession(
+    { status: "paused", countdownReturnTo: "pre-play" },
+    "RESET",
+  );
+  assert.deepEqual(session, INITIAL_PLAY_STAGE_SESSION);
 });
 
 test("musicVolumeToGain and resolveVolumeChange clamp bounds and auto-unmute above zero", () => {
