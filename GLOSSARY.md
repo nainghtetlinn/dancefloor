@@ -8,6 +8,10 @@ A browser-based rhythm and pose-matching dance game where players follow choreog
 A published song and its paired choreography data (`audioUrl`, `choreographyUrl`, `duration`, `keyPosesCount`) that a player can select and play.
 _Avoid_: Song, level, stage, beatmap
 
+**Track Duration**:
+The playable length of a Track from `0` to the final recorded choreography pose timestamp, rather than the raw length of the underlying audio file.
+_Avoid_: Audio length, song duration
+
 **Key Pose**:
 A milestone body-pose frame in a track's choreography used to evaluate player timing and form.
 _Avoid_: Keyframe, checkpoint, move
