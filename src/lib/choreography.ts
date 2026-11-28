@@ -458,3 +458,32 @@ export function computeKeyPoseCueTransform(
     hitPulse,
   };
 }
+
+export interface PlaybackTickResult {
+  finished: boolean;
+  time: number;
+}
+
+/**
+ * Returns the timestamp of the final recorded frame, or `null` when no frames exist.
+ */
+export function getChoreographyEndTime(
+  frames: readonly Pick<RecordedFrame, "audioTimestamp">[],
+): number | null {
+  if (frames.length === 0) return null;
+  return frames[frames.length - 1].audioTimestamp;
+}
+
+/**
+ * Evaluates a playback frame tick against the choreography end time, clamping
+ * and signaling completion once playback reaches or passes `endTime`.
+ */
+export function resolvePlaybackTick(
+  currentTime: number,
+  endTime: number | null,
+): PlaybackTickResult {
+  if (endTime !== null && currentTime >= endTime) {
+    return { finished: true, time: endTime };
+  }
+  return { finished: false, time: currentTime };
+}

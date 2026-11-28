@@ -22,11 +22,13 @@ import {
   computeKeyPoseCueTransform,
   computePlayStageLayout,
   getActiveKeyPoseCues,
+  getChoreographyEndTime,
   interpolateFrameAtTime,
   KEY_POSE_EXIT_SEC,
   KEY_POSE_LEAD_IN_SEC,
   type PlayStageLayout,
   parseChoreographyExport,
+  resolvePlaybackTick,
 } from "@/lib/choreography";
 import { formatTrackDuration, type PublishedTrack } from "@/lib/tracks";
 
@@ -67,6 +69,9 @@ export function PlayStage({ track }: PlayStageProps) {
 
   const isStageReady = choreography !== null && audioReady;
   const stageError = choreographyError ?? audioError;
+  const choreographyEndTime = choreography
+    ? getChoreographyEndTime(choreography.frames)
+    : null;
 
   const loadChoreography = useCallback(async () => {
     choreographyAbortRef.current?.abort();
@@ -296,7 +301,21 @@ export function PlayStage({ track }: PlayStageProps) {
     let lastTimeUiUpdate = 0;
 
     const tick = () => {
-      const time = ws.getCurrentTime();
+      const { finished, time } = resolvePlaybackTick(
+        ws.getCurrentTime(),
+        choreographyEndTime,
+      );
+
+      if (finished) {
+        ws.pause();
+        ws.setTime(time);
+        renderAtTime(time);
+        setCurrentTime(time);
+        setIsPlaying(false);
+        setIsComplete(true);
+        return;
+      }
+
       renderAtTime(time);
 
       const now = performance.now();
@@ -310,7 +329,7 @@ export function PlayStage({ track }: PlayStageProps) {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [ws, isPlaying, choreography, renderAtTime]);
+  }, [ws, isPlaying, choreography, choreographyEndTime, renderAtTime]);
 
   const handleRestart = useCallback(() => {
     if (!ws || !isStageReady) return;
@@ -325,12 +344,16 @@ export function PlayStage({ track }: PlayStageProps) {
     if (ws.isPlaying()) {
       ws.pause();
     } else {
-      if (isComplete) {
+      if (
+        isComplete ||
+        (choreographyEndTime !== null &&
+          ws.getCurrentTime() >= choreographyEndTime)
+      ) {
         handleRestart();
       }
       void ws.play();
     }
-  }, [ws, isStageReady, isComplete, handleRestart]);
+  }, [ws, isStageReady, isComplete, choreographyEndTime, handleRestart]);
 
   const handleReplay = useCallback(() => {
     if (!ws || !isStageReady) return;

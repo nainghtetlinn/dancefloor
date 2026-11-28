@@ -7,9 +7,11 @@ import {
   computeKeyPoseCueTransform,
   computePlayStageLayout,
   getActiveKeyPoseCues,
+  getChoreographyEndTime,
   interpolateFrameAtTime,
   parseChoreographyExport,
   prepareChoreographyExport,
+  resolvePlaybackTick,
 } from "./choreography";
 
 function makeKeypoints(
@@ -319,4 +321,50 @@ test("computeKeyPoseCueTransform bounds enter/exit scale, alpha, and right-to-le
   assert.ok(clampedHigh.scale >= 0.8 && clampedHigh.scale <= 1.32);
   assert.ok(clampedHigh.alpha >= 0 && clampedHigh.alpha <= 1);
   assert.ok(clampedHigh.hitPulse >= 0 && clampedHigh.hitPulse <= 1);
+});
+
+test("getChoreographyEndTime returns last frame timestamp or null when empty", () => {
+  assert.equal(getChoreographyEndTime([]), null);
+
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0, keypoints: makeKeypoints() },
+    { audioTimestamp: 12.4, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(getChoreographyEndTime(frames), 24.85);
+
+  const zeroFrame: RecordedFrame[] = [
+    { audioTimestamp: 0, keypoints: makeKeypoints() },
+  ];
+  assert.equal(getChoreographyEndTime(zeroFrame), 0);
+});
+
+test("resolvePlaybackTick stops and clamps when reaching choreography end time", () => {
+  // Before choreography end: continues playing at current time
+  assert.deepEqual(resolvePlaybackTick(10.5, 24.85), {
+    finished: false,
+    time: 10.5,
+  });
+
+  // At or past choreography end: finishes and clamps to endTime
+  assert.deepEqual(resolvePlaybackTick(24.85, 24.85), {
+    finished: true,
+    time: 24.85,
+  });
+  assert.deepEqual(resolvePlaybackTick(25.12, 24.85), {
+    finished: true,
+    time: 24.85,
+  });
+
+  // Zero-second choreography still finishes at >= 0
+  assert.deepEqual(resolvePlaybackTick(0.016, 0), {
+    finished: true,
+    time: 0,
+  });
+
+  // Empty choreography (null endTime) defers to audio finish
+  assert.deepEqual(resolvePlaybackTick(42.0, null), {
+    finished: false,
+    time: 42.0,
+  });
 });
