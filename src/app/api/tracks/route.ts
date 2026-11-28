@@ -24,7 +24,7 @@ export const GET = createGetTracksHandler(async () => {
 });
 
 const createTrackSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   title: z.string().trim().min(1, "Title is required").max(160),
   artist: z.string().trim().min(1, "Artist is required").max(160),
   description: z.string().trim().min(1, "Description is required").max(2000),
