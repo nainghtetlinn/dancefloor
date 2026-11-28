@@ -9,15 +9,15 @@ import { StageBackdrop } from "@/components/stage-backdrop";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { PublishedTrack } from "@/schemas/track";
+import { useHydratedSetting } from "@/stores/useSettingsStore";
 import {
   createPreviewState,
   filterTracks,
-  type PublishedTrack,
   setPreviewMuted,
   stopTrackPreview,
   toggleTrackPreview,
-} from "@/lib/tracks";
-import { useHydratedSetting } from "@/stores/useSettingsStore";
+} from "../_lib/track-list";
 import { TrackCard } from "./track-card";
 
 async function fetchPublishedTracks(): Promise<PublishedTrack[]> {

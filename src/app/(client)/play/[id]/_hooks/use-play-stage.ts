@@ -1,0 +1,535 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import WaveSurfer from "wavesurfer.js";
+import { trimAudioToWav } from "@/lib/audio-trim";
+import {
+  computePlayStageLayout,
+  getChoreographyEndTime,
+  type PlayStageLayout,
+  resolvePlaybackTick,
+  resolveTrackDuration,
+} from "@/lib/choreography";
+import type { PublishedTrack } from "@/schemas/track";
+import {
+  DEFAULT_SETTINGS,
+  useHydratedSetting,
+  useSettingsStore,
+} from "@/stores/useSettingsStore";
+import {
+  INITIAL_PLAY_STAGE_SESSION,
+  musicVolumeToGain,
+  PLAY_COUNTDOWN_SECONDS,
+  type PlayStageSession,
+  resolveVolumeChange,
+  transitionPlayStageSession,
+} from "../_lib/play-stage-session";
+import { renderPlayStageFrame } from "../_lib/stage-renderer";
+import { useTrackAssets } from "./use-track-assets";
+
+/**
+ * Orchestrates Play Stage audio trimming, WaveSurfer playback, responsive HiDPI canvas
+ * rendering, 3-second start/resume countdown, session transitions, keyboard shortcuts,
+ * and persisted volume controls.
+ */
+export function usePlayStage(track: PublishedTrack) {
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const stageLayoutRef = useRef<PlayStageLayout>(computePlayStageLayout(0, 0));
+  const waveformContainerRef = useRef<HTMLDivElement | null>(null);
+  const wsRef = useRef<WaveSurfer | null>(null);
+  const ignoreNextPauseOnFinishRef = useRef(false);
+  const [ws, setWs] = useState<WaveSurfer | null>(null);
+
+  const {
+    choreography,
+    choreographyLoading,
+    choreographyError,
+    decodedAudio,
+    audioFetchError,
+    reloadChoreography,
+    reloadAudio,
+  } = useTrackAssets({
+    choreographyUrl: track.choreographyUrl,
+    audioUrl: track.audioUrl,
+  });
+
+  const [audioReady, setAudioReady] = useState(false);
+  const [wsAudioError, setWsAudioError] = useState<string | null>(null);
+
+  const [session, setSession] = useState<PlayStageSession>(
+    INITIAL_PLAY_STAGE_SESSION,
+  );
+  const sessionRef = useRef<PlayStageSession>(session);
+  sessionRef.current = session;
+
+  const [countdownValue, setCountdownValue] = useState(PLAY_COUNTDOWN_SECONDS);
+
+  const musicVolume = useHydratedSetting(
+    (state) => state.musicVolume,
+    DEFAULT_SETTINGS.musicVolume,
+  );
+  const muted = useHydratedSetting(
+    (state) => state.muted,
+    DEFAULT_SETTINGS.muted,
+  );
+  const setSetting = useSettingsStore((state) => state.setSetting);
+  const updateSettings = useSettingsStore((state) => state.updateSettings);
+
+  const audioError = audioFetchError ?? wsAudioError;
+  const stageError = choreographyError ?? audioError;
+  const isStageReady = choreography !== null && audioReady;
+  const choreographyEndTime = choreography
+    ? getChoreographyEndTime(choreography.frames)
+    : null;
+  const effectiveTrackDuration = decodedAudio
+    ? resolveTrackDuration(choreographyEndTime, decodedAudio.duration)
+    : null;
+  const effectiveTrackDurationRef = useRef<number | null>(
+    effectiveTrackDuration,
+  );
+  effectiveTrackDurationRef.current = effectiveTrackDuration;
+
+  const resetAudioPlaybackState = useCallback(() => {
+    ignoreNextPauseOnFinishRef.current = false;
+    setAudioReady(false);
+    setWsAudioError(null);
+    setCountdownValue(PLAY_COUNTDOWN_SECONDS);
+    setSession((prev) => transitionPlayStageSession(prev, "RESET"));
+  }, []);
+
+  const renderAtTime = useCallback(
+    (time: number) => {
+      const ctx = ctxRef.current;
+      if (!ctx) return;
+      renderPlayStageFrame(
+        ctx,
+        stageLayoutRef.current,
+        choreography,
+        time,
+        false,
+      );
+    },
+    [choreography],
+  );
+
+  const renderAtTimeRef = useRef(renderAtTime);
+  renderAtTimeRef.current = renderAtTime;
+
+  // Dynamically size HiDPI canvas & PlayStageLayout to fill available stage space
+  useEffect(() => {
+    const container = stageContainerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const syncCanvasSize = (width: number, height: number) => {
+      const safeW = Math.max(0, Math.floor(width));
+      const safeH = Math.max(0, Math.floor(height));
+      if (safeW === 0 || safeH === 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(safeW * dpr);
+      canvas.height = Math.round(safeH * dpr);
+
+      const ctx = canvas.getContext("2d", { desynchronized: true });
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctxRef.current = ctx;
+      stageLayoutRef.current = computePlayStageLayout(safeW, safeH);
+
+      renderAtTimeRef.current(wsRef.current?.getCurrentTime() ?? 0);
+    };
+
+    const initialRect = container.getBoundingClientRect();
+    syncCanvasSize(initialRect.width, initialRect.height);
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      syncCanvasSize(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(container);
+
+    return () => observer.disconnect();
+  }, []);
+
+  // Initialize region-free WaveSurfer waveform (loaded once trimmed audio is ready)
+  useEffect(() => {
+    const container = waveformContainerRef.current;
+    if (!container) return;
+
+    resetAudioPlaybackState();
+
+    const instance = WaveSurfer.create({
+      container,
+      height: 44,
+      barWidth: 2,
+      barHeight: 0.85,
+      barRadius: 12,
+      cursorWidth: 1,
+      waveColor: "oklch(0.711 0.019 323.02)",
+      progressColor: "oklch(0.452 0.211 324.591)",
+      cursorColor: "oklch(0.858 0.135 199)",
+      normalize: true,
+      dragToSeek: true,
+      hideScrollbar: true,
+      autoScroll: true,
+      autoCenter: true,
+    });
+
+    wsRef.current = instance;
+    setWs(instance);
+
+    const unsubReady = instance.on("ready", () => {
+      ignoreNextPauseOnFinishRef.current = false;
+      setAudioReady(true);
+      setSession((prev) => transitionPlayStageSession(prev, "RESET"));
+    });
+    const unsubPlay = instance.on("play", () => {
+      ignoreNextPauseOnFinishRef.current = false;
+      setSession((prev) => transitionPlayStageSession(prev, "PLAY_START"));
+    });
+    const unsubPause = instance.on("pause", () => {
+      const mediaEnded = instance.getMediaElement()?.ended === true;
+      const trackDuration = effectiveTrackDurationRef.current;
+      const audioDuration = instance.getDuration();
+      const endThreshold =
+        trackDuration !== null
+          ? trackDuration
+          : audioDuration > 0
+            ? audioDuration
+            : null;
+      const reachedTrackEnd =
+        endThreshold !== null &&
+        instance.getCurrentTime() >= Math.max(0, endThreshold - 0.02);
+
+      if (ignoreNextPauseOnFinishRef.current || mediaEnded || reachedTrackEnd) {
+        return;
+      }
+      setSession((prev) => transitionPlayStageSession(prev, "PAUSE_REQUEST"));
+    });
+    const unsubFinish = instance.on("finish", () => {
+      ignoreNextPauseOnFinishRef.current = true;
+      setSession((prev) => transitionPlayStageSession(prev, "TRACK_COMPLETE"));
+    });
+    const unsubError = instance.on("error", (err) => {
+      ignoreNextPauseOnFinishRef.current = false;
+      setAudioReady(false);
+      setSession((prev) => transitionPlayStageSession(prev, "RESET"));
+      setWsAudioError(
+        err instanceof Error ? err.message : "Failed to load Track audio.",
+      );
+    });
+
+    return () => {
+      unsubReady();
+      unsubPlay();
+      unsubPause();
+      unsubFinish();
+      unsubError();
+      instance.destroy();
+      wsRef.current = null;
+      setWs(null);
+    };
+  }, [resetAudioPlaybackState]);
+
+  // Trim decoded audio to Track Duration and load into WaveSurfer once both
+  // choreography and decoded audio are available
+  useEffect(() => {
+    if (
+      !ws ||
+      !choreography ||
+      !decodedAudio ||
+      effectiveTrackDuration === null
+    ) {
+      return;
+    }
+
+    resetAudioPlaybackState();
+
+    const channels: Float32Array[] = [];
+    for (let ch = 0; ch < decodedAudio.numberOfChannels; ch++) {
+      channels.push(decodedAudio.getChannelData(ch));
+    }
+
+    const wavBuffer = trimAudioToWav(
+      channels,
+      decodedAudio.sampleRate,
+      effectiveTrackDuration,
+    );
+    const blob = new Blob([wavBuffer], { type: "audio/wav" });
+    const blobUrl = URL.createObjectURL(blob);
+
+    let cancelled = false;
+    void ws.load(blobUrl).catch((err) => {
+      if (cancelled) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setAudioReady(false);
+      setWsAudioError(
+        err instanceof Error ? err.message : "Failed to load Track audio.",
+      );
+    });
+
+    return () => {
+      cancelled = true;
+      URL.revokeObjectURL(blobUrl);
+    };
+  }, [
+    ws,
+    choreography,
+    decodedAudio,
+    effectiveTrackDuration,
+    resetAudioPlaybackState,
+  ]);
+
+  // Sync persisted settings store volume & mute to WaveSurfer
+  useEffect(() => {
+    if (!ws) return;
+    ws.setMuted(muted);
+    ws.setVolume(musicVolumeToGain(musicVolume, muted));
+  }, [ws, musicVolume, muted]);
+
+  // Render initial, paused, and scrubbed frames
+  useEffect(() => {
+    const initialTime = ws ? ws.getCurrentTime() : 0;
+    renderAtTime(initialTime);
+
+    if (!ws) return;
+
+    const unsubInteraction = ws.on("interaction", (time) => {
+      ignoreNextPauseOnFinishRef.current = false;
+      setSession((prev) => transitionPlayStageSession(prev, "SCRUB"));
+      renderAtTime(time);
+    });
+    const unsubTimeUpdate = ws.on("timeupdate", (time) => {
+      if (sessionRef.current.status !== "playing") {
+        renderAtTime(time);
+      }
+    });
+
+    return () => {
+      unsubInteraction();
+      unsubTimeUpdate();
+    };
+  }, [ws, renderAtTime]);
+
+  // Smooth 60fps+ playback loop
+  useEffect(() => {
+    if (session.status !== "playing" || !ws || !choreography) return;
+
+    let rafId = 0;
+
+    const tick = () => {
+      const { finished, time } = resolvePlaybackTick(
+        ws.getCurrentTime(),
+        effectiveTrackDuration,
+      );
+
+      if (finished) {
+        ignoreNextPauseOnFinishRef.current = true;
+        ws.pause();
+        ws.setTime(time);
+        renderAtTime(time);
+        setSession((prev) =>
+          transitionPlayStageSession(prev, "TRACK_COMPLETE"),
+        );
+        return;
+      }
+
+      renderAtTime(time);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [session.status, ws, choreography, effectiveTrackDuration, renderAtTime]);
+
+  const startAudioPlayback = useCallback(() => {
+    if (!ws || !isStageReady) return;
+    const previousSession = sessionRef.current;
+    ignoreNextPauseOnFinishRef.current = false;
+
+    if (
+      effectiveTrackDuration !== null &&
+      ws.getCurrentTime() >= effectiveTrackDuration
+    ) {
+      ws.setTime(0);
+      renderAtTime(0);
+    }
+
+    setSession((prev) =>
+      transitionPlayStageSession(prev, "COUNTDOWN_COMPLETE"),
+    );
+    void ws.play().catch((err) => {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setSession(previousSession);
+    });
+  }, [ws, isStageReady, effectiveTrackDuration, renderAtTime]);
+
+  // 3-second countdown timer driving Play, Resume, Restart, and Replay
+  useEffect(() => {
+    if (session.status !== "countdown") return;
+    const timer = window.setTimeout(() => {
+      if (countdownValue > 1) {
+        setCountdownValue((prev) => prev - 1);
+      } else {
+        startAudioPlayback();
+      }
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [session.status, countdownValue, startAudioPlayback]);
+
+  const beginCountdown = useCallback(
+    (
+      event: "PLAY_REQUEST" | "RESUME_REQUEST" | "RESTART_REQUEST",
+      options?: { forceRestart?: boolean },
+    ) => {
+      if (!ws || !isStageReady) return;
+      ignoreNextPauseOnFinishRef.current = false;
+
+      if (
+        options?.forceRestart ||
+        (effectiveTrackDuration !== null &&
+          ws.getCurrentTime() >= effectiveTrackDuration)
+      ) {
+        ws.setTime(0);
+        renderAtTime(0);
+      }
+
+      setCountdownValue(PLAY_COUNTDOWN_SECONDS);
+      setSession((prev) => transitionPlayStageSession(prev, event));
+    },
+    [ws, isStageReady, effectiveTrackDuration, renderAtTime],
+  );
+
+  const handleStart = useCallback(() => {
+    beginCountdown("PLAY_REQUEST");
+  }, [beginCountdown]);
+
+  const handlePause = useCallback(() => {
+    if (!ws || !isStageReady) return;
+    if (ws.isPlaying()) {
+      ws.pause();
+    } else {
+      setSession((prev) => transitionPlayStageSession(prev, "PAUSE_REQUEST"));
+    }
+  }, [ws, isStageReady]);
+
+  const handleResume = useCallback(() => {
+    beginCountdown("RESUME_REQUEST");
+  }, [beginCountdown]);
+
+  const handleReplay = useCallback(() => {
+    beginCountdown("RESTART_REQUEST", { forceRestart: true });
+  }, [beginCountdown]);
+
+  const handleCancelCountdown = useCallback(() => {
+    setSession((prev) => transitionPlayStageSession(prev, "COUNTDOWN_CANCEL"));
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    if (choreographyError) {
+      void reloadChoreography();
+    }
+    if (audioError) {
+      resetAudioPlaybackState();
+      void reloadAudio();
+    }
+  }, [
+    choreographyError,
+    audioError,
+    reloadChoreography,
+    reloadAudio,
+    resetAudioPlaybackState,
+  ]);
+
+  const handleToggleMuted = useCallback(() => {
+    setSetting("muted", !muted);
+  }, [setSetting, muted]);
+
+  const handleVolumeChange = useCallback(
+    (nextVolume: number) => {
+      updateSettings(resolveVolumeChange(nextVolume, muted));
+    },
+    [updateSettings, muted],
+  );
+
+  // Spacebar Play/Pause/Resume & Escape Pause/Cancel Countdown shortcuts
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) return;
+
+      if (event.code === "Escape") {
+        const status = sessionRef.current.status;
+        if (status === "playing") {
+          event.preventDefault();
+          handlePause();
+        } else if (status === "countdown") {
+          event.preventDefault();
+          handleCancelCountdown();
+        }
+        return;
+      }
+
+      if (event.code !== "Space") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.tagName === "BUTTON" ||
+          target.tagName === "A" ||
+          target.getAttribute("role") === "slider" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      const status = sessionRef.current.status;
+      if (status === "pre-play") {
+        handleStart();
+      } else if (status === "playing") {
+        handlePause();
+      } else if (status === "paused") {
+        handleResume();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleStart, handlePause, handleResume, handleCancelCountdown]);
+
+  return {
+    stageContainerRef,
+    canvasRef,
+    waveformContainerRef,
+    isLoading: choreographyLoading || (!audioReady && !stageError),
+    choreographyLoading,
+    audioReady,
+    audioError,
+    stageError,
+    countdownValue,
+    showPauseButton:
+      session.status === "playing" && isStageReady && !stageError,
+    showPrePlayOverlay:
+      session.status === "pre-play" && isStageReady && !stageError,
+    showCountdownOverlay:
+      session.status === "countdown" && isStageReady && !stageError,
+    showPauseDialog: session.status === "paused" && isStageReady && !stageError,
+    showCompleteOverlay:
+      session.status === "complete" && isStageReady && !stageError,
+    musicVolume,
+    muted,
+    handleStart,
+    handlePause,
+    handleResume,
+    handleReplay,
+    handleCancelCountdown,
+    handleRetry,
+    handleToggleMuted,
+    handleVolumeChange,
+  };
+}

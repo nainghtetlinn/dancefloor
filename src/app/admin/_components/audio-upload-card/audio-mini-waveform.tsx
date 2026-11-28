@@ -6,7 +6,7 @@ import WaveSurfer from "wavesurfer.js";
 import Hover from "wavesurfer.js/dist/plugins/hover.esm.js";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatTime } from "@/lib/utils";
+import { formatDuration } from "@/lib/utils";
 
 export function AudioMiniWaveForm({
   name,
@@ -97,7 +97,7 @@ export function AudioMiniWaveForm({
         </p>
         <div className="flex shrink-0 items-center gap-2">
           <p className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums">
-            {formatTime(currentTime)} / {formatTime(duration)}
+            {formatDuration(currentTime)} / {formatDuration(duration)}
           </p>
           <Button
             size={"icon"}

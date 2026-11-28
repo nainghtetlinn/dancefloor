@@ -3,40 +3,34 @@ import { z } from "zod";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
 import { auth } from "@/lib/auth/server";
-import { createGetTracksHandler } from "@/lib/tracks";
+import { createTrackSchema, type PublishedTrack } from "@/schemas/track";
 
-export const GET = createGetTracksHandler(async () => {
-  return db
-    .select({
-      id: tracks.id,
-      title: tracks.title,
-      artist: tracks.artist,
-      description: tracks.description,
-      status: tracks.status,
-      duration: tracks.duration,
-      keyPosesCount: tracks.keyPosesCount,
-      audioUrl: tracks.audioUrl,
-      choreographyUrl: tracks.choreographyUrl,
-    })
-    .from(tracks)
-    .where(eq(tracks.status, "published"))
-    .orderBy(desc(tracks.createdAt), desc(tracks.id));
-});
+export async function GET() {
+  try {
+    const publishedTracks: PublishedTrack[] = await db
+      .select({
+        id: tracks.id,
+        title: tracks.title,
+        artist: tracks.artist,
+        description: tracks.description,
+        duration: tracks.duration,
+        keyPosesCount: tracks.keyPosesCount,
+        audioUrl: tracks.audioUrl,
+        choreographyUrl: tracks.choreographyUrl,
+      })
+      .from(tracks)
+      .where(eq(tracks.status, "published"))
+      .orderBy(desc(tracks.createdAt), desc(tracks.id));
 
-const createTrackSchema = z.object({
-  id: z.uuid(),
-  title: z.string().trim().min(1, "Title is required").max(160),
-  artist: z.string().trim().min(1, "Artist is required").max(160),
-  description: z.string().trim().min(1, "Description is required").max(2000),
-  status: z.enum(["draft", "published"]),
-  duration: z.number().positive("Duration must be greater than zero"),
-  audioKey: z.string().trim().min(1),
-  audioUrl: z.string().url(),
-  choreographyKey: z.string().trim().min(1),
-  choreographyUrl: z.string().url(),
-  framesCount: z.number().int().nonnegative(),
-  keyPosesCount: z.number().int().nonnegative(),
-});
+    return Response.json({ tracks: publishedTracks }, { status: 200 });
+  } catch (error) {
+    console.error("Failed to fetch published tracks:", error);
+    return Response.json(
+      { error: "Failed to load published tracks" },
+      { status: 500 },
+    );
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -51,7 +45,7 @@ export async function POST(request: Request) {
       return Response.json(
         {
           error: "Invalid track payload",
-          details: parsed.error.flatten().fieldErrors,
+          details: z.flattenError(parsed.error).fieldErrors,
         },
         { status: 400 },
       );

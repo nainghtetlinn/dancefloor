@@ -1,11 +1,7 @@
 import { z } from "zod";
 import { auth } from "@/lib/auth/server";
 import { createPresignedPutUrl } from "@/lib/storage";
-
-const presignSchema = z.object({
-  audioFileName: z.string().trim().min(1).max(255),
-  audioContentType: z.string().trim().min(1).max(120),
-});
+import { presignTrackUploadSchema } from "@/schemas/track";
 
 function sanitizeAudioExtension(fileName: string): string {
   const match = fileName.toLowerCase().match(/\.([a-z0-9]{1,8})$/);
@@ -21,12 +17,12 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json().catch(() => null);
-    const parsed = presignSchema.safeParse(body);
+    const parsed = presignTrackUploadSchema.safeParse(body);
     if (!parsed.success) {
       return Response.json(
         {
           error: "Invalid presign payload",
-          details: parsed.error.flatten().fieldErrors,
+          details: z.flattenError(parsed.error).fieldErrors,
         },
         { status: 400 },
       );

@@ -12,6 +12,8 @@ import {
   parseChoreographyExport,
   prepareChoreographyExport,
   resolvePlaybackTick,
+  resolvePublishTrackDuration,
+  resolveTrackDuration,
 } from "./choreography";
 
 function makeKeypoints(
@@ -247,6 +249,46 @@ test("computePlayStageLayout enforces non-overlapping Main Stage and bottom-righ
   assert.ok(layout.cuePoseHeight * 1.32 <= layout.cueLane.height);
 });
 
+test("computePlayStageLayout preserves non-overlapping bounds across full-viewport aspect ratios", () => {
+  const viewports = [
+    { label: "widescreen desktop", width: 1440, height: 760 },
+    { label: "compact height", width: 1024, height: 420 },
+    { label: "narrow portrait", width: 360, height: 680 },
+  ];
+
+  for (const vp of viewports) {
+    const layout = computePlayStageLayout(vp.width, vp.height);
+    assert.ok(
+      layout.mainStage.bottom <= layout.cueLane.top,
+      `${vp.label}: mainStage overlaps cueLane`,
+    );
+    assert.ok(
+      layout.poseBox.width <= vp.width &&
+        layout.poseBox.height <= layout.mainStage.height,
+      `${vp.label}: poseBox exceeds mainStage`,
+    );
+    assert.ok(
+      layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,
+      `${vp.label}: hitZone overflows cueLane left`,
+    );
+    assert.ok(
+      layout.cueStartCenterX > layout.hitZoneCenterX &&
+        layout.cueStartCenterX <= layout.cueLane.right,
+      `${vp.label}: cueStartCenterX out of cueLane travel bounds`,
+    );
+    assert.ok(
+      layout.cuePoseHeight * 1.32 <= layout.cueLane.height,
+      `${vp.label}: scaled exit cue exceeds cueLane height`,
+    );
+  }
+
+  const empty = computePlayStageLayout(0, 0);
+  assert.equal(empty.width, 0);
+  assert.equal(empty.height, 0);
+  assert.equal(empty.mainStage.height, 0);
+  assert.equal(empty.cueLane.height, 0);
+});
+
 test("computeKeyPoseCueTransform bounds enter/exit scale, alpha, and right-to-left travel", () => {
   const layout = computePlayStageLayout(800, 520);
   const pose: KeyPose = {
@@ -367,4 +409,91 @@ test("resolvePlaybackTick stops and clamps when reaching choreography end time",
     finished: false,
     time: 42.0,
   });
+});
+
+test("resolveTrackDuration returns choreography end time when shorter than audio", () => {
+  // Choreography ends at 24.85s, audio is 180s — should return 24.85
+  assert.equal(resolveTrackDuration(24.85, 180), 24.85);
+
+  // Choreography at 1s, audio at 60s
+  assert.equal(resolveTrackDuration(1, 60), 1);
+});
+
+test("resolveTrackDuration clamps to decoded audio when choreography exceeds audio", () => {
+  // Choreography end time exceeds decoded audio duration — clamp to audio
+  assert.equal(resolveTrackDuration(200, 180), 180);
+
+  // Equal — still returns audio duration
+  assert.equal(resolveTrackDuration(180, 180), 180);
+});
+
+test("resolveTrackDuration falls back to decoded audio when choreography is null or non-positive", () => {
+  // null choreography end time
+  assert.equal(resolveTrackDuration(null, 180), 180);
+
+  // Zero choreography end time
+  assert.equal(resolveTrackDuration(0, 180), 180);
+
+  // Negative choreography end time
+  assert.equal(resolveTrackDuration(-5, 180), 180);
+
+  // Non-finite choreography end time
+  assert.equal(resolveTrackDuration(Number.NaN, 180), 180);
+  assert.equal(resolveTrackDuration(Number.POSITIVE_INFINITY, 180), 180);
+  assert.equal(resolveTrackDuration(Number.NEGATIVE_INFINITY, 180), 180);
+
+  // Non-positive or non-finite decoded audio duration
+  assert.equal(resolveTrackDuration(10, 0), 0);
+  assert.equal(resolveTrackDuration(10, Number.NaN), 0);
+});
+
+test("resolvePublishTrackDuration returns choreography end time when shorter than audio", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0.5, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 180), 24.85);
+});
+
+test("resolvePublishTrackDuration clamps to audio when choreography exceeds audio", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 200, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 180), 180);
+});
+
+test("resolvePublishTrackDuration falls back to audio duration when choreography end time is missing or invalid", () => {
+  assert.equal(resolvePublishTrackDuration([], 180), 180);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: 0 }], 180), 180);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: -5 }], 180), 180);
+  assert.equal(
+    resolvePublishTrackDuration([{ audioTimestamp: Number.NaN }], 180),
+    180,
+  );
+});
+
+test("resolvePublishTrackDuration uses choreography end time when audio duration is missing or non-positive", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 0), 24.85);
+  assert.equal(resolvePublishTrackDuration(frames, -10), 24.85);
+  assert.equal(resolvePublishTrackDuration(frames, Number.NaN), 24.85);
+});
+
+test("resolvePublishTrackDuration returns positive fallback when both choreography and audio durations are non-positive", () => {
+  assert.equal(resolvePublishTrackDuration([], 0), 1);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: 0 }], 0), 1);
+  assert.equal(
+    resolvePublishTrackDuration([{ audioTimestamp: -2 }], Number.NaN),
+    1,
+  );
+  assert.equal(
+    resolvePublishTrackDuration(
+      [{ audioTimestamp: Number.POSITIVE_INFINITY }],
+      0,
+    ),
+    1,
+  );
 });

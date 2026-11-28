@@ -459,6 +459,56 @@ export function computeKeyPoseCueTransform(
   };
 }
 
+function isPositiveFinite(value: number | null): value is number {
+  return value !== null && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * Resolves the effective Track Duration given the choreography's final frame
+ * timestamp and the decoded audio duration.
+ *
+ * - Returns `choreographyEndTime` when it is positive and shorter than the audio.
+ * - Clamps to `decodedAudioDuration` when choreography end time equals or exceeds it.
+ * - Falls back to `decodedAudioDuration` when choreography end time is `null` or ≤ 0.
+ */
+export function resolveTrackDuration(
+  choreographyEndTime: number | null,
+  decodedAudioDuration: number,
+): number {
+  const safeAudioDuration = isPositiveFinite(decodedAudioDuration)
+    ? decodedAudioDuration
+    : 0;
+  if (!isPositiveFinite(choreographyEndTime)) {
+    return safeAudioDuration;
+  }
+  if (choreographyEndTime >= safeAudioDuration) {
+    return safeAudioDuration;
+  }
+  return choreographyEndTime;
+}
+
+/**
+ * Resolves the positive Track Duration (in seconds) to persist when publishing a Track.
+ *
+ * - Uses `getChoreographyEndTime(frames)` clamped to `audioDuration` when `audioDuration > 0`.
+ * - Falls back to `audioDuration` when choreography end time is missing or non-positive.
+ * - When `audioDuration` is missing or non-positive, falls back to the positive
+ *   choreography end time, or `1` second so `/api/tracks` positive validation holds.
+ */
+export function resolvePublishTrackDuration(
+  frames: readonly Pick<RecordedFrame, "audioTimestamp">[],
+  audioDuration: number,
+): number {
+  const choreographyEndTime = getChoreographyEndTime(frames);
+  if (isPositiveFinite(audioDuration)) {
+    return resolveTrackDuration(choreographyEndTime, audioDuration);
+  }
+  if (isPositiveFinite(choreographyEndTime)) {
+    return choreographyEndTime;
+  }
+  return 1;
+}
+
 export interface PlaybackTickResult {
   finished: boolean;
   time: number;
