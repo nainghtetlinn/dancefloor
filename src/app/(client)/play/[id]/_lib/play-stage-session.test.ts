@@ -7,6 +7,7 @@ import {
   type PlayStageSession,
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
+  resolveStageLoadingMessage,
   resolveVolumeChange,
   transitionPlayStageSession,
 } from "./play-stage-session";
@@ -17,6 +18,28 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
 
   // Pausing while still in pre-play is a no-op so the Pause dialog does not open on load
   session = transitionPlayStageSession(session, "PAUSE_REQUEST");
+  assert.equal(session.status, "pre-play");
+
+  // Explicitly opening the menu in pre-play enters pre-play-menu without starting/pausing
+  session = transitionPlayStageSession(session, "MENU_OPEN");
+  assert.equal(session.status, "pre-play-menu");
+
+  // Resume, restart, pause, and play requests do not start playback while pre-play menu is open
+  assert.equal(
+    transitionPlayStageSession(session, "RESUME_REQUEST").status,
+    "pre-play-menu",
+  );
+  assert.equal(
+    transitionPlayStageSession(session, "RESTART_REQUEST").status,
+    "pre-play-menu",
+  );
+  assert.equal(
+    transitionPlayStageSession(session, "PLAY_REQUEST").status,
+    "pre-play-menu",
+  );
+
+  // Closing the pre-play menu returns to pre-play
+  session = transitionPlayStageSession(session, "MENU_CLOSE");
   assert.equal(session.status, "pre-play");
 
   // Starting playback enters countdown with return target pre-play
@@ -35,10 +58,17 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
   assert.equal(session.status, "playing");
 
-  // Pausing mid-Track opens paused state, and resuming enters countdown with return target paused
-  session = transitionPlayStageSession(session, "PAUSE_REQUEST");
+  // Opening the menu while playing pauses the game
+  session = transitionPlayStageSession(session, "MENU_OPEN");
   assert.equal(session.status, "paused");
 
+  // MENU_CLOSE is a no-op when paused (resuming requires RESUME_REQUEST)
+  assert.equal(
+    transitionPlayStageSession(session, "MENU_CLOSE").status,
+    "paused",
+  );
+
+  // Resuming from paused enters countdown with return target paused
   session = transitionPlayStageSession(session, "RESUME_REQUEST");
   assert.deepEqual(session, {
     status: "countdown",
@@ -212,4 +242,56 @@ test("resolvePlayStageCameraMode resolves preparing, Camera Ready, and Practice 
 
   assert.equal(getCameraStatusLabel("ready"), "Camera Ready");
   assert.equal(getCameraStatusLabel("practice"), "Practice Mode — No Score");
+});
+
+test("resolveStageLoadingMessage prioritizes assets, then model, then camera permission", () => {
+  assert.equal(
+    resolveStageLoadingMessage({
+      choreographyLoading: true,
+      audioReady: false,
+      modelSetupSettled: false,
+      cameraSetupSettled: false,
+    }),
+    "Loading Track Assets...",
+  );
+
+  assert.equal(
+    resolveStageLoadingMessage({
+      choreographyLoading: false,
+      audioReady: false,
+      modelSetupSettled: false,
+      cameraSetupSettled: false,
+    }),
+    "Loading Track Assets...",
+  );
+
+  assert.equal(
+    resolveStageLoadingMessage({
+      choreographyLoading: false,
+      audioReady: true,
+      modelSetupSettled: false,
+      cameraSetupSettled: false,
+    }),
+    "Loading Pose Model...",
+  );
+
+  assert.equal(
+    resolveStageLoadingMessage({
+      choreographyLoading: false,
+      audioReady: true,
+      modelSetupSettled: true,
+      cameraSetupSettled: false,
+    }),
+    "Requesting Camera Permission...",
+  );
+
+  assert.equal(
+    resolveStageLoadingMessage({
+      choreographyLoading: false,
+      audioReady: true,
+      modelSetupSettled: true,
+      cameraSetupSettled: true,
+    }),
+    "Preparing Play Stage...",
+  );
 });

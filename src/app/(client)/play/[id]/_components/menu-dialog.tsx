@@ -12,12 +12,14 @@ import {
 } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 
-interface PauseDialogProps {
+interface MenuDialogProps {
   open: boolean;
+  isPaused: boolean;
   title: string;
   artist: string;
   musicVolume: number;
   muted: boolean;
+  onClose: () => void;
   onResume: () => void;
   onRestart: () => void;
   onToggleMuted: () => void;
@@ -25,39 +27,40 @@ interface PauseDialogProps {
 }
 
 /**
- * Modal Pause dialog exposing column-aligned Resume, Restart, and Back to Tracks actions
- * plus persisted Music Volume/Mute controls.
+ * Modal Menu dialog for Play Stage with a top-right close icon button in both states.
+ * Before the Track starts, exposes Back to Tracks and Music Volume/Mute controls;
+ * once playback has started, pauses the Track and also exposes Resume and Restart.
  */
-export function PauseDialog({
+export function MenuDialog({
   open,
+  isPaused,
   title,
   artist,
   musicVolume,
   muted,
+  onClose,
   onResume,
   onRestart,
   onToggleMuted,
   onVolumeChange,
-}: PauseDialogProps) {
+}: MenuDialogProps) {
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
-          onResume();
+          if (isPaused) {
+            onResume();
+          } else {
+            onClose();
+          }
         }
       }}
     >
-      <DialogContent
-        showCloseButton={false}
-        className="dark gap-5 rounded-none border border-accent/25 bg-[#111329]/95 p-6 text-foreground shadow-[0_0_40px_rgba(9,9,13,0.9),0_0_24px_rgba(34,211,238,0.12)] ring-0 backdrop-blur-md sm:max-w-sm"
-      >
+      <DialogContent className="dark gap-5 rounded-none border border-accent/25 bg-[#111329]/95 p-6 text-foreground shadow-[0_0_40px_rgba(9,9,13,0.9),0_0_24px_rgba(34,211,238,0.12)] ring-0 backdrop-blur-md sm:max-w-sm">
         <DialogHeader className="gap-1.5 text-center">
-          <p className="font-mono text-[11px] text-accent uppercase tracking-[0.22em]">
-            Session Paused
-          </p>
           <DialogTitle className="font-extrabold text-2xl text-white uppercase tracking-[0.14em]">
-            Paused
+            {isPaused ? "Paused" : "Menu"}
           </DialogTitle>
           <DialogDescription className="truncate text-white/70 text-xs">
             {title} &mdash; {artist}
@@ -65,24 +68,28 @@ export function PauseDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-2.5">
-          <Button
-            type="button"
-            onClick={onResume}
-            className="h-10 w-full rounded-none bg-primary font-mono text-primary-foreground text-xs uppercase tracking-[0.14em] shadow-[0_0_18px_rgba(217,70,239,0.28)] hover:bg-primary/90"
-          >
-            <Play className="size-3.5 fill-current" />
-            <span>Resume</span>
-          </Button>
+          {isPaused && (
+            <>
+              <Button
+                type="button"
+                onClick={onResume}
+                className="h-10 w-full rounded-none bg-primary font-mono text-primary-foreground text-xs uppercase tracking-[0.14em] shadow-[0_0_18px_rgba(217,70,239,0.28)] hover:bg-primary/90"
+              >
+                <Play className="size-3.5 fill-current" />
+                <span>Resume</span>
+              </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onRestart}
-            className="h-10 w-full rounded-none border-white/20 bg-white/[0.04] font-mono text-white text-xs uppercase tracking-[0.14em] hover:border-accent/60 hover:bg-accent/15 hover:text-white"
-          >
-            <RotateCcw className="size-3.5" />
-            <span>Restart</span>
-          </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onRestart}
+                className="h-10 w-full rounded-none border-white/20 bg-white/[0.04] font-mono text-white text-xs uppercase tracking-[0.14em] hover:border-accent/60 hover:bg-accent/15 hover:text-white"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Restart</span>
+              </Button>
+            </>
+          )}
 
           <Link
             href="/tracks"

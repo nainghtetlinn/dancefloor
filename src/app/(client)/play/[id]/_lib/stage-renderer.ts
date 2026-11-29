@@ -163,64 +163,119 @@ function drawMainStageLighting(
 ): void {
   const { mainStage, poseBox } = layout;
   const centerX = layout.width * 0.5;
-  const floorY = mainStage.bottom - 14;
-  const floorRadiusX = Math.max(poseBox.width * 0.56, layout.width * 0.28);
-  const floorRadiusY = 26;
+  const padDepth = Math.min(
+    36,
+    Math.max(14, Math.round(mainStage.height * 0.09)),
+  );
+  const frontY = mainStage.bottom - 6;
+  const backY = Math.max(mainStage.top + 8, frontY - padDepth);
+  const frontHalfW = Math.min(
+    mainStage.width * 0.44,
+    Math.max(poseBox.width * 0.48, layout.width * 0.2),
+  );
+  const backHalfW = frontHalfW * 0.66;
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(mainStage.left, mainStage.top, mainStage.width, mainStage.height);
   ctx.clip();
 
-  // Overhead arcade spotlight cone
-  const spotGrad = ctx.createLinearGradient(
-    centerX,
-    mainStage.top,
-    centerX,
-    mainStage.bottom,
-  );
-  spotGrad.addColorStop(0, "rgba(34, 211, 238, 0.14)");
-  spotGrad.addColorStop(0.55, "rgba(217, 70, 239, 0.06)");
-  spotGrad.addColorStop(1, "rgba(9, 9, 13, 0)");
-  ctx.fillStyle = spotGrad;
-  ctx.beginPath();
-  ctx.moveTo(centerX - poseBox.width * 0.24, mainStage.top);
-  ctx.lineTo(centerX + poseBox.width * 0.24, mainStage.top);
-  ctx.lineTo(centerX + floorRadiusX * 0.95, mainStage.bottom);
-  ctx.lineTo(centerX - floorRadiusX * 0.95, mainStage.bottom);
-  ctx.closePath();
-  ctx.fill();
+  // Two angled side spotlight beams converging toward the squared stage floor
+  const beamSrcTopY = mainStage.top + mainStage.height * 0.04;
+  const beamSrcBottomY = mainStage.top + mainStage.height * 0.24;
+  const beamSrcMidY = (beamSrcTopY + beamSrcBottomY) * 0.5;
+  const sideBeams = [
+    { edgeX: mainStage.left, dir: 1, rgb: "34, 211, 238" },
+    { edgeX: mainStage.right, dir: -1, rgb: "217, 70, 239" },
+  ] as const;
 
-  // Neon stage floor glow under the choreography
+  for (const beam of sideBeams) {
+    const beamGrad = ctx.createLinearGradient(
+      beam.edgeX,
+      beamSrcMidY,
+      centerX + beam.dir * frontHalfW * 0.35,
+      frontY,
+    );
+    beamGrad.addColorStop(0, `rgba(${beam.rgb}, 0.16)`);
+    beamGrad.addColorStop(0.55, `rgba(${beam.rgb}, 0.06)`);
+    beamGrad.addColorStop(1, `rgba(${beam.rgb}, 0)`);
+
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.moveTo(beam.edgeX, beamSrcTopY);
+    ctx.lineTo(centerX + beam.dir * frontHalfW * 0.55, frontY);
+    ctx.lineTo(centerX - beam.dir * frontHalfW * 0.95, frontY);
+    ctx.lineTo(beam.edgeX, beamSrcBottomY);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Perspective squared floor pad glow under the choreography
+  const padGrad = ctx.createLinearGradient(
+    centerX - frontHalfW,
+    backY,
+    centerX + frontHalfW,
+    frontY,
+  );
+  padGrad.addColorStop(0, "rgba(34, 211, 238, 0.16)");
+  padGrad.addColorStop(0.5, "rgba(217, 70, 239, 0.18)");
+  padGrad.addColorStop(1, "rgba(34, 211, 238, 0.14)");
+
   ctx.save();
-  ctx.translate(centerX, floorY);
-  ctx.scale(1, floorRadiusY / floorRadiusX);
-  const floorGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, floorRadiusX);
-  floorGrad.addColorStop(0, "rgba(217, 70, 239, 0.26)");
-  floorGrad.addColorStop(0.55, "rgba(34, 211, 238, 0.14)");
-  floorGrad.addColorStop(1, "rgba(9, 9, 13, 0)");
-  ctx.fillStyle = floorGrad;
-  ctx.beginPath();
-  ctx.arc(0, 0, floorRadiusX, 0, Math.PI * 2);
+  ctx.shadowColor = "rgba(217, 70, 239, 0.45)";
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = padGrad;
+  tracePerspectiveSquare(ctx, centerX, backY, frontY, backHalfW, frontHalfW);
   ctx.fill();
   ctx.restore();
 
-  // Subtle neon stage floor ring
-  ctx.strokeStyle = "rgba(34, 211, 238, 0.22)";
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  ctx.ellipse(
+  // Crisp neon border around the squared floor pad
+  const borderGrad = ctx.createLinearGradient(
+    centerX - frontHalfW,
+    frontY,
+    centerX + frontHalfW,
+    backY,
+  );
+  borderGrad.addColorStop(0, "rgba(34, 211, 238, 0.42)");
+  borderGrad.addColorStop(0.5, "rgba(240, 171, 252, 0.36)");
+  borderGrad.addColorStop(1, "rgba(34, 211, 238, 0.42)");
+
+  ctx.strokeStyle = borderGrad;
+  ctx.lineWidth = 1.5;
+  tracePerspectiveSquare(ctx, centerX, backY, frontY, backHalfW, frontHalfW);
+  ctx.stroke();
+
+  // Subtle inner squared tile trim
+  const innerPadY = (frontY - backY) * 0.16;
+  ctx.strokeStyle = "rgba(34, 211, 238, 0.18)";
+  ctx.lineWidth = 1;
+  tracePerspectiveSquare(
+    ctx,
     centerX,
-    floorY,
-    floorRadiusX * 0.72,
-    floorRadiusY * 0.56,
-    0,
-    0,
-    Math.PI * 2,
+    backY + innerPadY,
+    frontY - innerPadY,
+    backHalfW * 0.72,
+    frontHalfW * 0.72,
   );
   ctx.stroke();
 
   ctx.restore();
+}
+
+function tracePerspectiveSquare(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  backY: number,
+  frontY: number,
+  backHalfW: number,
+  frontHalfW: number,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(centerX - backHalfW, backY);
+  ctx.lineTo(centerX + backHalfW, backY);
+  ctx.lineTo(centerX + frontHalfW, frontY);
+  ctx.lineTo(centerX - frontHalfW, frontY);
+  ctx.closePath();
 }
 
 function drawCueLane(

@@ -1,13 +1,17 @@
 import { Loader2 } from "lucide-react";
 
+const DEFAULT_LOADING_MESSAGE = "Preparing Play Stage...";
+
 interface StageLoadingOverlayProps {
-  message: string;
+  message?: string;
 }
 
 /**
  * Full-viewport centered loading overlay shared by SSR Suspense fallback and stage preparation.
  */
-export function StageLoadingOverlay({ message }: StageLoadingOverlayProps) {
+export function StageLoadingOverlay({
+  message = DEFAULT_LOADING_MESSAGE,
+}: StageLoadingOverlayProps) {
   return (
     <div
       role="status"

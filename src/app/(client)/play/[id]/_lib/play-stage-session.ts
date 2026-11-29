@@ -2,6 +2,7 @@ import type { ModelVariant } from "@/stores/useMoveNetStore";
 
 export type PlayStageStatus =
   | "pre-play"
+  | "pre-play-menu"
   | "countdown"
   | "playing"
   | "paused"
@@ -25,6 +26,8 @@ export type PlayStageEvent =
   | "PLAY_REQUEST"
   | "PLAY_START"
   | "PAUSE_REQUEST"
+  | "MENU_OPEN"
+  | "MENU_CLOSE"
   | "RESUME_REQUEST"
   | "RESTART_REQUEST"
   | "COUNTDOWN_COMPLETE"
@@ -82,6 +85,18 @@ export function transitionPlayStageSession(
         };
       }
       return session;
+    case "MENU_OPEN":
+      if (session.status === "pre-play") {
+        return { status: "pre-play-menu", countdownReturnTo: "pre-play" };
+      }
+      if (session.status === "playing") {
+        return { status: "paused", countdownReturnTo: "pre-play" };
+      }
+      return session;
+    case "MENU_CLOSE":
+      return session.status === "pre-play-menu"
+        ? { status: "pre-play", countdownReturnTo: "pre-play" }
+        : session;
     case "SCRUB":
       if (session.status === "complete") {
         return { status: "pre-play", countdownReturnTo: "pre-play" };
@@ -170,4 +185,33 @@ export function getCameraStatusLabel(
   mode: Exclude<PlayStageCameraMode, "preparing">,
 ): string {
   return mode === "ready" ? "Camera Ready" : "Practice Mode — No Score";
+}
+
+export interface StageLoadingInputs {
+  choreographyLoading: boolean;
+  audioReady: boolean;
+  modelSetupSettled: boolean;
+  cameraSetupSettled: boolean;
+}
+
+/**
+ * Resolves the current Play Stage loading message across Track assets,
+ * MoveNet model initialization, and camera permission setup.
+ */
+export function resolveStageLoadingMessage({
+  choreographyLoading,
+  audioReady,
+  modelSetupSettled,
+  cameraSetupSettled,
+}: StageLoadingInputs): string {
+  if (choreographyLoading || !audioReady) {
+    return "Loading Assets...";
+  }
+  if (!modelSetupSettled) {
+    return "Loading Pose Model...";
+  }
+  if (!cameraSetupSettled) {
+    return "Requesting Camera Permission...";
+  }
+  return "Preparing Play Stage...";
 }

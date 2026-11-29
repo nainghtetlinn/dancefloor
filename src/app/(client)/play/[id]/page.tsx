@@ -58,9 +58,6 @@ async function PlayTrackDetails({ params }: PlayPageProps) {
             aria-hidden="true"
             className="mx-auto mb-3 size-9 text-accent/80"
           />
-          <p className="font-mono text-accent text-xs uppercase tracking-[0.2em]">
-            Signal Lost
-          </p>
           <h1
             id="play-not-found-title"
             className="mt-2 font-bold text-foreground text-xl"
@@ -83,7 +80,7 @@ async function PlayTrackDetails({ params }: PlayPageProps) {
     );
   }
 
-  return <PlayStage track={track} />;
+  return <PlayStage key={track.id} track={track} />;
 }
 
 export default function PlayPage({ params }: PlayPageProps) {

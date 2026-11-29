@@ -2,14 +2,63 @@
 
 import { ArrowLeft, ListMusic, RotateCcw, X } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   POSE_JUDGMENT_TIERS,
   type TrackScoreSummary,
 } from "../_lib/play-stage-scoring";
+import {
+  resolveStageLoadingMessage,
+  type StageLoadingInputs,
+} from "../_lib/play-stage-session";
 import type { PoseJudgment } from "../_lib/pose-comparison";
 import { StageLoadingOverlay } from "./stage-loading-overlay";
+
+const MIN_STAGE_MESSAGE_MS = 500;
+
+function StabilizedStageLoadingOverlay({
+  choreographyLoading,
+  audioReady,
+  modelSetupSettled,
+  cameraSetupSettled,
+}: StageLoadingInputs) {
+  const targetMessage = resolveStageLoadingMessage({
+    choreographyLoading,
+    audioReady,
+    modelSetupSettled,
+    cameraSetupSettled,
+  });
+  const [displayedMessage, setDisplayedMessage] = useState(targetMessage);
+  const shownAtRef = useRef(0);
+
+  useEffect(() => {
+    shownAtRef.current = Date.now();
+  }, []);
+
+  useEffect(() => {
+    if (displayedMessage === targetMessage) return;
+
+    const elapsed = Date.now() - shownAtRef.current;
+    const remaining = MIN_STAGE_MESSAGE_MS - elapsed;
+
+    if (remaining <= 0) {
+      shownAtRef.current = Date.now();
+      setDisplayedMessage(targetMessage);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      shownAtRef.current = Date.now();
+      setDisplayedMessage(targetMessage);
+    }, remaining);
+
+    return () => window.clearTimeout(timer);
+  }, [displayedMessage, targetMessage]);
+
+  return <StageLoadingOverlay message={displayedMessage} />;
+}
 
 const JUDGMENT_TIER_STYLES: Record<PoseJudgment, string> = {
   "Perfect!": "border-cyan-400/40 bg-cyan-500/10 text-cyan-300",
@@ -25,6 +74,8 @@ interface StageOverlaysProps {
   isLoading: boolean;
   choreographyLoading: boolean;
   audioReady: boolean;
+  modelSetupSettled: boolean;
+  cameraSetupSettled: boolean;
   stageError: string | null;
   showCountdownOverlay: boolean;
   countdownValue: number;
@@ -45,6 +96,8 @@ export function StageOverlays({
   isLoading,
   choreographyLoading,
   audioReady,
+  modelSetupSettled,
+  cameraSetupSettled,
   stageError,
   showCountdownOverlay,
   countdownValue,
@@ -57,14 +110,11 @@ export function StageOverlays({
   return (
     <>
       {isLoading && (
-        <StageLoadingOverlay
-          message={
-            choreographyLoading
-              ? "Loading Choreography..."
-              : !audioReady
-                ? "Preparing Audio Stage..."
-                : "Preparing Camera & Pose Model..."
-          }
+        <StabilizedStageLoadingOverlay
+          choreographyLoading={choreographyLoading}
+          audioReady={audioReady}
+          modelSetupSettled={modelSetupSettled}
+          cameraSetupSettled={cameraSetupSettled}
         />
       )}
 
@@ -101,32 +151,34 @@ export function StageOverlays({
           role="status"
           aria-live="assertive"
           aria-label={`Starting in ${countdownValue}`}
-          className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-4 bg-[#09090d]/55 p-6 text-center backdrop-blur-[2px]"
+          className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-6 bg-[#09090d]/65 p-6 text-center backdrop-blur-sm"
         >
-          <p className="font-mono text-accent text-xs uppercase tracking-[0.24em]">
+          <p className="font-mono font-semibold text-accent text-sm uppercase tracking-[0.28em] sm:text-base">
             Get Ready
           </p>
+
           <span
             key={countdownValue}
-            className="select-none font-black text-7xl text-white tabular-nums sm:text-8xl"
+            className="select-none font-black text-[7.5rem] text-white tabular-nums leading-none sm:text-[10.5rem]"
             style={{
               textShadow:
-                "0 0 28px rgba(34, 211, 238, 0.55), 0 0 56px rgba(217, 70, 239, 0.35)",
+                "0 0 32px rgba(34, 211, 238, 0.65), 0 0 64px rgba(217, 70, 239, 0.45)",
               animation: "countdown-pulse 0.9s ease-out forwards",
             }}
           >
             {countdownValue}
           </span>
-          <div className="flex flex-col items-center gap-2">
-            <p className="font-mono text-[11px] text-white/65 uppercase tracking-[0.18em]">
+
+          <div className="flex flex-col items-center gap-3">
+            <p className="font-mono text-white/75 text-xs uppercase tracking-[0.2em] sm:text-sm">
               Press ESC to cancel
             </p>
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="default"
               onClick={onCancelCountdown}
-              className="h-8 rounded-none border border-white/15 bg-white/[0.04] px-3 font-mono text-[11px] text-white/80 uppercase tracking-wider hover:border-white/30 hover:bg-white/10 hover:text-white"
+              className="h-9 rounded-none border border-white/20 bg-white/[0.05] px-4 font-mono text-white/90 text-xs uppercase tracking-wider hover:border-accent/60 hover:bg-accent/15 hover:text-white"
             >
               <X />
               <span>Cancel</span>

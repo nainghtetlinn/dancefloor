@@ -237,22 +237,43 @@ test("computePlayStageLayout enforces non-overlapping Main Stage and bottom-righ
   assert.ok(layout.mainStage.bottom <= layout.cueLane.top);
   assert.ok(layout.poseBox.bottom <= layout.mainStage.bottom);
   assert.ok(layout.poseBox.top >= layout.mainStage.top);
-  assert.ok(layout.cueLane.left >= layout.width * 0.3);
+  assert.ok(layout.cueLane.left >= layout.width * 0.5);
   assert.equal(layout.cueLane.right, layout.width);
   assert.equal(layout.cueLane.bottom, layout.height);
-  assert.equal(layout.hitZoneCenterX, Math.round(layout.width * 0.5));
+  assert.equal(layout.hitZoneCenterX, Math.round(layout.width * 0.75));
   assert.ok(
     layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,
+  );
+  assert.ok(
+    layout.hitZoneRadius > 0 &&
+      layout.hitZoneRadius < layout.cuePoseHeight * 0.45,
+  );
+  assert.ok(
+    layout.hitZoneRadius > 0 &&
+      layout.hitZoneRadius < layout.cuePoseHeight * 0.45,
   );
   assert.ok(layout.cueStartCenterX > layout.hitZoneCenterX);
   assert.ok(layout.cueStartCenterX <= layout.cueLane.right);
   assert.ok(layout.cuePoseHeight * 1.32 <= layout.cueLane.height);
 });
 
+test("computePlayStageLayout places Hit-Zone at 75% on desktop and 50% on smaller viewports", () => {
+  const desktop = computePlayStageLayout(1440, 760);
+  assert.equal(desktop.hitZoneCenterX, Math.round(1440 * 0.75));
+
+  const tabletBoundary = computePlayStageLayout(768, 1024);
+  assert.equal(tabletBoundary.hitZoneCenterX, Math.round(768 * 0.75));
+  assert.ok(tabletBoundary.cueStartCenterX > tabletBoundary.hitZoneCenterX);
+
+  const mobile = computePlayStageLayout(767, 900);
+  assert.equal(mobile.hitZoneCenterX, Math.round(767 * 0.5));
+});
+
 test("computePlayStageLayout preserves non-overlapping bounds across full-viewport aspect ratios", () => {
   const viewports = [
     { label: "widescreen desktop", width: 1440, height: 760 },
     { label: "compact height", width: 1024, height: 420 },
+    { label: "tall tablet boundary", width: 768, height: 1024 },
     { label: "narrow portrait", width: 360, height: 680 },
   ];
 
@@ -266,6 +287,11 @@ test("computePlayStageLayout preserves non-overlapping bounds across full-viewpo
       layout.poseBox.width <= vp.width &&
         layout.poseBox.height <= layout.mainStage.height,
       `${vp.label}: poseBox exceeds mainStage`,
+    );
+    const poseAspect = layout.poseBox.width / layout.poseBox.height;
+    assert.ok(
+      Math.abs(poseAspect - 4 / 3) < 0.02,
+      `${vp.label}: poseBox aspect ratio ${poseAspect} is not 4:3`,
     );
     assert.ok(
       layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,

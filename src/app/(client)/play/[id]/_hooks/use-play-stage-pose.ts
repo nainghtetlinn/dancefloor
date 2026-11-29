@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type Keypoints,
   type ModelVariant,
@@ -41,7 +47,9 @@ export function usePlayStagePose() {
   const isMountedRef = useRef(true);
   const detectionGateRef = useRef<PoseDetectionGate>(createPoseDetectionGate());
   const cameraModeRef = useRef<PlayStageCameraMode>("preparing");
-  const [poseSetupSettled, setPoseSetupSettled] = useState(false);
+  const [cameraSetupSettled, setCameraSetupSettled] = useState(false);
+  const [modelSetupSettled, setModelSetupSettled] = useState(false);
+  const poseSetupSettled = cameraSetupSettled && modelSetupSettled;
   const [isRetryingCamera, setIsRetryingCamera] = useState(false);
   const [settingsHydrated, setSettingsHydrated] = useState(() =>
     useSettingsStore.persist.hasHydrated(),
@@ -64,12 +72,35 @@ export function usePlayStagePose() {
   useEffect(() => {
     if (!settingsHydrated) return;
     let cancelled = false;
+    const variant = resolveMoveNetVariant(moveNetModel);
 
-    void prepareCameraAndModel(cameraDeviceId, moveNetModel).then(() => {
-      if (!cancelled && isMountedRef.current) {
-        setPoseSetupSettled(true);
+    void (async () => {
+      try {
+        await useWebcamStore
+          .getState()
+          .enableWebcam(cameraDeviceId ?? undefined, {
+            useSelectedFallback: false,
+          });
+      } catch {
+        // Fallback to Practice Mode handled via store state
+      } finally {
+        if (!cancelled && isMountedRef.current) {
+          setCameraSetupSettled(true);
+        }
       }
-    });
+    })();
+
+    void (async () => {
+      try {
+        await useMoveNetStore.getState().loadModel(variant);
+      } catch {
+        // Fallback to Practice Mode handled via store state
+      } finally {
+        if (!cancelled && isMountedRef.current) {
+          setModelSetupSettled(true);
+        }
+      }
+    })();
 
     return () => {
       cancelled = true;
@@ -101,6 +132,15 @@ export function usePlayStagePose() {
     };
   }, [webcamStream]);
 
+  // Reset pose setup state synchronously before Next.js <Activity> hides the route
+  useLayoutEffect(() => {
+    return () => {
+      setCameraSetupSettled(false);
+      setModelSetupSettled(false);
+      setIsRetryingCamera(false);
+    };
+  }, []);
+
   useEffect(() => {
     isMountedRef.current = true;
     const video = videoRef.current;
@@ -123,7 +163,8 @@ export function usePlayStagePose() {
       } = useSettingsStore.getState();
       await prepareCameraAndModel(persistedCameraId, persistedModel);
       if (isMountedRef.current) {
-        setPoseSetupSettled(true);
+        setCameraSetupSettled(true);
+        setModelSetupSettled(true);
       }
     } finally {
       if (isMountedRef.current) {
@@ -175,6 +216,8 @@ export function usePlayStagePose() {
   return {
     videoRef,
     poseSetupSettled,
+    cameraSetupSettled,
+    modelSetupSettled,
     cameraMode,
     isRetryingCamera,
     handleRetryCamera,

@@ -2,7 +2,7 @@
 
 import type { PublishedTrack } from "@/schemas/track";
 import { usePlayStage } from "../_hooks/use-play-stage";
-import { PauseDialog } from "./pause-dialog";
+import { MenuDialog } from "./menu-dialog";
 import { PlayHud } from "./play-hud";
 import { StageCanvas } from "./stage-canvas";
 import { StageOverlays } from "./stage-overlays";
@@ -12,8 +12,8 @@ interface PlayStageProps {
 }
 
 /**
- * Full-viewport Play Stage layout composing the top HUD (title, top-middle waveform, Pause),
- * full-bleed transparent stage canvas, full-viewport overlays, and Pause dialog.
+ * Full-viewport Play Stage layout composing the top HUD (Back, title/artist, Menu),
+ * full-bleed transparent stage canvas, full-viewport overlays, and Menu dialog.
  */
 export function PlayStage({ track }: PlayStageProps) {
   const stage = usePlayStage(track);
@@ -34,20 +34,18 @@ export function PlayStage({ track }: PlayStageProps) {
       <PlayHud
         title={track.title}
         artist={track.artist}
-        waveformContainerRef={stage.waveformContainerRef}
-        audioReady={stage.audioReady}
-        audioError={stage.audioError}
-        waveformDisabled={stage.showCountdownOverlay}
-        showScore={isCameraScoringActive}
-        runningScore={stage.runningScore}
-        showPauseButton={stage.showPauseButton}
-        onPause={stage.handlePause}
+        isGameStarted={stage.isGameStarted}
+        onOpenMenu={stage.handleOpenMenu}
       />
 
       <StageCanvas
         stageContainerRef={stage.stageContainerRef}
         canvasRef={stage.canvasRef}
         title={track.title}
+        currentTime={stage.currentTime}
+        duration={stage.duration}
+        showScore={isCameraScoringActive}
+        runningScore={stage.runningScore}
         showPrePlayOverlay={stage.showPrePlayOverlay}
         cameraMode={stage.cameraMode}
         isRetryingCamera={stage.isRetryingCamera}
@@ -61,6 +59,8 @@ export function PlayStage({ track }: PlayStageProps) {
         isLoading={stage.isLoading}
         choreographyLoading={stage.choreographyLoading}
         audioReady={stage.audioReady}
+        modelSetupSettled={stage.modelSetupSettled}
+        cameraSetupSettled={stage.cameraSetupSettled}
         stageError={stage.stageError}
         showCountdownOverlay={stage.showCountdownOverlay}
         countdownValue={stage.countdownValue}
@@ -71,17 +71,21 @@ export function PlayStage({ track }: PlayStageProps) {
         onCancelCountdown={stage.handleCancelCountdown}
       />
 
-      <PauseDialog
-        open={stage.showPauseDialog}
-        title={track.title}
-        artist={track.artist}
-        musicVolume={stage.musicVolume}
-        muted={stage.muted}
-        onResume={stage.handleResume}
-        onRestart={stage.handleReplay}
-        onToggleMuted={stage.handleToggleMuted}
-        onVolumeChange={stage.handleVolumeChange}
-      />
+      {!stage.isLoading && (
+        <MenuDialog
+          open={stage.showMenuDialog}
+          isPaused={stage.isGamePaused}
+          title={track.title}
+          artist={track.artist}
+          musicVolume={stage.musicVolume}
+          muted={stage.muted}
+          onClose={stage.handleCloseMenu}
+          onResume={stage.handleResume}
+          onRestart={stage.handleReplay}
+          onToggleMuted={stage.handleToggleMuted}
+          onVolumeChange={stage.handleVolumeChange}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type ChoreographyExport,
   parseChoreographyExport,
@@ -126,6 +132,17 @@ export function useTrackAssets({
       audioAbortRef.current?.abort();
     };
   }, [loadAudio]);
+
+  // Reset asset state synchronously before Next.js <Activity> hides the route
+  useLayoutEffect(() => {
+    return () => {
+      setChoreography(null);
+      setChoreographyLoading(true);
+      setChoreographyError(null);
+      setDecodedAudio(null);
+      setAudioFetchError(null);
+    };
+  }, []);
 
   return {
     choreography,
