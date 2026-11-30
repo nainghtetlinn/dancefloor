@@ -25,16 +25,14 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { Track, TrackStatus } from "@/db/schema";
 import {
+  type KeyPose,
   prepareChoreographyExport,
+  type RecordedFrame,
   resolvePublishTrackDuration,
 } from "@/lib/choreography";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../../_lib/useAudioStore";
-import {
-  type KeyPose,
-  type RecordedFrame,
-  useRecordingStore,
-} from "../../_lib/useRecordingStore";
+import { useRecordingStore } from "../../_lib/useRecordingStore";
 
 const publishSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(160),

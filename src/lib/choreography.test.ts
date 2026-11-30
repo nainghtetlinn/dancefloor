@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { KeyPose, RecordedFrame } from "@/app/admin/lib/useRecordingStore";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   CHOREOGRAPHY_VERSION,
@@ -9,8 +8,10 @@ import {
   getActiveKeyPoseCues,
   getChoreographyEndTime,
   interpolateFrameAtTime,
+  type KeyPose,
   parseChoreographyExport,
   prepareChoreographyExport,
+  type RecordedFrame,
   resolvePlaybackTick,
   resolvePublishTrackDuration,
   resolveTrackDuration,

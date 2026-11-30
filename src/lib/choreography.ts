@@ -1,6 +1,16 @@
-import type { KeyPose, RecordedFrame } from "@/app/admin/lib/useRecordingStore";
 import { KEYPOINT_NAMES } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
+
+export interface RecordedFrame {
+  audioTimestamp: number;
+  keypoints: Keypoints;
+}
+
+export interface KeyPose {
+  frameIndex: number;
+  audioTimestamp: number;
+  keypoints: Keypoints;
+}
 
 export const CHOREOGRAPHY_VERSION = 1 as const;
 export const KEY_POSE_LEAD_IN_SEC = 2.5;

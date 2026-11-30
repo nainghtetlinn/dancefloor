@@ -1,4 +1,4 @@
-import type { KeyPose } from "@/app/admin/_lib/useRecordingStore";
+import type { KeyPose } from "@/lib/choreography";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   type ComparePosesOptions,

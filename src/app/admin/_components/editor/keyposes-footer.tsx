@@ -3,9 +3,9 @@
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CardFooter } from "@/components/ui/card";
+import type { KeyPose } from "@/lib/choreography";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
-import type { KeyPose } from "../../_lib/useRecordingStore";
 import { PoseThumbnail } from "./pose-thumbnail";
 
 interface KeyposesFooterProps {

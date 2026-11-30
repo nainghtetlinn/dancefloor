@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { KeyPose } from "@/app/admin/_lib/useRecordingStore";
+import type { KeyPose } from "@/lib/choreography";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   createInitialScoringState,

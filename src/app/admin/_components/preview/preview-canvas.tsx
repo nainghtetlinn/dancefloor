@@ -8,9 +8,10 @@ import {
   interpolateFrameAtTime,
   KEY_POSE_EXIT_SEC,
   KEY_POSE_LEAD_IN_SEC,
+  type KeyPose,
+  type RecordedFrame,
   resolvePlaybackTick,
 } from "@/lib/choreography";
-import type { KeyPose, RecordedFrame } from "../../_lib/useRecordingStore";
 
 const CANVAS_W = 640;
 const CANVAS_H = 480;

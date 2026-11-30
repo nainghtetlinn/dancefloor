@@ -2,8 +2,8 @@
 
 import { temporal } from "zundo";
 import { create, useStore } from "zustand";
+import type { RecordedFrame } from "@/lib/choreography";
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import type { RecordedFrame } from "./useRecordingStore";
 
 export type EditorTool = "drag" | "remove";
 

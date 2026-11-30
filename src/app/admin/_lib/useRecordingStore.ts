@@ -1,18 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { Keypoints } from "@/stores/useMoveNetStore";
-
-export interface RecordedFrame {
-  audioTimestamp: number;
-  keypoints: Keypoints;
-}
-
-export interface KeyPose {
-  frameIndex: number;
-  audioTimestamp: number;
-  keypoints: Keypoints;
-}
+import type { KeyPose, RecordedFrame } from "@/lib/choreography";
 
 export interface RecordedTake {
   id: string;
