@@ -8,13 +8,7 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -189,10 +183,7 @@ export function StudioDashboard() {
     <div className="mx-auto w-full px-4 py-8 2xl:container lg:px-6">
       <header className="mb-8 flex flex-col gap-4 border-border border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-primary text-xs uppercase tracking-[0.2em]">
-            Creator Studio
-          </p>
-          <h1 className="mt-1 font-bold text-2xl tracking-tight sm:text-3xl">
+          <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
             My Tracks
           </h1>
           <p className="mt-1 text-muted-foreground text-sm">
@@ -271,30 +262,27 @@ export function StudioDashboard() {
           </AlertDescription>
         </Alert>
       ) : tracks.length === 0 ? (
-        <Card className="mx-auto max-w-md py-10 text-center">
-          <CardHeader className="items-center">
-            <Disc3
-              aria-hidden="true"
-              className="mx-auto mb-2 size-9 text-primary"
-            />
-            <CardTitle className="text-base">No Tracks yet</CardTitle>
-            <CardDescription>
-              Upload an audio track, record your choreography, and publish it to
-              the floor.
-            </CardDescription>
-          </CardHeader>
-          <CardFooter className="justify-center">
-            {canCreate && (
-              <Button
-                nativeButton={false}
-                render={<Link href="/studio/create" />}
-              >
-                <Plus data-icon="inline-start" className="size-4" />
-                Create Track
-              </Button>
-            )}
-          </CardFooter>
-        </Card>
+        <div className="mx-auto flex max-w-sm flex-col items-center py-16 text-center">
+          <Disc3
+            aria-hidden="true"
+            className="mb-3 size-8 text-muted-foreground"
+          />
+          <h2 className="font-semibold text-base">No Tracks yet</h2>
+          <p className="mt-1 text-muted-foreground text-sm">
+            Create your first Track to record choreography and publish it to the
+            floor.
+          </p>
+          {canCreate && (
+            <Button
+              nativeButton={false}
+              render={<Link href="/studio/create" />}
+              className="mt-5"
+            >
+              <Plus data-icon="inline-start" className="size-4" />
+              Create Track
+            </Button>
+          )}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {tracks.map((track) => (
