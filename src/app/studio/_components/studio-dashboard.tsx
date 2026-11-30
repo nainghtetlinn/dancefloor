@@ -18,49 +18,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { TrackStatus } from "@/db/schema";
+import {
+  deleteTrack,
+  TRACK_QUERY_KEYS,
+  updateTrackStatus,
+} from "@/lib/track-api";
 import { deriveTrackQuota } from "@/lib/track-quota";
 import type { StudioTrack, StudioTracksResponse } from "@/schemas/track";
 import {
   fetchStudioTracks,
-  readApiErrorMessage,
   STUDIO_TRACKS_QUERY_KEY,
 } from "../_lib/studio-tracks";
 import { StudioTrackCard } from "./studio-track-card";
 
 const SKELETON_IDS = ["skeleton-1", "skeleton-2", "skeleton-3"] as const;
-
-async function updateTrackStatus(params: {
-  id: string;
-  status: TrackStatus;
-}): Promise<StudioTrack> {
-  const response = await fetch(`/api/tracks/${params.id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status: params.status }),
-  });
-
-  if (!response.ok) {
-    throw new Error(
-      await readApiErrorMessage(response, "Failed to update Track status"),
-    );
-  }
-
-  const data = (await response.json()) as { track: StudioTrack };
-  return data.track;
-}
-
-async function deleteTrack(id: string): Promise<void> {
-  const response = await fetch(`/api/tracks/${id}`, {
-    method: "DELETE",
-  });
-
-  if (!response.ok) {
-    throw new Error(
-      await readApiErrorMessage(response, "Failed to delete Track"),
-    );
-  }
-}
 
 function StudioTrackSkeleton() {
   return (
@@ -113,7 +84,10 @@ export function StudioDashboard() {
           };
         },
       );
-      void queryClient.invalidateQueries({ queryKey: ["published-tracks"] });
+      void queryClient.invalidateQueries({
+        queryKey: TRACK_QUERY_KEYS.published,
+      });
+      void queryClient.invalidateQueries({ queryKey: TRACK_QUERY_KEYS.admin });
       toast.success(
         updatedTrack.status === "published"
           ? `"${updatedTrack.title}" published`
@@ -151,7 +125,10 @@ export function StudioDashboard() {
         },
       );
       void queryClient.invalidateQueries({ queryKey: STUDIO_TRACKS_QUERY_KEY });
-      void queryClient.invalidateQueries({ queryKey: ["published-tracks"] });
+      void queryClient.invalidateQueries({
+        queryKey: TRACK_QUERY_KEYS.published,
+      });
+      void queryClient.invalidateQueries({ queryKey: TRACK_QUERY_KEYS.admin });
       toast.success(`Deleted "${deletedTrack.title}"`);
     },
     onError: (error) => {

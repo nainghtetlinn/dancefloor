@@ -6,10 +6,7 @@ import { ArrowLeft, CheckCircle2, Loader2, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import {
-  readApiErrorMessage,
-  STUDIO_TRACKS_QUERY_KEY,
-} from "@/app/studio/_lib/studio-tracks";
+import { STUDIO_TRACKS_QUERY_KEY } from "@/app/studio/_lib/studio-tracks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +32,7 @@ import {
   type RecordedFrame,
   resolvePublishTrackDuration,
 } from "@/lib/choreography";
+import { readApiErrorMessage, TRACK_QUERY_KEYS } from "@/lib/track-api";
 import {
   type PresignTrackUploadResponse,
   type PublishTrackInput,
@@ -207,7 +205,12 @@ export const PublishPanel = ({
         void queryClient.invalidateQueries({
           queryKey: STUDIO_TRACKS_QUERY_KEY,
         });
-        void queryClient.invalidateQueries({ queryKey: ["published-tracks"] });
+        void queryClient.invalidateQueries({
+          queryKey: TRACK_QUERY_KEYS.published,
+        });
+        void queryClient.invalidateQueries({
+          queryKey: TRACK_QUERY_KEYS.admin,
+        });
         setUploadedTrack(saveData.track);
         setUploadStage("done");
         toast.success(

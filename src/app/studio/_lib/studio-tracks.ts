@@ -1,16 +1,7 @@
+import { readApiErrorMessage, TRACK_QUERY_KEYS } from "@/lib/track-api";
 import type { StudioTracksResponse } from "@/schemas/track";
 
-export const STUDIO_TRACKS_QUERY_KEY = ["studio-tracks"] as const;
-
-export async function readApiErrorMessage(
-  response: Response,
-  fallback: string,
-): Promise<string> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-  return body?.error ?? fallback;
-}
+export const STUDIO_TRACKS_QUERY_KEY = TRACK_QUERY_KEYS.studio;
 
 export async function fetchStudioTracks(): Promise<StudioTracksResponse> {
   const response = await fetch("/api/studio/tracks");

@@ -56,6 +56,22 @@ export const studioTrackSchema = publishedTrackSchema.extend({
   status: z.enum(trackStatusEnum.enumValues),
 });
 
+export const adminTrackCreatorSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+});
+
+export const adminTrackSchema = studioTrackSchema.extend({
+  createdBy: z.string(),
+  createdAt: z.string(),
+  creator: adminTrackCreatorSchema,
+});
+
+export const adminTracksResponseSchema = z.object({
+  tracks: z.array(adminTrackSchema),
+});
+
 export const updateTrackStatusSchema = z.object({
   status: z.enum(trackStatusEnum.enumValues),
 });
@@ -79,6 +95,9 @@ export type PresignTrackUploadResponse = z.infer<
 >;
 export type PublishedTrack = z.infer<typeof publishedTrackSchema>;
 export type StudioTrack = z.infer<typeof studioTrackSchema>;
+export type AdminTrackCreator = z.infer<typeof adminTrackCreatorSchema>;
+export type AdminTrack = z.infer<typeof adminTrackSchema>;
+export type AdminTracksResponse = z.infer<typeof adminTracksResponseSchema>;
 export type UpdateTrackStatusInput = z.infer<typeof updateTrackStatusSchema>;
 export type TrackQuota = z.infer<typeof trackQuotaSchema>;
 export type StudioTracksResponse = z.infer<typeof studioTracksResponseSchema>;
