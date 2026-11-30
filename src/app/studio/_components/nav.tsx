@@ -1,21 +1,32 @@
-"use client";
-
+import { Shield } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense } from "react";
 import { UserButton } from "@/components/auth/user/user-button";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { auth } from "@/lib/auth/server";
 
-interface NavProps {
-  adminLink?: ReactNode;
+async function AdminNavLink() {
+  const { data: session } = await auth.getSession();
+  if (session?.user?.role !== "admin") {
+    return null;
+  }
+
+  return (
+    <Button
+      nativeButton={false}
+      variant="ghost"
+      size="sm"
+      render={<Link href="/admin" />}
+      className="text-muted-foreground text-xs uppercase tracking-wider"
+    >
+      <Shield className="size-3.5" />
+      Admin
+    </Button>
+  );
 }
 
-export function Nav({ adminLink }: NavProps) {
-  const pathname = usePathname();
-  const isMyTracks = pathname === "/studio";
-
+export function Nav() {
   return (
     <nav
       aria-label="Studio"
@@ -36,23 +47,9 @@ export function Nav({ adminLink }: NavProps) {
             <span className="font-normal text-muted-foreground">/ studio</span>
           </Link>
 
-          <div className="flex items-center gap-1">
-            <Button
-              nativeButton={false}
-              variant="ghost"
-              size="sm"
-              render={<Link href="/studio" />}
-              className={cn(
-                "text-xs uppercase tracking-wider",
-                isMyTracks
-                  ? "bg-muted text-foreground"
-                  : "text-muted-foreground",
-              )}
-            >
-              My Tracks
-            </Button>
-            {adminLink}
-          </div>
+          <Suspense fallback={null}>
+            <AdminNavLink />
+          </Suspense>
         </div>
 
         <div className="flex items-center gap-2">

@@ -142,7 +142,7 @@ export function CreateTrackWorkspace() {
     }
 
     return (
-      <div className="flex min-h-[calc(100vh-3rem)] items-center justify-center px-4 py-8">
+      <div className="flex h-screen items-center justify-center">
         <AudioUploadCard />
       </div>
     );
@@ -150,7 +150,7 @@ export function CreateTrackWorkspace() {
 
   return (
     <div className="mx-auto px-2 2xl:container lg:px-4">
-      <div className="flex min-h-[calc(100vh-3rem)] flex-col gap-2 py-2 pb-4">
+      <div className="flex h-screen flex-col gap-2 pt-12 pb-4">
         <section className="shrink-0">
           <Waveform />
         </section>

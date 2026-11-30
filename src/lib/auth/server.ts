@@ -1,12 +1,14 @@
 import { createNeonAuth } from "@neon/auth/next/server";
 
+type UserRole = "admin" | "user";
+
 type AdminListUsersResult = {
   data: {
     users: Array<{
       id: string;
       name?: string | null;
       email?: string | null;
-      role?: string | null;
+      role?: UserRole | null;
     }>;
     total: number;
   } | null;
@@ -18,7 +20,20 @@ type AdminListUsersResult = {
   } | null;
 };
 
-type NeonAuthWithAdmin = ReturnType<typeof createNeonAuth> & {
+type BaseNeonAuth = ReturnType<typeof createNeonAuth>;
+
+type WithUserRole<T> = T extends { data: infer D }
+  ? Omit<T, "data"> & {
+      data: D extends { user: infer U }
+        ? Omit<D, "user"> & { user: U & { role?: UserRole | null } }
+        : D;
+    }
+  : T;
+
+type NeonAuthWithAdmin = Omit<BaseNeonAuth, "getSession"> & {
+  getSession: (
+    ...args: Parameters<BaseNeonAuth["getSession"]>
+  ) => Promise<WithUserRole<Awaited<ReturnType<BaseNeonAuth["getSession"]>>>>;
   admin: {
     listUsers: (args?: {
       query?: {

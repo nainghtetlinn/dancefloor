@@ -5,7 +5,7 @@ A browser-based rhythm and pose-matching dance game where players follow choreog
 ## Language
 
 **Track**:
-A published song and its paired choreography data (`audioUrl`, `choreographyUrl`, `duration`, `keyPosesCount`) that a player can select and play.
+A song and its paired choreography data (`audioUrl`, `choreographyUrl`, `duration`, `keyPosesCount`) in either `draft` or `published` status; only `published` Tracks are selectable by a Player.
 _Avoid_: Song, level, stage, beatmap
 
 **Track Duration**:
@@ -25,8 +25,12 @@ A guest or signed-in person using the player-facing routes (`/`, `/tracks`, `/pl
 _Avoid_: User, dancer, client
 
 **Creator**:
-An authenticated user on `/admin` who records, edits, and publishes tracks.
-_Avoid_: Admin, author, editor
+An authenticated user on `/studio` who records, edits, publishes, and manages up to three of their own Tracks.
+_Avoid_: Account, author, editor
+
+**Admin**:
+A privileged user on `/admin` who moderates and manages all Creators' Tracks and is exempt from the three-Track limit.
+_Avoid_: Moderator, superuser
 
 **Play Stage**:
 The full-viewport gameplay area on `/play/[id]` where a Player watches choreography and performs a Track.
