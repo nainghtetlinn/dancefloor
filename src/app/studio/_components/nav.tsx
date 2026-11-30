@@ -1,18 +1,18 @@
 "use client";
 
-import { Shield } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 import { UserButton } from "@/components/auth/user/user-button";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 interface NavProps {
-  isAdmin: boolean;
+  adminLink?: ReactNode;
 }
 
-export function Nav({ isAdmin }: NavProps) {
+export function Nav({ adminLink }: NavProps) {
   const pathname = usePathname();
   const isMyTracks = pathname === "/studio";
 
@@ -51,18 +51,7 @@ export function Nav({ isAdmin }: NavProps) {
             >
               My Tracks
             </Button>
-            {isAdmin && (
-              <Button
-                nativeButton={false}
-                variant="ghost"
-                size="sm"
-                render={<Link href="/admin" />}
-                className="text-muted-foreground text-xs uppercase tracking-wider"
-              >
-                <Shield className="size-3.5" />
-                Admin
-              </Button>
-            )}
+            {adminLink}
           </div>
         </div>
 
