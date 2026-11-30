@@ -73,7 +73,7 @@ export function StudioDashboard() {
   const limitReached = isNonAdmin && !quota.canCreate;
 
   return (
-    <div className="mx-auto w-full px-4 py-8 2xl:container lg:px-6">
+    <div className="mx-auto w-full px-4 pt-20 pb-8 2xl:container lg:px-6">
       <header className="mb-8 flex flex-col gap-4 border-border border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
         <h2>My Tracks</h2>
 
