@@ -40,7 +40,30 @@ export const publishedTrackSchema = z.object({
   choreographyUrl: z.url(),
 });
 
+export const studioTrackSchema = publishedTrackSchema.extend({
+  status: z.enum(trackStatusEnum.enumValues),
+});
+
+export const updateTrackStatusSchema = z.object({
+  status: z.enum(trackStatusEnum.enumValues),
+});
+
+export const trackQuotaSchema = z.object({
+  count: z.number().int().nonnegative(),
+  limit: z.number().int().positive().nullable(),
+  canCreate: z.boolean(),
+});
+
+export const studioTracksResponseSchema = z.object({
+  tracks: z.array(studioTrackSchema),
+  quota: trackQuotaSchema,
+});
+
 export type PublishTrackInput = z.infer<typeof publishTrackSchema>;
 export type CreateTrackInput = z.infer<typeof createTrackSchema>;
 export type PresignTrackUploadInput = z.infer<typeof presignTrackUploadSchema>;
 export type PublishedTrack = z.infer<typeof publishedTrackSchema>;
+export type StudioTrack = z.infer<typeof studioTrackSchema>;
+export type UpdateTrackStatusInput = z.infer<typeof updateTrackStatusSchema>;
+export type TrackQuota = z.infer<typeof trackQuotaSchema>;
+export type StudioTracksResponse = z.infer<typeof studioTracksResponseSchema>;

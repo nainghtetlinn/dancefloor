@@ -36,6 +36,15 @@ export const Nav = () => {
 
         <div className="flex items-center gap-1.5 sm:gap-2">
           <Button
+            nativeButton={false}
+            size="sm"
+            variant="ghost"
+            render={<Link href="/studio" />}
+            className="h-9 rounded-none border border-white/15 bg-[#141633]/60 px-3 font-mono text-foreground/90 text-xs uppercase tracking-wider backdrop-blur-md transition-colors hover:border-accent/60 hover:bg-accent/10 hover:text-foreground focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            Studio
+          </Button>
+          <Button
             type="button"
             size="icon-lg"
             variant="ghost"

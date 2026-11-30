@@ -5,6 +5,7 @@ import {
   presignTrackUploadSchema,
   publishTrackSchema,
   trackIdSchema,
+  updateTrackStatusSchema,
 } from "./track";
 
 const VALID_UUID = "550e8400-e29b-41d4-a716-446655440000";
@@ -93,4 +94,20 @@ test("presignTrackUploadSchema trims and requires audioFileName and audioContent
     }).success,
     false,
   );
+});
+
+test("updateTrackStatusSchema accepts draft and published and rejects invalid statuses", () => {
+  assert.equal(
+    updateTrackStatusSchema.safeParse({ status: "draft" }).success,
+    true,
+  );
+  assert.equal(
+    updateTrackStatusSchema.safeParse({ status: "published" }).success,
+    true,
+  );
+  assert.equal(
+    updateTrackStatusSchema.safeParse({ status: "archived" }).success,
+    false,
+  );
+  assert.equal(updateTrackStatusSchema.safeParse({}).success, false);
 });
