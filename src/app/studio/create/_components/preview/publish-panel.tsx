@@ -1,10 +1,15 @@
 "use client";
 
 import { useForm } from "@tanstack/react-form";
-import { CheckCircle2, Loader2, Plus, UploadCloud } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, CheckCircle2, Loader2, UploadCloud } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
+import {
+  readApiErrorMessage,
+  STUDIO_TRACKS_QUERY_KEY,
+} from "@/app/studio/_lib/studio-tracks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,18 +35,13 @@ import {
   type RecordedFrame,
   resolvePublishTrackDuration,
 } from "@/lib/choreography";
+import {
+  type PresignTrackUploadResponse,
+  type PublishTrackInput,
+  publishTrackSchema,
+} from "@/schemas/track";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../../_lib/useAudioStore";
-import { useRecordingStore } from "../../_lib/useRecordingStore";
-
-const publishSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(160),
-  artist: z.string().trim().min(1, "Artist is required").max(160),
-  description: z.string().trim().min(1, "Description is required").max(2000),
-  status: z.enum(["draft", "published"]),
-});
-
-type PublishFormValues = z.infer<typeof publishSchema>;
 
 type UploadStage =
   | "idle"
@@ -66,12 +66,6 @@ const TRACK_STATUS_ITEMS: { label: string; value: TrackStatus }[] = [
   { label: "Draft", value: "draft" },
 ];
 
-interface PresignResponse {
-  trackId: string;
-  audio: { key: string; uploadUrl: string; publicUrl: string };
-  choreography: { key: string; uploadUrl: string; publicUrl: string };
-}
-
 interface PublishPanelProps {
   frames: readonly RecordedFrame[];
   keyPoses: readonly KeyPose[];
@@ -91,6 +85,7 @@ export const PublishPanel = ({
 
   const threshold = useSettingsStore((s) => s.threshold);
   const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const queryClient = useQueryClient();
 
   const [uploadStage, setUploadStage] = useState<UploadStage>("idle");
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -104,9 +99,9 @@ export const PublishPanel = ({
       artist,
       description: "",
       status: "published" as TrackStatus,
-    } as PublishFormValues,
+    } as PublishTrackInput,
     validators: {
-      onSubmit: publishSchema,
+      onSubmit: publishTrackSchema,
     },
     onSubmit: async ({ value }) => {
       if (!audio) {
@@ -141,15 +136,16 @@ export const PublishPanel = ({
           }),
         });
 
-        const presignData = (await presignRes.json()) as
-          | PresignResponse
-          | { error?: string };
-        if (!presignRes.ok || !("trackId" in presignData)) {
+        if (!presignRes.ok) {
           throw new Error(
-            ("error" in presignData && presignData.error) ||
+            await readApiErrorMessage(
+              presignRes,
               "Failed to prepare upload URLs",
+            ),
           );
         }
+        const presignData =
+          (await presignRes.json()) as PresignTrackUploadResponse;
 
         setUploadStage("uploading-audio");
         const audioPutRes = await fetch(presignData.audio.uploadUrl, {
@@ -197,20 +193,21 @@ export const PublishPanel = ({
           }),
         });
 
-        const saveData = (await saveRes.json()) as
-          | { track: Track }
-          | { error?: string };
-        if (!saveRes.ok || !("track" in saveData)) {
+        if (!saveRes.ok) {
           throw new Error(
-            ("error" in saveData && saveData.error) ||
-              "Failed to save track metadata",
+            await readApiErrorMessage(saveRes, "Failed to save track metadata"),
           );
         }
+        const saveData = (await saveRes.json()) as { track: Track };
 
         updateMetadata({
           title: value.title.trim(),
           artist: value.artist.trim(),
         });
+        void queryClient.invalidateQueries({
+          queryKey: STUDIO_TRACKS_QUERY_KEY,
+        });
+        void queryClient.invalidateQueries({ queryKey: ["published-tracks"] });
         setUploadedTrack(saveData.track);
         setUploadStage("done");
         toast.success(
@@ -227,11 +224,6 @@ export const PublishPanel = ({
       }
     },
   });
-
-  const handleUploadAnother = () => {
-    useRecordingStore.getState().reset();
-    useAudioStore.getState().reset();
-  };
 
   if (uploadStage === "done" && uploadedTrack) {
     return (
@@ -257,9 +249,13 @@ export const PublishPanel = ({
           <p className="pt-1 text-foreground/80">{uploadedTrack.description}</p>
         </div>
 
-        <Button className="w-full" onClick={handleUploadAnother}>
-          <Plus className="size-4" />
-          Upload Another Song
+        <Button
+          nativeButton={false}
+          className="w-full"
+          render={<Link href="/studio" />}
+        >
+          <ArrowLeft data-icon="inline-start" className="size-4" />
+          Back to Studio
         </Button>
       </aside>
     );
@@ -337,7 +333,7 @@ export const PublishPanel = ({
                     id={field.name}
                     name={field.name}
                     rows={4}
-                    placeholder="Describe the vibe or signature moves..."
+                    placeholder="Describe the vibe or Key Poses..."
                     value={field.state.value}
                     onBlur={field.handleBlur}
                     onChange={(e) => field.handleChange(e.target.value)}

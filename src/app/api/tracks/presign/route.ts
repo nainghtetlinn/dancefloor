@@ -1,6 +1,14 @@
+import { count, eq } from "drizzle-orm";
 import { z } from "zod";
+import { db } from "@/db";
+import { tracks } from "@/db/schema";
 import { auth } from "@/lib/auth/server";
-import { createPresignedPutUrl } from "@/lib/storage";
+import { storage } from "@/lib/storage";
+import {
+  CREATOR_TRACK_LIMIT,
+  isAdminUser,
+  TRACK_LIMIT_REACHED_MESSAGE,
+} from "@/lib/track-quota";
 import { presignTrackUploadSchema } from "@/schemas/track";
 
 function sanitizeAudioExtension(fileName: string): string {
@@ -36,17 +44,31 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isAdminUser(session.user)) {
+      const [row] = await db
+        .select({ count: count() })
+        .from(tracks)
+        .where(eq(tracks.createdBy, session.user.id));
+
+      if ((row?.count ?? 0) >= CREATOR_TRACK_LIMIT) {
+        return Response.json(
+          { error: TRACK_LIMIT_REACHED_MESSAGE },
+          { status: 403 },
+        );
+      }
+    }
+
     const trackId = crypto.randomUUID();
     const ext = sanitizeAudioExtension(audioFileName);
     const audioKey = `tracks/${trackId}/audio.${ext}`;
     const choreographyKey = `tracks/${trackId}/choreography.json`;
 
     const [audioPresign, choreographyPresign] = await Promise.all([
-      createPresignedPutUrl({
+      storage.createPresignedPutUrl({
         key: audioKey,
         contentType: audioContentType,
       }),
-      createPresignedPutUrl({
+      storage.createPresignedPutUrl({
         key: choreographyKey,
         contentType: "application/json",
       }),

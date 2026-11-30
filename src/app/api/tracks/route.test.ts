@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { afterEach, before, mock } from "node:test";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 
 let db: typeof import("@/db")["db"];
 let auth: typeof import("@/lib/auth/server")["auth"];
@@ -117,9 +118,68 @@ test("POST /api/tracks returns 400 for invalid payload", async () => {
   assert.ok(body.details.id);
 });
 
-test("POST /api/tracks inserts track and returns 201", async () => {
+test("POST /api/tracks inserts track atomically for non-admin Creator under 3-Track limit and returns 201", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "creator-1", role: "user" } },
+  }));
+
+  let builtQuery: unknown;
+  mock.method(db, "insert", () => ({
+    select: (builder: (qb: QueryBuilder) => unknown) => {
+      builtQuery = builder(new QueryBuilder());
+      return {
+        returning: async () => [
+          { ...VALID_TRACK_PAYLOAD, createdBy: "creator-1" },
+        ],
+      };
+    },
+  }));
+
+  const request = new Request("http://localhost/api/tracks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(VALID_TRACK_PAYLOAD),
+  });
+
+  const response = await POST(request);
+  assert.equal(response.status, 201);
+  assert.ok(builtQuery);
+
+  const body = (await response.json()) as { track: Record<string, unknown> };
+  assert.equal(body.track.id, VALID_TRACK_PAYLOAD.id);
+  assert.equal(body.track.createdBy, "creator-1");
+});
+
+test("POST /api/tracks returns 403 when non-admin Creator is at 3-Track limit", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "creator-1", role: "user" } },
+  }));
+
+  mock.method(db, "insert", () => ({
+    select: (builder: (qb: QueryBuilder) => unknown) => {
+      builder(new QueryBuilder());
+      return {
+        returning: async () => [],
+      };
+    },
+  }));
+
+  const request = new Request("http://localhost/api/tracks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(VALID_TRACK_PAYLOAD),
+  });
+
+  const response = await POST(request);
+  assert.equal(response.status, 403);
+
+  const body = (await response.json()) as { error: string };
+  assert.match(body.error, /limit/i);
+});
+
+test("POST /api/tracks exempts Admins from the 3-Track limit and returns 201", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const captured: Record<string, unknown>[] = [];
@@ -143,5 +203,5 @@ test("POST /api/tracks inserts track and returns 201", async () => {
 
   const body = (await response.json()) as { track: Record<string, unknown> };
   assert.equal(body.track.id, VALID_TRACK_PAYLOAD.id);
-  assert.equal(captured[0]?.createdBy, "creator-1");
+  assert.equal(captured[0]?.createdBy, "admin-1");
 });

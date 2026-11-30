@@ -3,6 +3,9 @@ import type { TrackQuota } from "@/schemas/track";
 /** Maximum number of Tracks a non-admin Creator may own (draft + published). */
 export const CREATOR_TRACK_LIMIT = 3;
 
+export const TRACK_LIMIT_REACHED_MESSAGE =
+  "Track limit reached. Delete an existing Track to create a new one.";
+
 /**
  * Returns true when the authenticated user holds the `admin` role.
  * Includes optional `id` so Better Auth's `session.user` satisfies structural

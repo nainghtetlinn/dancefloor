@@ -1,48 +1,19 @@
-"use client";
+import type { Metadata } from "next";
 
-import { AudioUploadCard } from "./_components/audio-upload-card";
-import { Editor } from "./_components/editor";
-import { Preview } from "./_components/preview";
-import { Recorder } from "./_components/recorder";
-import { Waveform } from "./_components/waveform";
-import { useAudioStore } from "./_lib/useAudioStore";
-import { useRecordingStore } from "./_lib/useRecordingStore";
-
-const Page = () => {
-  const audio = useAudioStore((s) => s.audio);
-  const recordedTake = useRecordingStore((s) => s.take);
-  const stage = useRecordingStore((s) => s.stage);
-
-  if (!audio)
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <AudioUploadCard />
-      </div>
-    );
-
-  return (
-    <div className="mx-auto px-2 2xl:container lg:px-4">
-      <div className="flex h-screen flex-col gap-2 pt-12 pb-4">
-        <section className="shrink-0">
-          <Waveform />
-        </section>
-
-        {!recordedTake ? (
-          <section className="flex-1">
-            <Recorder />
-          </section>
-        ) : stage === "preview" ? (
-          <section className="pb-4">
-            <Preview />
-          </section>
-        ) : (
-          <section className="pb-4">
-            <Editor />
-          </section>
-        )}
-      </div>
-    </div>
-  );
+export const metadata: Metadata = {
+  title: "Admin | Dancefloor",
+  description: "Moderate Dancefloor Tracks across all Creators.",
 };
 
-export default Page;
+export default function AdminPage() {
+  return (
+    <div className="mx-auto w-full px-4 py-8 2xl:container lg:px-6">
+      <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
+        Admin Moderation
+      </h1>
+      <p className="mt-1 text-muted-foreground text-sm">
+        Platform Track moderation workspace.
+      </p>
+    </div>
+  );
+}

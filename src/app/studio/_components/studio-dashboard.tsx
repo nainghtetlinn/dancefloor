@@ -21,30 +21,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { TrackStatus } from "@/db/schema";
 import { deriveTrackQuota } from "@/lib/track-quota";
 import type { StudioTrack, StudioTracksResponse } from "@/schemas/track";
+import {
+  fetchStudioTracks,
+  readApiErrorMessage,
+  STUDIO_TRACKS_QUERY_KEY,
+} from "../_lib/studio-tracks";
 import { StudioTrackCard } from "./studio-track-card";
 
-const STUDIO_TRACKS_QUERY_KEY = ["studio-tracks"] as const;
 const SKELETON_IDS = ["skeleton-1", "skeleton-2", "skeleton-3"] as const;
-
-async function readErrorMessage(
-  response: Response,
-  fallback: string,
-): Promise<string> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-  return body?.error ?? fallback;
-}
-
-async function fetchStudioTracks(): Promise<StudioTracksResponse> {
-  const response = await fetch("/api/studio/tracks");
-  if (!response.ok) {
-    throw new Error(
-      await readErrorMessage(response, "Failed to load your Tracks"),
-    );
-  }
-  return (await response.json()) as StudioTracksResponse;
-}
 
 async function updateTrackStatus(params: {
   id: string;
@@ -58,7 +42,7 @@ async function updateTrackStatus(params: {
 
   if (!response.ok) {
     throw new Error(
-      await readErrorMessage(response, "Failed to update Track status"),
+      await readApiErrorMessage(response, "Failed to update Track status"),
     );
   }
 
@@ -72,7 +56,9 @@ async function deleteTrack(id: string): Promise<void> {
   });
 
   if (!response.ok) {
-    throw new Error(await readErrorMessage(response, "Failed to delete Track"));
+    throw new Error(
+      await readApiErrorMessage(response, "Failed to delete Track"),
+    );
   }
 }
 

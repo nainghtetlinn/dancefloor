@@ -165,11 +165,16 @@ export const useRecorder = ({
 
   useEffect(() => {
     return () => {
-      stopRecording();
+      const recordingStatus = useRecordingStore.getState().status;
+      if (recordingStatus === "recording") {
+        stopRecording();
+      } else if (recordingStatus === "countdown") {
+        cancelRecording();
+      }
       stopDetection();
       disableWebcam();
     };
-  }, [stopRecording, stopDetection, disableWebcam]);
+  }, [stopRecording, cancelRecording, stopDetection, disableWebcam]);
 
   return {
     videoRef,

@@ -29,6 +29,18 @@ export const presignTrackUploadSchema = z.object({
   audioContentType: z.string().trim().min(1).max(120),
 });
 
+export const presignTrackAssetSchema = z.object({
+  key: z.string().trim().min(1),
+  uploadUrl: z.url(),
+  publicUrl: z.url(),
+});
+
+export const presignTrackUploadResponseSchema = z.object({
+  trackId: trackIdSchema,
+  audio: presignTrackAssetSchema,
+  choreography: presignTrackAssetSchema,
+});
+
 export const publishedTrackSchema = z.object({
   id: trackIdSchema,
   title: z.string(),
@@ -62,6 +74,9 @@ export const studioTracksResponseSchema = z.object({
 export type PublishTrackInput = z.infer<typeof publishTrackSchema>;
 export type CreateTrackInput = z.infer<typeof createTrackSchema>;
 export type PresignTrackUploadInput = z.infer<typeof presignTrackUploadSchema>;
+export type PresignTrackUploadResponse = z.infer<
+  typeof presignTrackUploadResponseSchema
+>;
 export type PublishedTrack = z.infer<typeof publishedTrackSchema>;
 export type StudioTrack = z.infer<typeof studioTrackSchema>;
 export type UpdateTrackStatusInput = z.infer<typeof updateTrackStatusSchema>;
