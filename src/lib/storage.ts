@@ -1,4 +1,8 @@
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 interface StorageConfig {
@@ -89,3 +93,60 @@ export async function createPresignedPutUrl(params: {
     publicUrl: getPublicObjectUrl(params.key),
   };
 }
+
+function isMissingObjectError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as {
+    name?: string;
+    Code?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  return (
+    record.name === "NoSuchKey" ||
+    record.Code === "NoSuchKey" ||
+    record.$metadata?.httpStatusCode === 404
+  );
+}
+
+/**
+ * Deletes a single object from S3 storage, treating missing keys idempotently.
+ */
+export async function deleteObject(key: string): Promise<void> {
+  const normalizedKey = key.replace(/^\/+/, "");
+  if (!normalizedKey) return;
+
+  const config = getStorageConfig();
+  const client = getS3Client(config);
+
+  try {
+    await client.send(
+      new DeleteObjectCommand({
+        Bucket: config.bucket,
+        Key: normalizedKey,
+      }),
+    );
+  } catch (error) {
+    if (isMissingObjectError(error)) return;
+    throw error;
+  }
+}
+
+/**
+ * Deletes both the audio and choreography S3 objects for a Track.
+ */
+export async function deleteTrackObjects(keys: {
+  audioKey: string;
+  choreographyKey: string;
+}): Promise<void> {
+  await Promise.all([
+    deleteObject(keys.audioKey),
+    deleteObject(keys.choreographyKey),
+  ]);
+}
+
+export const storage = {
+  getPublicObjectUrl,
+  createPresignedPutUrl,
+  deleteObject,
+  deleteTrackObjects,
+};

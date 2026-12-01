@@ -13,11 +13,11 @@ export interface SettingsData {
   musicVolume: number;
   sfxVolume: number;
   muted: boolean;
-  avLatencyOffset: number;
 
   // Graphics / Performance
   moveNetModel: "lightning" | "thunder" | null;
   threshold: number;
+  targetFps: number;
 }
 
 export interface SettingsActions {
@@ -40,9 +40,9 @@ export const DEFAULT_SETTINGS: Readonly<SettingsData> = {
   musicVolume: 80,
   sfxVolume: 60,
   muted: false,
-  avLatencyOffset: 0,
   moveNetModel: null,
   threshold: 0.3,
+  targetFps: 30,
 };
 
 export const useSettingsStore = create<SettingsStore>()(
@@ -69,7 +69,6 @@ export const useSettingsStore = create<SettingsStore>()(
           musicVolume: state.musicVolume,
           sfxVolume: state.sfxVolume,
           muted: state.muted,
-          avLatencyOffset: state.avLatencyOffset,
           moveNetModel: state.moveNetModel,
         } as Partial<SettingsData>;
       },

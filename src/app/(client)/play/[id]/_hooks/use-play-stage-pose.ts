@@ -1,0 +1,228 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  type Keypoints,
+  type ModelVariant,
+  useMoveNetStore,
+} from "@/stores/useMoveNetStore";
+import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useWebcamStore } from "@/stores/useWebcamStore";
+import {
+  type PlayStageCameraMode,
+  resolveMoveNetVariant,
+  resolvePlayStageCameraMode,
+} from "../_lib/play-stage-session";
+import {
+  createPoseDetectionGate,
+  type PoseDetectionGate,
+} from "../_lib/pose-detection-gate";
+
+async function prepareCameraAndModel(
+  cameraDeviceId: string | null,
+  moveNetModel: ModelVariant | null,
+): Promise<void> {
+  const variant = resolveMoveNetVariant(moveNetModel);
+  await Promise.allSettled([
+    useWebcamStore.getState().enableWebcam(cameraDeviceId ?? undefined, {
+      useSelectedFallback: false,
+    }),
+    useMoveNetStore.getState().loadModel(variant),
+  ]);
+}
+
+/**
+ * Prepares the Player's persisted webcam device and MoveNet model into a hidden
+ * inline video pipeline, cleans up the stream on unmount, and handles Practice Mode
+ * fallback & retry.
+ */
+export function usePlayStagePose() {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const isMountedRef = useRef(true);
+  const detectionGateRef = useRef<PoseDetectionGate>(createPoseDetectionGate());
+  const cameraModeRef = useRef<PlayStageCameraMode>("preparing");
+  const [cameraSetupSettled, setCameraSetupSettled] = useState(false);
+  const [modelSetupSettled, setModelSetupSettled] = useState(false);
+  const poseSetupSettled = cameraSetupSettled && modelSetupSettled;
+  const [isRetryingCamera, setIsRetryingCamera] = useState(false);
+  const [settingsHydrated, setSettingsHydrated] = useState(() =>
+    useSettingsStore.persist.hasHydrated(),
+  );
+
+  const cameraDeviceId = useSettingsStore((state) => state.cameraDeviceId);
+  const moveNetModel = useSettingsStore((state) => state.moveNetModel);
+  const webcamStream = useWebcamStore((state) => state.stream);
+  const isWebcamEnabled = useWebcamStore((state) => state.isEnabled);
+  const isModelReady = useMoveNetStore((state) => state.isReady);
+  const loadedModelType = useMoveNetStore((state) => state.modelType);
+
+  useEffect(() => {
+    if (settingsHydrated) return;
+    return useSettingsStore.persist.onFinishHydration(() => {
+      setSettingsHydrated(true);
+    });
+  }, [settingsHydrated]);
+
+  useEffect(() => {
+    if (!settingsHydrated) return;
+    let cancelled = false;
+    const variant = resolveMoveNetVariant(moveNetModel);
+
+    void (async () => {
+      try {
+        await useWebcamStore
+          .getState()
+          .enableWebcam(cameraDeviceId ?? undefined, {
+            useSelectedFallback: false,
+          });
+      } catch {
+        // Fallback to Practice Mode handled via store state
+      } finally {
+        if (!cancelled && isMountedRef.current) {
+          setCameraSetupSettled(true);
+        }
+      }
+    })();
+
+    void (async () => {
+      try {
+        await useMoveNetStore.getState().loadModel(variant);
+      } catch {
+        // Fallback to Practice Mode handled via store state
+      } finally {
+        if (!cancelled && isMountedRef.current) {
+          setModelSetupSettled(true);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsHydrated, cameraDeviceId, moveNetModel]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    video.srcObject = webcamStream;
+    if (!webcamStream) return;
+
+    void video.play().catch(() => {});
+
+    const handleVideoTrackEnded = () => {
+      useWebcamStore.getState().disableWebcam();
+    };
+
+    const videoTracks = webcamStream.getVideoTracks();
+    for (const videoTrack of videoTracks) {
+      videoTrack.addEventListener("ended", handleVideoTrackEnded);
+    }
+
+    return () => {
+      for (const videoTrack of videoTracks) {
+        videoTrack.removeEventListener("ended", handleVideoTrackEnded);
+      }
+    };
+  }, [webcamStream]);
+
+  // Reset pose setup state synchronously before Next.js <Activity> hides the route
+  useLayoutEffect(() => {
+    return () => {
+      setCameraSetupSettled(false);
+      setModelSetupSettled(false);
+      setIsRetryingCamera(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const video = videoRef.current;
+    return () => {
+      isMountedRef.current = false;
+      if (video) {
+        video.srcObject = null;
+      }
+      useWebcamStore.getState().disableWebcam();
+    };
+  }, []);
+
+  const handleRetryCamera = useCallback(async () => {
+    if (isRetryingCamera) return;
+    setIsRetryingCamera(true);
+    try {
+      const {
+        cameraDeviceId: persistedCameraId,
+        moveNetModel: persistedModel,
+      } = useSettingsStore.getState();
+      await prepareCameraAndModel(persistedCameraId, persistedModel);
+      if (isMountedRef.current) {
+        setCameraSetupSettled(true);
+        setModelSetupSettled(true);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsRetryingCamera(false);
+      }
+    }
+  }, [isRetryingCamera]);
+
+  const targetModelVariant = resolveMoveNetVariant(moveNetModel);
+  const cameraMode = resolvePlayStageCameraMode({
+    setupSettled: poseSetupSettled,
+    hasStream: webcamStream !== null,
+    isWebcamEnabled,
+    isModelReady: isModelReady && loadedModelType === targetModelVariant,
+  });
+  cameraModeRef.current = cameraMode;
+
+  const resetPoseDetectionGuards = useCallback(() => {
+    detectionGateRef.current.halt();
+  }, []);
+
+  const getPendingDetectionSampleTime = useCallback(() => {
+    return detectionGateRef.current.getPendingSampleTime();
+  }, []);
+
+  const triggerPoseDetection = useCallback(
+    (sampleTime: number, onResult: (keypoints: Keypoints | null) => void) => {
+      if (cameraModeRef.current !== "ready") {
+        return;
+      }
+
+      const video = videoRef.current;
+      if (!video || video.readyState < 2) {
+        return;
+      }
+
+      detectionGateRef.current.trigger({
+        sampleTime,
+        videoTime: video.currentTime,
+        detect: () => useMoveNetStore.getState().detectFrame(video),
+        isActive: () =>
+          isMountedRef.current && cameraModeRef.current === "ready",
+        onResult,
+      });
+    },
+    [],
+  );
+
+  return {
+    videoRef,
+    poseSetupSettled,
+    cameraSetupSettled,
+    modelSetupSettled,
+    cameraMode,
+    isRetryingCamera,
+    handleRetryCamera,
+    triggerPoseDetection,
+    resetPoseDetectionGuards,
+    getPendingDetectionSampleTime,
+  };
+}

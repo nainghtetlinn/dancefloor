@@ -2,20 +2,22 @@
 
 import { getSafeRedirectTo } from "@better-auth-ui/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ThemeProvider } from "next-themes";
-import { useState } from "react";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { authClient } from "@/lib/auth/client";
 
+const queryClient = new QueryClient();
+
 export function Providers({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
+      <ReactQueryDevtools initialIsOpen={false} />
       <AuthProvider
         authClient={authClient}
         emailAndPassword={{ requireEmailVerification: false }} // match your branch's setting

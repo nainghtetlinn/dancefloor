@@ -1,8 +1,9 @@
 export { cn } from "cn";
 
-export function formatTime(seconds: number) {
-  if (Number.isNaN(seconds) || seconds < 0) return "0:00";
-  const minutes = Math.floor(seconds / 60);
-  const secondsRemainder = Math.floor(seconds % 60);
-  return `${minutes}:${secondsRemainder.toString().padStart(2, "0")}`;
+export function formatDuration(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
+  const totalSeconds = Math.floor(seconds);
+  const minutes = Math.floor(totalSeconds / 60);
+  const remainder = totalSeconds % 60;
+  return `${minutes.toString().padStart(2, "0")}:${remainder.toString().padStart(2, "0")}`;
 }

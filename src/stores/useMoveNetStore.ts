@@ -56,6 +56,18 @@ interface CropCache {
 }
 
 let cropCache: CropCache | null = null;
+let pendingLoad: {
+  id: number;
+  type: ModelVariant;
+  promise: Promise<void>;
+} | null = null;
+let nextLoadId = 0;
+
+function clearPendingLoad(id: number): void {
+  if (pendingLoad?.id === id) {
+    pendingLoad = null;
+  }
+}
 
 function getOrUpdateCropCache(w: number, h: number): CropCache {
   if (cropCache && cropCache.w === w && cropCache.h === h) {
@@ -88,11 +100,18 @@ export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
   ...DEFAULT_VALUES,
 
   loadModel: async (targetType) => {
-    const { detector: oldDetector, modelType, isLoading } = get();
+    while (pendingLoad) {
+      if (pendingLoad.type === targetType) {
+        return pendingLoad.promise;
+      }
+      await pendingLoad.promise.catch(() => {});
+    }
 
-    if (isLoading || (oldDetector && modelType === targetType)) return;
+    const { detector: oldDetector, modelType, isReady } = get();
+    if (oldDetector && modelType === targetType && isReady) return;
 
     const config = MODEL_CONFIGS[targetType];
+    const loadId = ++nextLoadId;
 
     set({
       isLoading: true,
@@ -101,41 +120,52 @@ export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
       modelType: targetType,
     });
 
-    try {
-      if (tf.getBackend() !== "webgl") {
-        await tf.setBackend("webgl");
+    const loadPromise = (async () => {
+      try {
+        if (tf.getBackend() !== "webgl") {
+          await tf.setBackend("webgl");
+        }
+        await tf.ready();
+
+        if (oldDetector) {
+          oldDetector.dispose();
+        }
+
+        const newDetector = await tf.loadGraphModel(config.uri);
+
+        const warm = tf.tidy(() => {
+          const dummy = tf.zeros([1, config.dim, config.dim, 3], "int32");
+          return newDetector.execute(dummy) as tf.Tensor;
+        });
+        try {
+          await warm.data();
+        } finally {
+          tf.dispose(warm);
+        }
+
+        set({
+          detector: newDetector,
+          isLoading: false,
+          isReady: true,
+        });
+
+        console.log("Model loaded:", targetType);
+      } catch (err) {
+        console.error("Model failed to load:", err);
+        set({
+          detector: null,
+          isLoading: false,
+          isReady: false,
+          error:
+            err instanceof Error ? err.message : "Failed to load MoveNet model",
+        });
+      } finally {
+        clearPendingLoad(loadId);
       }
-      await tf.ready();
+    })();
 
-      if (oldDetector) {
-        oldDetector.dispose();
-      }
-
-      const newDetector = await tf.loadGraphModel(config.uri);
-
-      const warm = tf.tidy(() => {
-        const dummy = tf.zeros([1, config.dim, config.dim, 3], "int32");
-        return newDetector.execute(dummy) as tf.Tensor;
-      });
-      await warm.data();
-      warm.dispose();
-
-      set({
-        detector: newDetector,
-        isLoading: false,
-        isReady: true,
-      });
-
-      console.log("Model loaded:", targetType);
-    } catch (err) {
-      console.error("Model failed to load:", err);
-      set({
-        detector: null,
-        isLoading: false,
-        error:
-          err instanceof Error ? err.message : "Failed to load MoveNet model",
-      });
-    }
+    pendingLoad = { id: loadId, type: targetType, promise: loadPromise };
+    return loadPromise;
   },
 
   detectFrame: async (video) => {
@@ -162,7 +192,12 @@ export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
         return detector.execute(cropped) as tf.Tensor;
       });
 
-      const data = await output.data();
+      let data: Float32Array | Int32Array | Uint8Array;
+      try {
+        data = await output.data();
+      } finally {
+        tf.dispose(output);
+      }
 
       const [y1, x1, y2, x2] = box;
       const boxH = y2 - y1;

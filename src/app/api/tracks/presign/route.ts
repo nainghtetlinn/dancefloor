@@ -1,11 +1,15 @@
+import { count, eq } from "drizzle-orm";
 import { z } from "zod";
+import { db } from "@/db";
+import { tracks } from "@/db/schema";
 import { auth } from "@/lib/auth/server";
-import { createPresignedPutUrl } from "@/lib/storage";
-
-const presignSchema = z.object({
-  audioFileName: z.string().trim().min(1).max(255),
-  audioContentType: z.string().trim().min(1).max(120),
-});
+import { storage } from "@/lib/storage";
+import {
+  CREATOR_TRACK_LIMIT,
+  isAdminUser,
+  TRACK_LIMIT_REACHED_MESSAGE,
+} from "@/lib/track-quota";
+import { presignTrackUploadSchema } from "@/schemas/track";
 
 function sanitizeAudioExtension(fileName: string): string {
   const match = fileName.toLowerCase().match(/\.([a-z0-9]{1,8})$/);
@@ -21,12 +25,12 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json().catch(() => null);
-    const parsed = presignSchema.safeParse(body);
+    const parsed = presignTrackUploadSchema.safeParse(body);
     if (!parsed.success) {
       return Response.json(
         {
           error: "Invalid presign payload",
-          details: parsed.error.flatten().fieldErrors,
+          details: z.flattenError(parsed.error).fieldErrors,
         },
         { status: 400 },
       );
@@ -40,17 +44,31 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isAdminUser(session.user)) {
+      const [row] = await db
+        .select({ count: count() })
+        .from(tracks)
+        .where(eq(tracks.createdBy, session.user.id));
+
+      if ((row?.count ?? 0) >= CREATOR_TRACK_LIMIT) {
+        return Response.json(
+          { error: TRACK_LIMIT_REACHED_MESSAGE },
+          { status: 403 },
+        );
+      }
+    }
+
     const trackId = crypto.randomUUID();
     const ext = sanitizeAudioExtension(audioFileName);
     const audioKey = `tracks/${trackId}/audio.${ext}`;
     const choreographyKey = `tracks/${trackId}/choreography.json`;
 
     const [audioPresign, choreographyPresign] = await Promise.all([
-      createPresignedPutUrl({
+      storage.createPresignedPutUrl({
         key: audioKey,
         contentType: audioContentType,
       }),
-      createPresignedPutUrl({
+      storage.createPresignedPutUrl({
         key: choreographyKey,
         contentType: "application/json",
       }),

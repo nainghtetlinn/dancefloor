@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { KeyPose, RecordedFrame } from "@/app/admin/lib/useRecordingStore";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   CHOREOGRAPHY_VERSION,
+  computeKeyPoseCueTransform,
+  computePlayStageLayout,
   getActiveKeyPoseCues,
+  getChoreographyEndTime,
   interpolateFrameAtTime,
+  type KeyPose,
+  parseChoreographyExport,
   prepareChoreographyExport,
+  type RecordedFrame,
+  resolvePlaybackTick,
+  resolvePublishTrackDuration,
+  resolveTrackDuration,
 } from "./choreography";
 
 function makeKeypoints(
@@ -157,4 +165,362 @@ test("prepareChoreographyExport binarizes scores to 0/1, bakes mirror, and syncs
   assert.equal(exported.keyPoses[0].keypoints[0][2], 1);
   assert.ok(Math.abs(exported.keyPoses[0].keypoints[0][1] - 0.9) < 1e-6);
   assert.equal(exported.keyPoses[0].keypoints[1][2], 0);
+});
+
+test("parseChoreographyExport accepts valid v1 payloads", () => {
+  const validPayload = {
+    version: 1,
+    frames: [
+      { audioTimestamp: 0, keypoints: makeKeypoints({ 0: [0.2, 0.5, 1] }) },
+      { audioTimestamp: 0.5, keypoints: makeKeypoints({ 0: [0.3, 0.5, 1] }) },
+    ],
+    keyPoses: [
+      {
+        frameIndex: 1,
+        audioTimestamp: 0.5,
+        keypoints: makeKeypoints({ 0: [0.3, 0.5, 1] }),
+      },
+    ],
+  };
+
+  const parsed = parseChoreographyExport(validPayload);
+  assert.equal(parsed.version, 1);
+  assert.equal(parsed.frames.length, 2);
+  assert.equal(parsed.keyPoses.length, 1);
+  assert.deepEqual(parsed.frames[0].keypoints[0], [0.2, 0.5, 1]);
+});
+
+test("parseChoreographyExport rejects malformed or unsupported payloads", () => {
+  const invalidPayloads: unknown[] = [
+    null,
+    "not-an-object",
+    {},
+    { version: 2, frames: [], keyPoses: [] },
+    { version: 1, frames: "bad", keyPoses: [] },
+    { version: 1, frames: [], keyPoses: "bad" },
+    {
+      version: 1,
+      frames: [{ audioTimestamp: -1, keypoints: makeKeypoints() }],
+      keyPoses: [],
+    },
+    {
+      version: 1,
+      frames: [{ audioTimestamp: 0, keypoints: [[0.5, 0.5, 1]] }],
+      keyPoses: [],
+    },
+    {
+      version: 1,
+      frames: [{ audioTimestamp: 0, keypoints: makeKeypoints() }],
+      keyPoses: [
+        { frameIndex: -1, audioTimestamp: 0, keypoints: makeKeypoints() },
+      ],
+    },
+    {
+      version: 1,
+      frames: [
+        {
+          audioTimestamp: Number.NaN,
+          keypoints: makeKeypoints(),
+        },
+      ],
+      keyPoses: [],
+    },
+  ];
+
+  for (const payload of invalidPayloads) {
+    assert.throws(() => parseChoreographyExport(payload), Error);
+  }
+});
+
+test("computePlayStageLayout enforces non-overlapping Main Stage and bottom-right Cue Lane", () => {
+  const layout = computePlayStageLayout(800, 520);
+
+  assert.ok(layout.mainStage.bottom <= layout.cueLane.top);
+  assert.ok(layout.poseBox.bottom <= layout.mainStage.bottom);
+  assert.ok(layout.poseBox.top >= layout.mainStage.top);
+  assert.ok(layout.cueLane.left >= layout.width * 0.5);
+  assert.equal(layout.cueLane.right, layout.width);
+  assert.equal(layout.cueLane.bottom, layout.height);
+  assert.equal(layout.hitZoneCenterX, Math.round(layout.width * 0.75));
+  assert.ok(
+    layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,
+  );
+  assert.ok(
+    layout.hitZoneRadius > 0 &&
+      layout.hitZoneRadius < layout.cuePoseHeight * 0.45,
+  );
+  assert.ok(
+    layout.hitZoneRadius > 0 &&
+      layout.hitZoneRadius < layout.cuePoseHeight * 0.45,
+  );
+  assert.ok(layout.cueStartCenterX > layout.hitZoneCenterX);
+  assert.ok(layout.cueStartCenterX <= layout.cueLane.right);
+  assert.ok(layout.cuePoseHeight * 1.32 <= layout.cueLane.height);
+});
+
+test("computePlayStageLayout places Hit-Zone at 75% on desktop and 50% on smaller viewports", () => {
+  const desktop = computePlayStageLayout(1440, 760);
+  assert.equal(desktop.hitZoneCenterX, Math.round(1440 * 0.75));
+
+  const tabletBoundary = computePlayStageLayout(768, 1024);
+  assert.equal(tabletBoundary.hitZoneCenterX, Math.round(768 * 0.75));
+  assert.ok(tabletBoundary.cueStartCenterX > tabletBoundary.hitZoneCenterX);
+
+  const mobile = computePlayStageLayout(767, 900);
+  assert.equal(mobile.hitZoneCenterX, Math.round(767 * 0.5));
+});
+
+test("computePlayStageLayout preserves non-overlapping bounds across full-viewport aspect ratios", () => {
+  const viewports = [
+    { label: "widescreen desktop", width: 1440, height: 760 },
+    { label: "compact height", width: 1024, height: 420 },
+    { label: "tall tablet boundary", width: 768, height: 1024 },
+    { label: "narrow portrait", width: 360, height: 680 },
+  ];
+
+  for (const vp of viewports) {
+    const layout = computePlayStageLayout(vp.width, vp.height);
+    assert.ok(
+      layout.mainStage.bottom <= layout.cueLane.top,
+      `${vp.label}: mainStage overlaps cueLane`,
+    );
+    assert.ok(
+      layout.poseBox.width <= vp.width &&
+        layout.poseBox.height <= layout.mainStage.height,
+      `${vp.label}: poseBox exceeds mainStage`,
+    );
+    const poseAspect = layout.poseBox.width / layout.poseBox.height;
+    assert.ok(
+      Math.abs(poseAspect - 4 / 3) < 0.02,
+      `${vp.label}: poseBox aspect ratio ${poseAspect} is not 4:3`,
+    );
+    assert.ok(
+      layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,
+      `${vp.label}: hitZone overflows cueLane left`,
+    );
+    assert.ok(
+      layout.cueStartCenterX > layout.hitZoneCenterX &&
+        layout.cueStartCenterX <= layout.cueLane.right,
+      `${vp.label}: cueStartCenterX out of cueLane travel bounds`,
+    );
+    assert.ok(
+      layout.cuePoseHeight * 1.32 <= layout.cueLane.height,
+      `${vp.label}: scaled exit cue exceeds cueLane height`,
+    );
+  }
+
+  const empty = computePlayStageLayout(0, 0);
+  assert.equal(empty.width, 0);
+  assert.equal(empty.height, 0);
+  assert.equal(empty.mainStage.height, 0);
+  assert.equal(empty.cueLane.height, 0);
+});
+
+test("computeKeyPoseCueTransform bounds enter/exit scale, alpha, and right-to-left travel", () => {
+  const layout = computePlayStageLayout(800, 520);
+  const pose: KeyPose = {
+    frameIndex: 1,
+    audioTimestamp: 5.0,
+    keypoints: makeKeypoints(),
+  };
+
+  const atStart = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 2.5, progress: 0, exitProgress: 0 },
+    layout,
+  );
+  assert.equal(atStart.centerX, layout.cueStartCenterX);
+  assert.ok(Math.abs(atStart.scale - 0.8) < 1e-6);
+  assert.equal(atStart.alpha, 0);
+  assert.equal(atStart.isExiting, false);
+  assert.equal(atStart.hitPulse, 0);
+
+  const midLeadIn = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 1.25, progress: 0.5, exitProgress: 0 },
+    layout,
+  );
+  assert.ok(
+    Math.abs(
+      midLeadIn.centerX -
+        (layout.cueStartCenterX + layout.hitZoneCenterX) * 0.5,
+    ) < 1e-6,
+  );
+  assert.equal(midLeadIn.scale, 1);
+  assert.equal(midLeadIn.alpha, 1);
+  assert.equal(midLeadIn.hitPulse, 0);
+
+  const atHit = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 0, progress: 1, exitProgress: 0 },
+    layout,
+  );
+  assert.equal(atHit.centerX, layout.hitZoneCenterX);
+  assert.equal(atHit.scale, 1);
+  assert.equal(atHit.alpha, 1);
+  assert.equal(atHit.hitPulse, 1);
+
+  const midExit = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: -0.175, progress: 1, exitProgress: 0.5 },
+    layout,
+  );
+  assert.equal(midExit.isExiting, true);
+  assert.ok(midExit.scale > 1 && midExit.scale < 1.32);
+  assert.ok(midExit.alpha > 0 && midExit.alpha < 1);
+  assert.ok(midExit.hitPulse > 0 && midExit.hitPulse < 1);
+
+  const atEnd = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: -0.35, progress: 1, exitProgress: 1 },
+    layout,
+  );
+  assert.ok(Math.abs(atEnd.scale - 1.32) < 1e-6);
+  assert.equal(atEnd.alpha, 0);
+  assert.equal(atEnd.hitPulse, 0);
+
+  // Out-of-range inputs remain bounded
+  const clampedLow = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: 5, progress: -1, exitProgress: -0.5 },
+    layout,
+  );
+  assert.ok(clampedLow.scale >= 0.8 && clampedLow.scale <= 1.32);
+  assert.ok(clampedLow.alpha >= 0 && clampedLow.alpha <= 1);
+  assert.ok(clampedLow.hitPulse >= 0 && clampedLow.hitPulse <= 1);
+
+  const clampedHigh = computeKeyPoseCueTransform(
+    { pose, index: 0, timeRemaining: -5, progress: 2, exitProgress: 2 },
+    layout,
+  );
+  assert.ok(clampedHigh.scale >= 0.8 && clampedHigh.scale <= 1.32);
+  assert.ok(clampedHigh.alpha >= 0 && clampedHigh.alpha <= 1);
+  assert.ok(clampedHigh.hitPulse >= 0 && clampedHigh.hitPulse <= 1);
+});
+
+test("getChoreographyEndTime returns last frame timestamp or null when empty", () => {
+  assert.equal(getChoreographyEndTime([]), null);
+
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0, keypoints: makeKeypoints() },
+    { audioTimestamp: 12.4, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(getChoreographyEndTime(frames), 24.85);
+
+  const zeroFrame: RecordedFrame[] = [
+    { audioTimestamp: 0, keypoints: makeKeypoints() },
+  ];
+  assert.equal(getChoreographyEndTime(zeroFrame), 0);
+});
+
+test("resolvePlaybackTick stops and clamps when reaching choreography end time", () => {
+  // Before choreography end: continues playing at current time
+  assert.deepEqual(resolvePlaybackTick(10.5, 24.85), {
+    finished: false,
+    time: 10.5,
+  });
+
+  // At or past choreography end: finishes and clamps to endTime
+  assert.deepEqual(resolvePlaybackTick(24.85, 24.85), {
+    finished: true,
+    time: 24.85,
+  });
+  assert.deepEqual(resolvePlaybackTick(25.12, 24.85), {
+    finished: true,
+    time: 24.85,
+  });
+
+  // Zero-second choreography still finishes at >= 0
+  assert.deepEqual(resolvePlaybackTick(0.016, 0), {
+    finished: true,
+    time: 0,
+  });
+
+  // Empty choreography (null endTime) defers to audio finish
+  assert.deepEqual(resolvePlaybackTick(42.0, null), {
+    finished: false,
+    time: 42.0,
+  });
+});
+
+test("resolveTrackDuration returns choreography end time when shorter than audio", () => {
+  // Choreography ends at 24.85s, audio is 180s — should return 24.85
+  assert.equal(resolveTrackDuration(24.85, 180), 24.85);
+
+  // Choreography at 1s, audio at 60s
+  assert.equal(resolveTrackDuration(1, 60), 1);
+});
+
+test("resolveTrackDuration clamps to decoded audio when choreography exceeds audio", () => {
+  // Choreography end time exceeds decoded audio duration — clamp to audio
+  assert.equal(resolveTrackDuration(200, 180), 180);
+
+  // Equal — still returns audio duration
+  assert.equal(resolveTrackDuration(180, 180), 180);
+});
+
+test("resolveTrackDuration falls back to decoded audio when choreography is null or non-positive", () => {
+  // null choreography end time
+  assert.equal(resolveTrackDuration(null, 180), 180);
+
+  // Zero choreography end time
+  assert.equal(resolveTrackDuration(0, 180), 180);
+
+  // Negative choreography end time
+  assert.equal(resolveTrackDuration(-5, 180), 180);
+
+  // Non-finite choreography end time
+  assert.equal(resolveTrackDuration(Number.NaN, 180), 180);
+  assert.equal(resolveTrackDuration(Number.POSITIVE_INFINITY, 180), 180);
+  assert.equal(resolveTrackDuration(Number.NEGATIVE_INFINITY, 180), 180);
+
+  // Non-positive or non-finite decoded audio duration
+  assert.equal(resolveTrackDuration(10, 0), 0);
+  assert.equal(resolveTrackDuration(10, Number.NaN), 0);
+});
+
+test("resolvePublishTrackDuration returns choreography end time when shorter than audio", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0.5, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 180), 24.85);
+});
+
+test("resolvePublishTrackDuration clamps to audio when choreography exceeds audio", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 200, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 180), 180);
+});
+
+test("resolvePublishTrackDuration falls back to audio duration when choreography end time is missing or invalid", () => {
+  assert.equal(resolvePublishTrackDuration([], 180), 180);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: 0 }], 180), 180);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: -5 }], 180), 180);
+  assert.equal(
+    resolvePublishTrackDuration([{ audioTimestamp: Number.NaN }], 180),
+    180,
+  );
+});
+
+test("resolvePublishTrackDuration uses choreography end time when audio duration is missing or non-positive", () => {
+  const frames: RecordedFrame[] = [
+    { audioTimestamp: 0, keypoints: makeKeypoints() },
+    { audioTimestamp: 24.85, keypoints: makeKeypoints() },
+  ];
+  assert.equal(resolvePublishTrackDuration(frames, 0), 24.85);
+  assert.equal(resolvePublishTrackDuration(frames, -10), 24.85);
+  assert.equal(resolvePublishTrackDuration(frames, Number.NaN), 24.85);
+});
+
+test("resolvePublishTrackDuration returns positive fallback when both choreography and audio durations are non-positive", () => {
+  assert.equal(resolvePublishTrackDuration([], 0), 1);
+  assert.equal(resolvePublishTrackDuration([{ audioTimestamp: 0 }], 0), 1);
+  assert.equal(
+    resolvePublishTrackDuration([{ audioTimestamp: -2 }], Number.NaN),
+    1,
+  );
+  assert.equal(
+    resolvePublishTrackDuration(
+      [{ audioTimestamp: Number.POSITIVE_INFINITY }],
+      0,
+    ),
+    1,
+  );
 });

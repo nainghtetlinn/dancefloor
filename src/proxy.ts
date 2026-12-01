@@ -3,7 +3,14 @@ import { auth } from "@/lib/auth/server";
 
 const neonAuthMiddleware = auth.middleware({
   loginUrl: "/auth/sign-in",
-  publicRoutes: ["/"],
+  publicRoutes: [
+    "/",
+    "/tracks",
+    "/play",
+    "/api/tracks",
+    "/api/studio",
+    "/api/admin",
+  ],
 });
 
 export default async function middleware(request: NextRequest) {
