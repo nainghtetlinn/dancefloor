@@ -2,10 +2,12 @@
 
 import { format } from "date-fns";
 import { Calendar, Trash2, User } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -34,6 +36,29 @@ function formatCreatedDate(createdAt: string): string {
   return format(parsed, "MMM d, yyyy");
 }
 
+function getCreatorInitials(
+  name: string | null,
+  email: string | null,
+): string | null {
+  const trimmedName = name?.trim();
+  if (trimmedName) {
+    const parts = trimmedName.split(/\s+/);
+    const first = parts[0]?.charAt(0) ?? "";
+    const second = parts[1]?.charAt(0) ?? "";
+    if (first && second) {
+      return `${first}${second}`.toUpperCase();
+    }
+    return trimmedName.slice(0, 2).toUpperCase();
+  }
+
+  const trimmedEmail = email?.trim();
+  if (trimmedEmail) {
+    return trimmedEmail.slice(0, 2).toUpperCase();
+  }
+
+  return null;
+}
+
 export function AdminTrackCard({
   track,
   isUpdating,
@@ -52,59 +77,68 @@ export function AdminTrackCard({
   const creatorSecondary =
     track.creator.name && track.creator.email ? track.creator.email : null;
   const isFallbackCreator = !track.creator.name && !track.creator.email;
+  const creatorInitials = getCreatorInitials(
+    track.creator.name,
+    track.creator.email,
+  );
 
   return (
     <Card className="justify-between">
-      <CardHeader>
-        <div className="flex items-center justify-between gap-2">
+      <CardHeader className="border-b">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Avatar aria-hidden="true">
+            <AvatarFallback className="font-medium text-xs">
+              {creatorInitials ?? <User className="size-4" />}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 flex-1">
+            <p
+              className={
+                isFallbackCreator
+                  ? "truncate font-mono text-foreground text-xs"
+                  : "truncate font-medium text-foreground text-sm"
+              }
+              title={creatorPrimary}
+            >
+              {creatorPrimary}
+            </p>
+            {creatorSecondary && (
+              <p
+                className="truncate text-muted-foreground text-xs"
+                title={creatorSecondary}
+              >
+                {creatorSecondary}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <CardAction>
           <Badge variant={isPublished ? "default" : "secondary"}>
             {isPublished ? "Published" : "Draft"}
           </Badge>
-          <div className="flex items-center gap-2 font-mono text-muted-foreground text-xs tabular-nums">
+        </CardAction>
+      </CardHeader>
+
+      <CardContent className="flex flex-1 flex-col justify-between gap-3">
+        <div className="space-y-2">
+          <div className="space-y-0.5">
+            <CardTitle className="text-base">{track.title}</CardTitle>
+            <CardDescription>{track.artist}</CardDescription>
+          </div>
+          <p className="line-clamp-2 text-muted-foreground text-xs leading-relaxed">
+            {track.description}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-muted-foreground text-xs">
+          <div className="flex items-center gap-2 font-mono tabular-nums">
             <span>{formatDuration(track.duration)}</span>
             <span aria-hidden="true">·</span>
             <span>{keyPoseLabel}</span>
           </div>
-        </div>
 
-        <CardTitle className="mt-2 text-base">{track.title}</CardTitle>
-        <CardDescription>{track.artist}</CardDescription>
-      </CardHeader>
-
-      <CardContent className="space-y-3">
-        <p className="line-clamp-2 text-muted-foreground text-xs leading-relaxed">
-          {track.description}
-        </p>
-
-        <div className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-xs">
-          <div className="flex items-start gap-2">
-            <User
-              aria-hidden="true"
-              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-            />
-            <div className="min-w-0">
-              <p
-                className={
-                  isFallbackCreator
-                    ? "truncate font-mono text-[11px] text-foreground"
-                    : "truncate font-medium text-foreground"
-                }
-                title={creatorPrimary}
-              >
-                {creatorPrimary}
-              </p>
-              {creatorSecondary && (
-                <p
-                  className="truncate text-[11px] text-muted-foreground"
-                  title={creatorSecondary}
-                >
-                  {creatorSecondary}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-[11px]">
             <Calendar aria-hidden="true" className="size-3 shrink-0" />
             <time dateTime={track.createdAt}>{createdDateLabel}</time>
           </div>

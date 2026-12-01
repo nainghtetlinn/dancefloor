@@ -63,18 +63,26 @@ function isAdminTrackStatusFilter(
 
 function AdminTrackSkeleton() {
   return (
-    <Card>
-      <CardHeader>
+    <Card className="justify-between">
+      <CardHeader className="border-b">
         <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-5 w-20" />
-          <Skeleton className="h-4 w-24" />
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="size-8 rounded-full" />
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-3 w-36" />
+            </div>
+          </div>
+          <Skeleton className="h-5 w-16 rounded-full" />
         </div>
-        <Skeleton className="mt-2 h-5 w-2/3" />
-        <Skeleton className="h-4 w-1/3" />
       </CardHeader>
       <CardContent className="space-y-3">
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-12 w-full" />
+        <div className="space-y-1.5">
+          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="h-4 w-1/3" />
+        </div>
+        <Skeleton className="h-8 w-full" />
+        <Skeleton className="h-9 w-full" />
       </CardContent>
       <CardFooter className="justify-between border-t">
         <Skeleton className="h-5 w-24" />
