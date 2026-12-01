@@ -16,7 +16,7 @@ import type { TrackStatus } from "@/db/schema";
 import { formatDuration } from "@/lib/utils";
 import type { StudioTrack } from "@/schemas/track";
 
-interface StudioTrackCardProps {
+interface TrackCardProps {
   track: StudioTrack;
   isUpdating: boolean;
   isDeleting: boolean;
@@ -24,13 +24,13 @@ interface StudioTrackCardProps {
   onRequestDelete: (track: StudioTrack) => void;
 }
 
-export function StudioTrackCard({
+export function TrackCard({
   track,
   isUpdating,
   isDeleting,
   onToggleStatus,
   onRequestDelete,
-}: StudioTrackCardProps) {
+}: TrackCardProps) {
   const isPublished = track.status === "published";
   const keyPoseLabel =
     track.keyPosesCount === 1

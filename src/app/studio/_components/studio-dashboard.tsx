@@ -22,7 +22,7 @@ import { useUpdateTrackStatus } from "../_hooks/use-update-track-status";
 import { EmptyTracks } from "./empty-tracks";
 import { LimitReachedAlert } from "./limit-reached-alert";
 import { LoadTracksFailedAlert } from "./load-tracks-failed-alert";
-import { StudioTrackCard } from "./studio-track-card";
+import { TrackCard } from "./track-card";
 import { TrackCardSkeleton } from "./track-card-skeleton";
 
 export function StudioDashboard() {
@@ -127,7 +127,7 @@ export function StudioDashboard() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {tracks.map((track) => (
-            <StudioTrackCard
+            <TrackCard
               key={track.id}
               track={track}
               isUpdating={updatingTrackId === track.id}
