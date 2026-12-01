@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import type { AdminTrack } from "@/schemas/track";
-import { filterAdminTracks, formatCreatorLabel } from "./admin-tracks";
+import test, { afterEach, mock } from "node:test";
+import type { AdminTrack, AdminTracksResponse } from "@/schemas/track";
+import {
+  fetchAdminTracks,
+  formatCreatorLabel,
+  getPaginationItems,
+} from "./admin-tracks";
 
 const SAMPLE_ADMIN_TRACKS: AdminTrack[] = [
   {
@@ -20,24 +24,6 @@ const SAMPLE_ADMIN_TRACKS: AdminTrack[] = [
       id: "creator-alpha",
       name: "Alice Dancer",
       email: "alice@example.com",
-    },
-  },
-  {
-    id: "550e8400-e29b-41d4-a716-446655440002",
-    title: "Cyber Drift",
-    artist: "Neon Echo",
-    description: "High-tempo electro workout",
-    status: "draft",
-    duration: 210,
-    keyPosesCount: 22,
-    audioUrl: "https://cdn.example.com/2.mp3",
-    choreographyUrl: "https://cdn.example.com/2.json",
-    createdBy: "creator-beta",
-    createdAt: "2026-11-29T10:00:00.000Z",
-    creator: {
-      id: "creator-beta",
-      name: "Bob Choreo",
-      email: "bob@example.com",
     },
   },
   {
@@ -60,107 +46,88 @@ const SAMPLE_ADMIN_TRACKS: AdminTrack[] = [
   },
 ];
 
-test("filterAdminTracks returns all tracks when status is all and query is empty or whitespace", () => {
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, { query: "", status: "all" }).map(
-      (t) => t.id,
-    ),
-    [
-      "550e8400-e29b-41d4-a716-446655440001",
-      "550e8400-e29b-41d4-a716-446655440002",
-      "550e8400-e29b-41d4-a716-446655440003",
-    ],
-  );
-
-  assert.equal(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, { query: "   ", status: "all" })
-      .length,
-    3,
-  );
+afterEach(() => {
+  mock.restoreAll();
 });
 
-test("filterAdminTracks filters by status (published vs draft)", () => {
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "",
-      status: "published",
-    }).map((t) => t.id),
-    [
-      "550e8400-e29b-41d4-a716-446655440001",
-      "550e8400-e29b-41d4-a716-446655440003",
-    ],
-  );
+test("fetchAdminTracks builds clean query URLs and returns paginated response", async () => {
+  const requestedUrls: string[] = [];
+  const payload: AdminTracksResponse = {
+    tracks: SAMPLE_ADMIN_TRACKS,
+    page: 2,
+    pageSize: 12,
+    total: 14,
+    overallTotal: 20,
+    totalPages: 2,
+  };
 
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "",
-      status: "draft",
-    }).map((t) => t.id),
-    ["550e8400-e29b-41d4-a716-446655440002"],
-  );
+  mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    requestedUrls.push(String(input));
+    return new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+
+  const defaultResult = await fetchAdminTracks();
+  assert.deepEqual(defaultResult, payload);
+
+  await fetchAdminTracks({ page: 1, status: "all", q: "   " });
+  await fetchAdminTracks({ page: 2, status: "published", q: "  neon  " });
+
+  assert.deepEqual(requestedUrls, [
+    "/api/admin/tracks",
+    "/api/admin/tracks",
+    "/api/admin/tracks?page=2&status=published&q=neon",
+  ]);
 });
 
-test("filterAdminTracks matches title and description case-insensitively", () => {
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "  ARCADE ",
-      status: "all",
-    }).map((t) => t.id),
-    ["550e8400-e29b-41d4-a716-446655440001"],
+test("fetchAdminTracks throws server error message or fallback when response is not ok", async () => {
+  mock.method(globalThis, "fetch", async () =>
+    Response.json({ error: "Forbidden" }, { status: 403 }),
   );
 
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "ELECTRO",
-      status: "all",
-    }).map((t) => t.id),
-    [
-      "550e8400-e29b-41d4-a716-446655440002",
-      "550e8400-e29b-41d4-a716-446655440003",
-    ],
+  await assert.rejects(
+    () => fetchAdminTracks({ page: 1, status: "all", q: "" }),
+    /Forbidden/,
   );
+
+  mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response("not-json", { status: 500 }),
+  );
+
+  await assert.rejects(() => fetchAdminTracks(), /Failed to load Admin Tracks/);
 });
 
-test("filterAdminTracks combines status and search query and ignores Creator name, email, and artist", () => {
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "electro",
-      status: "published",
-    }).map((t) => t.id),
-    ["550e8400-e29b-41d4-a716-446655440003"],
-  );
+test("getPaginationItems handles small page counts without ellipsis", () => {
+  assert.deepEqual(getPaginationItems(1, 0), []);
+  assert.deepEqual(getPaginationItems(1, 1), [1]);
+  assert.deepEqual(getPaginationItems(1, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(getPaginationItems(4, 7), [1, 2, 3, 4, 5, 6, 7]);
+});
 
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "Alice",
-      status: "all",
-    }),
-    [],
-  );
+test("getPaginationItems inserts ellipsis for large page counts without hiding a single page", () => {
+  assert.deepEqual(getPaginationItems(1, 10), [1, 2, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(3, 10), [1, 2, 3, 4, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(4, 10), [1, 2, 3, 4, 5, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(5, 10), [
+    1,
+    "ellipsis",
+    4,
+    5,
+    6,
+    "ellipsis",
+    10,
+  ]);
+  assert.deepEqual(getPaginationItems(7, 10), [1, "ellipsis", 6, 7, 8, 9, 10]);
+  assert.deepEqual(getPaginationItems(10, 10), [1, "ellipsis", 9, 10]);
+});
 
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "bob@example.com",
-      status: "all",
-    }),
-    [],
-  );
-
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "creator-gamma",
-      status: "all",
-    }),
-    [],
-  );
-
-  assert.deepEqual(
-    filterAdminTracks(SAMPLE_ADMIN_TRACKS, {
-      query: "Laser Fox",
-      status: "all",
-    }),
-    [],
-  );
+test("getPaginationItems clamps out-of-range currentPage values", () => {
+  assert.deepEqual(getPaginationItems(0, 10), [1, 2, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(99, 10), [1, "ellipsis", 9, 10]);
 });
 
 test("formatCreatorLabel prefers name, then email, then createdBy fallback", () => {
@@ -176,5 +143,5 @@ test("formatCreatorLabel prefers name, then email, then createdBy fallback", () 
     }),
     "only@example.com",
   );
-  assert.equal(formatCreatorLabel(SAMPLE_ADMIN_TRACKS[2]!), "creator-gamma");
+  assert.equal(formatCreatorLabel(SAMPLE_ADMIN_TRACKS[1]!), "creator-gamma");
 });

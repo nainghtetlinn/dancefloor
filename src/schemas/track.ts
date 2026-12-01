@@ -68,8 +68,37 @@ export const adminTrackSchema = studioTrackSchema.extend({
   creator: adminTrackCreatorSchema,
 });
 
+export const ADMIN_TRACKS_PAGE_SIZE = 12;
+
+const positiveIntQueryParamSchema = z.preprocess((value) => {
+  if (value === undefined) return 1;
+  if (typeof value === "number") return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) return Number.NaN;
+    return Number(trimmed);
+  }
+  return Number.NaN;
+}, z.number().int().positive().max(Number.MAX_SAFE_INTEGER));
+
+export const adminTrackStatusFilterSchema = z.enum([
+  "all",
+  ...trackStatusEnum.enumValues,
+]);
+
+export const adminTracksQuerySchema = z.object({
+  page: positiveIntQueryParamSchema,
+  status: adminTrackStatusFilterSchema.default("all"),
+  q: z.string().trim().default(""),
+});
+
 export const adminTracksResponseSchema = z.object({
   tracks: z.array(adminTrackSchema),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+  overallTotal: z.number().int().nonnegative(),
+  totalPages: z.number().int().nonnegative(),
 });
 
 export const updateTrackStatusSchema = z.object({
@@ -97,6 +126,10 @@ export type PublishedTrack = z.infer<typeof publishedTrackSchema>;
 export type StudioTrack = z.infer<typeof studioTrackSchema>;
 export type AdminTrackCreator = z.infer<typeof adminTrackCreatorSchema>;
 export type AdminTrack = z.infer<typeof adminTrackSchema>;
+export type AdminTrackStatusFilter = z.infer<
+  typeof adminTrackStatusFilterSchema
+>;
+export type AdminTracksQuery = z.infer<typeof adminTracksQuerySchema>;
 export type AdminTracksResponse = z.infer<typeof adminTracksResponseSchema>;
 export type UpdateTrackStatusInput = z.infer<typeof updateTrackStatusSchema>;
 export type TrackQuota = z.infer<typeof trackQuotaSchema>;

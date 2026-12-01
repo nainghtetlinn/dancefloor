@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ADMIN_TRACKS_PAGE_SIZE,
+  adminTracksQuerySchema,
+  adminTracksResponseSchema,
   createTrackSchema,
   presignTrackUploadSchema,
   publishTrackSchema,
@@ -110,4 +113,75 @@ test("updateTrackStatusSchema accepts draft and published and rejects invalid st
     false,
   );
   assert.equal(updateTrackStatusSchema.safeParse({}).success, false);
+});
+
+test("adminTracksQuerySchema applies defaults and parses valid query parameters", () => {
+  assert.equal(ADMIN_TRACKS_PAGE_SIZE, 12);
+
+  assert.deepEqual(adminTracksQuerySchema.parse({}), {
+    page: 1,
+    status: "all",
+    q: "",
+  });
+
+  assert.deepEqual(
+    adminTracksQuerySchema.parse({
+      page: "3",
+      status: "published",
+      q: "  neon pulse  ",
+    }),
+    {
+      page: 3,
+      status: "published",
+      q: "neon pulse",
+    },
+  );
+
+  assert.deepEqual(
+    adminTracksQuerySchema.parse({
+      page: 2,
+      status: "draft",
+      q: "",
+    }),
+    {
+      page: 2,
+      status: "draft",
+      q: "",
+    },
+  );
+});
+
+test("adminTracksQuerySchema rejects invalid page or status values", () => {
+  for (const invalidPage of ["0", "-1", "1.5", "abc", "", 0, -2, 1.5]) {
+    assert.equal(
+      adminTracksQuerySchema.safeParse({ page: invalidPage }).success,
+      false,
+      `Expected page=${String(invalidPage)} to fail validation`,
+    );
+  }
+
+  for (const invalidStatus of ["archived", "", "ALL"]) {
+    assert.equal(
+      adminTracksQuerySchema.safeParse({ status: invalidStatus }).success,
+      false,
+      `Expected status=${invalidStatus} to fail validation`,
+    );
+  }
+});
+
+test("adminTracksResponseSchema validates paginated payload metadata", () => {
+  const valid = adminTracksResponseSchema.safeParse({
+    tracks: [],
+    page: 1,
+    pageSize: 12,
+    total: 0,
+    overallTotal: 5,
+    totalPages: 0,
+  });
+  assert.equal(valid.success, true);
+
+  const missingMeta = adminTracksResponseSchema.safeParse({
+    tracks: [],
+  });
+  assert.equal(missingMeta.success, false);
 });

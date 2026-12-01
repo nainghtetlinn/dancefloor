@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Disc3, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { TrackStatus } from "@/db/schema";
@@ -30,13 +39,15 @@ import {
   TRACK_QUERY_KEYS,
   updateTrackStatus,
 } from "@/lib/track-api";
-import type { AdminTrack } from "@/schemas/track";
+import { cn } from "@/lib/utils";
+import type { AdminTrack, AdminTracksResponse } from "@/schemas/track";
 import {
   ADMIN_TRACKS_QUERY_KEY,
   type AdminTrackStatusFilter,
+  adminTracksQueryKey,
   fetchAdminTracks,
-  filterAdminTracks,
   formatCreatorLabel,
+  getPaginationItems,
 } from "../_lib/admin-tracks";
 import { AdminTrackCard } from "./admin-track-card";
 
@@ -94,6 +105,7 @@ function AdminTrackSkeleton() {
 
 export function AdminDashboard() {
   const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] =
     useState<AdminTrackStatusFilter>("all");
@@ -103,24 +115,19 @@ export function AdminDashboard() {
     () => new Set(),
   );
 
-  const {
-    data: tracks = [],
-    isLoading,
-    isError,
-    refetch,
-  } = useQuery({
-    queryKey: ADMIN_TRACKS_QUERY_KEY,
-    queryFn: fetchAdminTracks,
+  const trimmedQuery = searchQuery.trim();
+  const queryParams = { page, status: statusFilter, q: trimmedQuery };
+  const activeQueryKey = adminTracksQueryKey(queryParams);
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: activeQueryKey,
+    queryFn: () => fetchAdminTracks(queryParams),
   });
 
-  const filteredTracks = useMemo(
-    () =>
-      filterAdminTracks(tracks, {
-        query: searchQuery,
-        status: statusFilter,
-      }),
-    [tracks, searchQuery, statusFilter],
-  );
+  const tracks = data?.tracks ?? [];
+  const total = data?.total ?? 0;
+  const overallTotal = data?.overallTotal ?? 0;
+  const totalPages = data?.totalPages ?? 0;
 
   const statusMutation = useMutation({
     mutationFn: (params: { id: string; status: TrackStatus }) =>
@@ -133,15 +140,24 @@ export function AdminDashboard() {
       });
     },
     onSuccess: (updatedTrack) => {
-      queryClient.setQueryData<AdminTrack[]>(
-        ADMIN_TRACKS_QUERY_KEY,
+      queryClient.setQueryData<AdminTracksResponse>(
+        activeQueryKey,
         (current) =>
-          current?.map((track) =>
-            track.id === updatedTrack.id
-              ? { ...track, status: updatedTrack.status }
-              : track,
-          ) ?? current,
+          current
+            ? {
+                ...current,
+                tracks: current.tracks.map((track) =>
+                  track.id === updatedTrack.id
+                    ? { ...track, status: updatedTrack.status }
+                    : track,
+                ),
+              }
+            : current,
       );
+      void queryClient.invalidateQueries({
+        queryKey: ADMIN_TRACKS_QUERY_KEY,
+        refetchType: "none",
+      });
       void queryClient.invalidateQueries({
         queryKey: TRACK_QUERY_KEYS.published,
       });
@@ -170,11 +186,6 @@ export function AdminDashboard() {
     mutationFn: ({ id }: { id: string; title: string }) => deleteTrack(id),
     onSuccess: (_data, deletedTrack) => {
       setTrackPendingDelete(null);
-      queryClient.setQueryData<AdminTrack[]>(
-        ADMIN_TRACKS_QUERY_KEY,
-        (current) =>
-          current?.filter((track) => track.id !== deletedTrack.id) ?? current,
-      );
       void queryClient.invalidateQueries({ queryKey: ADMIN_TRACKS_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: TRACK_QUERY_KEYS.studio });
       void queryClient.invalidateQueries({
@@ -189,16 +200,32 @@ export function AdminDashboard() {
     },
   });
 
-  const hasActiveFilters =
-    searchQuery.trim().length > 0 || statusFilter !== "all";
-  const trackWord = tracks.length === 1 ? "Track" : "Tracks";
+  const hasActiveFilters = trimmedQuery.length > 0 || statusFilter !== "all";
+  const trackWord = overallTotal === 1 ? "Track" : "Tracks";
   const countLabel = hasActiveFilters
-    ? `${filteredTracks.length} / ${tracks.length} ${trackWord}`
-    : `${tracks.length} ${trackWord}`;
+    ? `${total} / ${overallTotal} ${trackWord}`
+    : `${overallTotal} ${trackWord}`;
+  const paginationItems = getPaginationItems(page, totalPages);
+  const isPreviousDisabled = page <= 1;
+  const isNextDisabled = page >= totalPages;
+
+  const pageNavProps = (isDisabled: boolean, targetPage: number) => ({
+    href: "#",
+    "aria-disabled": isDisabled || undefined,
+    tabIndex: isDisabled ? -1 : undefined,
+    className: cn(isDisabled && "pointer-events-none opacity-50"),
+    onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault();
+      if (!isDisabled) {
+        setPage(targetPage);
+      }
+    },
+  });
 
   const resetFilters = () => {
     setSearchQuery("");
     setStatusFilter("all");
+    setPage(1);
   };
 
   return (
@@ -238,7 +265,10 @@ export function AdminDashboard() {
           <Input
             type="search"
             value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
+            onChange={(event) => {
+              setSearchQuery(event.target.value);
+              setPage(1);
+            }}
             placeholder="Search by title or description..."
             aria-label="Search Tracks by title or description"
             className="h-8 pr-8 pl-8"
@@ -246,7 +276,10 @@ export function AdminDashboard() {
           {searchQuery.length > 0 && (
             <button
               type="button"
-              onClick={() => setSearchQuery("")}
+              onClick={() => {
+                setSearchQuery("");
+                setPage(1);
+              }}
               aria-label="Clear search"
               className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -264,6 +297,7 @@ export function AdminDashboard() {
             const nextStatus = nextValues[0];
             if (nextStatus && isAdminTrackStatusFilter(nextStatus)) {
               setStatusFilter(nextStatus);
+              setPage(1);
             }
           }}
         >
@@ -305,7 +339,7 @@ export function AdminDashboard() {
             </Button>
           </AlertDescription>
         </Alert>
-      ) : tracks.length === 0 ? (
+      ) : overallTotal === 0 ? (
         <div className="mx-auto flex max-w-sm flex-col items-center py-16 text-center">
           <Disc3
             aria-hidden="true"
@@ -317,7 +351,7 @@ export function AdminDashboard() {
             moderation.
           </p>
         </div>
-      ) : filteredTracks.length === 0 ? (
+      ) : total === 0 ? (
         <div className="mx-auto flex max-w-sm flex-col items-center py-16 text-center">
           <Search
             aria-hidden="true"
@@ -338,20 +372,81 @@ export function AdminDashboard() {
             Clear filters
           </Button>
         </div>
+      ) : tracks.length === 0 ? (
+        <div className="mx-auto flex max-w-sm flex-col items-center py-16 text-center">
+          <Disc3
+            aria-hidden="true"
+            className="mb-3 size-8 text-muted-foreground"
+          />
+          <h2 className="font-semibold text-base">No Tracks on this page</h2>
+          <p className="mt-1 text-muted-foreground text-sm">
+            This page is beyond the available moderation results.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setPage(1)}
+            className="mt-4"
+          >
+            Go to page 1
+          </Button>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredTracks.map((track) => (
-            <AdminTrackCard
-              key={track.id}
-              track={track}
-              isUpdating={updatingTrackIds.has(track.id)}
-              isDeleting={deleteMutation.isPending}
-              onToggleStatus={(id, status) => {
-                statusMutation.mutate({ id, status });
-              }}
-              onRequestDelete={setTrackPendingDelete}
-            />
-          ))}
+        <div className="flex flex-col gap-8">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {tracks.map((track) => (
+              <AdminTrackCard
+                key={track.id}
+                track={track}
+                isUpdating={updatingTrackIds.has(track.id)}
+                isDeleting={deleteMutation.isPending}
+                onToggleStatus={(id, status) => {
+                  statusMutation.mutate({ id, status });
+                }}
+                onRequestDelete={setTrackPendingDelete}
+              />
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <Pagination>
+              <PaginationContent>
+                <PaginationItem>
+                  <PaginationPrevious
+                    {...pageNavProps(isPreviousDisabled, page - 1)}
+                  />
+                </PaginationItem>
+
+                {paginationItems.map((item, index) =>
+                  item === "ellipsis" ? (
+                    <PaginationItem key={`ellipsis-${index}`}>
+                      <PaginationEllipsis />
+                    </PaginationItem>
+                  ) : (
+                    <PaginationItem key={item}>
+                      <PaginationLink
+                        href="#"
+                        isActive={item === page}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          if (item !== page) {
+                            setPage(item);
+                          }
+                        }}
+                      >
+                        {item}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ),
+                )}
+
+                <PaginationItem>
+                  <PaginationNext {...pageNavProps(isNextDisabled, page + 1)} />
+                </PaginationItem>
+              </PaginationContent>
+            </Pagination>
+          )}
         </div>
       )}
 

@@ -1,14 +1,26 @@
-import type { TrackStatus } from "@/db/schema";
 import { readApiErrorMessage, TRACK_QUERY_KEYS } from "@/lib/track-api";
-import type { AdminTrack, AdminTracksResponse } from "@/schemas/track";
+import {
+  type AdminTrack,
+  type AdminTrackStatusFilter,
+  type AdminTracksQuery,
+  type AdminTracksResponse,
+  adminTracksResponseSchema,
+} from "@/schemas/track";
 
 export const ADMIN_TRACKS_QUERY_KEY = TRACK_QUERY_KEYS.admin;
 
-export type AdminTrackStatusFilter = "all" | TrackStatus;
+export type { AdminTrackStatusFilter };
 
-export interface AdminTrackFilters {
-  query: string;
-  status: AdminTrackStatusFilter;
+export type PaginationItemValue = number | "ellipsis";
+
+/**
+ * Builds the TanStack Query cache key for a paginated Admin Tracks query.
+ */
+export function adminTracksQueryKey(params: AdminTracksQuery) {
+  return [
+    ...ADMIN_TRACKS_QUERY_KEY,
+    { page: params.page, status: params.status, q: params.q },
+  ] as const;
 }
 
 /**
@@ -22,41 +34,84 @@ export function formatCreatorLabel(
 }
 
 /**
- * Fetches all Tracks across Creators for the `/admin` moderation workspace.
+ * Fetches a paginated, filtered page of Tracks across Creators for `/admin`.
  */
-export async function fetchAdminTracks(): Promise<AdminTrack[]> {
-  const response = await fetch("/api/admin/tracks");
+export async function fetchAdminTracks(
+  params: Partial<AdminTracksQuery> = {},
+): Promise<AdminTracksResponse> {
+  const page = params.page ?? 1;
+  const status = params.status ?? "all";
+  const q = params.q?.trim() ?? "";
+
+  const searchParams = new URLSearchParams();
+  if (page > 1) {
+    searchParams.set("page", String(page));
+  }
+  if (status !== "all") {
+    searchParams.set("status", status);
+  }
+  if (q.length > 0) {
+    searchParams.set("q", q);
+  }
+
+  const queryString = searchParams.toString();
+  const url =
+    queryString.length > 0
+      ? `/api/admin/tracks?${queryString}`
+      : "/api/admin/tracks";
+
+  const response = await fetch(url);
   if (!response.ok) {
     throw new Error(
       await readApiErrorMessage(response, "Failed to load Admin Tracks"),
     );
   }
-  const data = (await response.json()) as AdminTracksResponse;
-  return Array.isArray(data.tracks) ? data.tracks : [];
+
+  return adminTracksResponseSchema.parse(await response.json());
 }
 
 /**
- * Filters Admin Tracks by status (`all`, `published`, `draft`) and a
- * case-insensitive search against `title` and `description` only.
+ * Computes numbered pagination items (`1`, siblings, `totalPages`, and
+ * `"ellipsis"` markers) without replacing a single hidden page with an ellipsis.
  */
-export function filterAdminTracks(
-  tracks: readonly AdminTrack[],
-  filters: AdminTrackFilters,
-): AdminTrack[] {
-  const normalizedQuery = filters.query.trim().toLowerCase();
+export function getPaginationItems(
+  currentPage: number,
+  totalPages: number,
+): PaginationItemValue[] {
+  if (totalPages <= 0) {
+    return [];
+  }
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
 
-  return tracks.filter((track) => {
-    if (filters.status !== "all" && track.status !== filters.status) {
-      return false;
+  const safePage = Math.min(Math.max(Math.trunc(currentPage), 1), totalPages);
+  const candidatePages = [
+    1,
+    safePage - 1,
+    safePage,
+    safePage + 1,
+    totalPages,
+  ].filter((page) => page >= 1 && page <= totalPages);
+
+  const uniqueSortedPages = Array.from(new Set(candidatePages)).sort(
+    (a, b) => a - b,
+  );
+
+  const items: PaginationItemValue[] = [];
+  for (let i = 0; i < uniqueSortedPages.length; i += 1) {
+    const page = uniqueSortedPages[i]!;
+    const prev = uniqueSortedPages[i - 1];
+    if (prev !== undefined) {
+      const gap = page - prev;
+      if (gap === 2) {
+        items.push(prev + 1);
+      } else if (gap > 2) {
+        items.push("ellipsis");
+      }
     }
+    items.push(page);
+  }
 
-    if (!normalizedQuery) {
-      return true;
-    }
-
-    return (
-      track.title.toLowerCase().includes(normalizedQuery) ||
-      track.description.toLowerCase().includes(normalizedQuery)
-    );
-  });
+  return items;
 }
