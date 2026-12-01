@@ -5,10 +5,11 @@ import { UserButton } from "@/components/auth/user/user-button";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Button } from "@/components/ui/button";
 import { auth } from "@/lib/auth/server";
+import { isAdminUser } from "@/lib/track-quota";
 
 async function AdminNavLink() {
   const { data: session } = await auth.getSession();
-  if (session?.user?.role !== "admin") {
+  if (!isAdminUser(session?.user)) {
     return null;
   }
 
