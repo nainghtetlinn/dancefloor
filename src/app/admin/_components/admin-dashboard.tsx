@@ -2,7 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Disc3, Search, X } from "lucide-react";
-import { useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -40,16 +41,25 @@ import {
   updateTrackStatus,
 } from "@/lib/track-api";
 import { cn } from "@/lib/utils";
-import type { AdminTrack, AdminTracksResponse } from "@/schemas/track";
+import type {
+  AdminTrack,
+  AdminTracksQuery,
+  AdminTracksResponse,
+} from "@/schemas/track";
 import {
   ADMIN_TRACKS_QUERY_KEY,
   type AdminTrackStatusFilter,
   adminTracksQueryKey,
+  buildAdminTracksUrl,
   fetchAdminTracks,
   formatCreatorLabel,
   getPaginationItems,
+  parseAdminTracksSearchParams,
+  updateAdminTracksQuery,
 } from "../_lib/admin-tracks";
 import { AdminTrackCard } from "./admin-track-card";
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 const SKELETON_IDS = [
   "admin-skeleton-1",
@@ -103,25 +113,108 @@ function AdminTrackSkeleton() {
   );
 }
 
+function clearDebounceTimer(
+  timerRef: React.RefObject<ReturnType<typeof setTimeout> | null>,
+) {
+  if (timerRef.current !== null) {
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }
+}
+
+function AdminDashboardHeader({ badge }: { badge?: React.ReactNode }) {
+  return (
+    <header className="mb-6 flex flex-col gap-4 border-border border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
+          Admin Moderation
+        </h1>
+        <p className="mt-1 text-muted-foreground text-sm">
+          Review Tracks across all Creators, toggle visibility, or permanently
+          remove Tracks.
+        </p>
+      </div>
+      <div className="flex items-center gap-2">{badge}</div>
+    </header>
+  );
+}
+
+function AdminTrackSkeletonGrid() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading Tracks for moderation"
+      className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+    >
+      {SKELETON_IDS.map((id) => (
+        <AdminTrackSkeleton key={id} />
+      ))}
+    </div>
+  );
+}
+
+export function AdminDashboardFallback() {
+  return (
+    <div className="mx-auto w-full px-4 py-8 2xl:container lg:px-6">
+      <AdminDashboardHeader badge={<Skeleton className="h-7 w-24" />} />
+
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Skeleton className="h-8 w-full sm:max-w-sm" />
+        <Skeleton className="h-8 w-48" />
+      </div>
+
+      <AdminTrackSkeletonGrid />
+    </div>
+  );
+}
+
 export function AdminDashboard() {
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] =
-    useState<AdminTrackStatusFilter>("all");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const urlQuery = parseAdminTracksSearchParams(searchParams);
+  const { page, status: statusFilter, q: committedQuery } = urlQuery;
+
+  const [searchInput, setSearchInput] = useState(committedQuery);
   const [trackPendingDelete, setTrackPendingDelete] =
     useState<AdminTrack | null>(null);
   const [updatingTrackIds, setUpdatingTrackIds] = useState<Set<string>>(
     () => new Set(),
   );
 
-  const trimmedQuery = searchQuery.trim();
-  const queryParams = { page, status: statusFilter, q: trimmedQuery };
-  const activeQueryKey = adminTracksQueryKey(queryParams);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevCommittedQueryRef = useRef(committedQuery);
+  const skipSyncQueryRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      clearDebounceTimer(searchDebounceRef);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (prevCommittedQueryRef.current === committedQuery) {
+      return;
+    }
+    prevCommittedQueryRef.current = committedQuery;
+
+    const shouldSkipSync = skipSyncQueryRef.current === committedQuery;
+    skipSyncQueryRef.current = null;
+    if (shouldSkipSync) {
+      return;
+    }
+
+    clearDebounceTimer(searchDebounceRef);
+    setSearchInput(committedQuery);
+  }, [committedQuery]);
+
+  const activeQueryKey = adminTracksQueryKey(urlQuery);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: activeQueryKey,
-    queryFn: () => fetchAdminTracks(queryParams),
+    queryFn: () => fetchAdminTracks(urlQuery),
   });
 
   const tracks = data?.tracks ?? [];
@@ -200,7 +293,7 @@ export function AdminDashboard() {
     },
   });
 
-  const hasActiveFilters = trimmedQuery.length > 0 || statusFilter !== "all";
+  const hasActiveFilters = committedQuery.length > 0 || statusFilter !== "all";
   const trackWord = overallTotal === 1 ? "Track" : "Tracks";
   const countLabel = hasActiveFilters
     ? `${total} / ${overallTotal} ${trackWord}`
@@ -209,40 +302,101 @@ export function AdminDashboard() {
   const isPreviousDisabled = page <= 1;
   const isNextDisabled = page >= totalPages;
 
-  const pageNavProps = (isDisabled: boolean, targetPage: number) => ({
-    href: "#",
+  const currentHref = buildAdminTracksUrl(pathname, urlQuery);
+
+  const navigateQuery = (
+    mode: "push" | "replace",
+    nextQuery: AdminTracksQuery,
+    options?: { scroll?: boolean },
+  ) => {
+    const nextHref = buildAdminTracksUrl(pathname, nextQuery);
+    if (nextHref === currentHref) {
+      return;
+    }
+    if (mode === "replace") {
+      skipSyncQueryRef.current = nextQuery.q;
+      router.replace(nextHref, options);
+    } else {
+      skipSyncQueryRef.current = null;
+      router.push(nextHref, options);
+    }
+  };
+
+  const navigateToPage = (targetPage: number) => {
+    clearDebounceTimer(searchDebounceRef);
+    if (searchInput.trim() !== committedQuery) {
+      setSearchInput(committedQuery);
+    }
+    navigateQuery(
+      "push",
+      updateAdminTracksQuery(urlQuery, { page: targetPage }),
+    );
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value);
+    clearDebounceTimer(searchDebounceRef);
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
+      navigateQuery("replace", updateAdminTracksQuery(urlQuery, { q: value }), {
+        scroll: false,
+      });
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
+  const handleClearSearch = () => {
+    clearDebounceTimer(searchDebounceRef);
+    setSearchInput("");
+    navigateQuery("replace", updateAdminTracksQuery(urlQuery, { q: "" }), {
+      scroll: false,
+    });
+  };
+
+  const handleStatusChange = (nextStatus: AdminTrackStatusFilter) => {
+    clearDebounceTimer(searchDebounceRef);
+    navigateQuery(
+      "push",
+      updateAdminTracksQuery(urlQuery, {
+        status: nextStatus,
+        q: searchInput,
+      }),
+      { scroll: false },
+    );
+  };
+
+  const pageLinkProps = (targetPage: number, isDisabled = false) => ({
+    href: isDisabled
+      ? undefined
+      : buildAdminTracksUrl(
+          pathname,
+          updateAdminTracksQuery(urlQuery, { page: targetPage }),
+        ),
     "aria-disabled": isDisabled || undefined,
     tabIndex: isDisabled ? -1 : undefined,
     className: cn(isDisabled && "pointer-events-none opacity-50"),
     onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
       event.preventDefault();
-      if (!isDisabled) {
-        setPage(targetPage);
+      if (!isDisabled && targetPage !== page) {
+        navigateToPage(targetPage);
       }
     },
   });
 
   const resetFilters = () => {
-    setSearchQuery("");
-    setStatusFilter("all");
-    setPage(1);
+    clearDebounceTimer(searchDebounceRef);
+    setSearchInput("");
+    navigateQuery(
+      "push",
+      updateAdminTracksQuery(urlQuery, { status: "all", q: "" }),
+      { scroll: false },
+    );
   };
 
   return (
     <div className="mx-auto w-full px-4 py-8 2xl:container lg:px-6">
-      <header className="mb-6 flex flex-col gap-4 border-border border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-bold text-2xl tracking-tight sm:text-3xl">
-            Admin Moderation
-          </h1>
-          <p className="mt-1 text-muted-foreground text-sm">
-            Review Tracks across all Creators, toggle visibility, or permanently
-            remove Tracks.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {isLoading ? (
+      <AdminDashboardHeader
+        badge={
+          isLoading ? (
             <Skeleton className="h-7 w-24" />
           ) : !isError ? (
             <Badge
@@ -252,9 +406,9 @@ export function AdminDashboard() {
             >
               {countLabel}
             </Badge>
-          ) : null}
-        </div>
-      </header>
+          ) : null
+        }
+      />
 
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
@@ -264,22 +418,16 @@ export function AdminDashboard() {
           />
           <Input
             type="search"
-            value={searchQuery}
-            onChange={(event) => {
-              setSearchQuery(event.target.value);
-              setPage(1);
-            }}
+            value={searchInput}
+            onChange={(event) => handleSearchChange(event.target.value)}
             placeholder="Search by title or description..."
             aria-label="Search Tracks by title or description"
             className="h-8 pr-8 pl-8"
           />
-          {searchQuery.length > 0 && (
+          {searchInput.length > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setPage(1);
-              }}
+              onClick={handleClearSearch}
               aria-label="Clear search"
               className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -296,8 +444,7 @@ export function AdminDashboard() {
           onValueChange={(nextValues) => {
             const nextStatus = nextValues[0];
             if (nextStatus && isAdminTrackStatusFilter(nextStatus)) {
-              setStatusFilter(nextStatus);
-              setPage(1);
+              handleStatusChange(nextStatus);
             }
           }}
         >
@@ -314,15 +461,7 @@ export function AdminDashboard() {
       </div>
 
       {isLoading ? (
-        <div
-          role="status"
-          aria-label="Loading Tracks for moderation"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
-        >
-          {SKELETON_IDS.map((id) => (
-            <AdminTrackSkeleton key={id} />
-          ))}
-        </div>
+        <AdminTrackSkeletonGrid />
       ) : isError ? (
         <Alert variant="destructive">
           <AlertCircle className="size-4" />
@@ -386,7 +525,7 @@ export function AdminDashboard() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setPage(1)}
+            onClick={() => navigateToPage(1)}
             className="mt-4"
           >
             Go to page 1
@@ -414,7 +553,7 @@ export function AdminDashboard() {
               <PaginationContent>
                 <PaginationItem>
                   <PaginationPrevious
-                    {...pageNavProps(isPreviousDisabled, page - 1)}
+                    {...pageLinkProps(page - 1, isPreviousDisabled)}
                   />
                 </PaginationItem>
 
@@ -426,14 +565,8 @@ export function AdminDashboard() {
                   ) : (
                     <PaginationItem key={item}>
                       <PaginationLink
-                        href="#"
+                        {...pageLinkProps(item)}
                         isActive={item === page}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          if (item !== page) {
-                            setPage(item);
-                          }
-                        }}
                       >
                         {item}
                       </PaginationLink>
@@ -442,7 +575,9 @@ export function AdminDashboard() {
                 )}
 
                 <PaginationItem>
-                  <PaginationNext {...pageNavProps(isNextDisabled, page + 1)} />
+                  <PaginationNext
+                    {...pageLinkProps(page + 1, isNextDisabled)}
+                  />
                 </PaginationItem>
               </PaginationContent>
             </Pagination>

@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
-import { AdminDashboard } from "./_components/admin-dashboard";
+import { Suspense } from "react";
+import {
+  AdminDashboard,
+  AdminDashboardFallback,
+} from "./_components/admin-dashboard";
 
 export const metadata: Metadata = {
   title: "Admin | Dancefloor",
@@ -7,5 +11,9 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <AdminDashboard />;
+  return (
+    <Suspense fallback={<AdminDashboardFallback />}>
+      <AdminDashboard />
+    </Suspense>
+  );
 }

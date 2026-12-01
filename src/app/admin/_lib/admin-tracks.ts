@@ -4,6 +4,8 @@ import {
   type AdminTrackStatusFilter,
   type AdminTracksQuery,
   type AdminTracksResponse,
+  adminTrackStatusFilterSchema,
+  adminTracksQuerySchema,
   adminTracksResponseSchema,
 } from "@/schemas/track";
 
@@ -12,6 +14,36 @@ export const ADMIN_TRACKS_QUERY_KEY = TRACK_QUERY_KEYS.admin;
 export type { AdminTrackStatusFilter };
 
 export type PaginationItemValue = number | "ellipsis";
+export type SearchParamsInput = Pick<URLSearchParams, "get"> | string;
+
+function normalizePageParam(value: unknown, fallback = 1): number {
+  const parsed = adminTracksQuerySchema.shape.page.safeParse(value);
+  return parsed.success ? parsed.data : fallback;
+}
+
+function normalizeStatusFilter(
+  value: unknown,
+  fallback: AdminTrackStatusFilter = "all",
+): AdminTrackStatusFilter {
+  const parsed = adminTrackStatusFilterSchema.safeParse(value);
+  return parsed.success ? parsed.data : fallback;
+}
+
+/**
+ * Parses and normalizes browser URL search parameters for Admin Tracks
+ * into safe query defaults (`page = 1`, `status = "all"`, `q = ""`).
+ */
+export function parseAdminTracksSearchParams(
+  input: SearchParamsInput,
+): AdminTracksQuery {
+  const params = typeof input === "string" ? new URLSearchParams(input) : input;
+
+  return {
+    page: normalizePageParam(params.get("page") ?? undefined),
+    status: normalizeStatusFilter(params.get("status")),
+    q: (params.get("q") ?? "").trim(),
+  };
+}
 
 /**
  * Builds the TanStack Query cache key for a paginated Admin Tracks query.
@@ -34,13 +66,14 @@ export function formatCreatorLabel(
 }
 
 /**
- * Fetches a paginated, filtered page of Tracks across Creators for `/admin`.
+ * Serializes Admin Tracks query state into `URLSearchParams`, omitting default
+ * values (`page = 1`, `status = "all"`, empty `q`).
  */
-export async function fetchAdminTracks(
+export function serializeAdminTracksSearchParams(
   params: Partial<AdminTracksQuery> = {},
-): Promise<AdminTracksResponse> {
-  const page = params.page ?? 1;
-  const status = params.status ?? "all";
+): URLSearchParams {
+  const page = normalizePageParam(params.page);
+  const status = normalizeStatusFilter(params.status);
   const q = params.q?.trim() ?? "";
 
   const searchParams = new URLSearchParams();
@@ -54,11 +87,58 @@ export async function fetchAdminTracks(
     searchParams.set("q", q);
   }
 
-  const queryString = searchParams.toString();
-  const url =
-    queryString.length > 0
-      ? `/api/admin/tracks?${queryString}`
-      : "/api/admin/tracks";
+  return searchParams;
+}
+
+/**
+ * Builds a clean URL path with serialized Admin Tracks query parameters,
+ * omitting the query string when all values match defaults.
+ */
+export function buildAdminTracksUrl(
+  basePath: string,
+  params: Partial<AdminTracksQuery> = {},
+): string {
+  const queryString = serializeAdminTracksSearchParams(params).toString();
+  return queryString.length > 0 ? `${basePath}?${queryString}` : basePath;
+}
+
+/**
+ * Computes the next Admin Tracks query state, resetting `page` to `1` whenever
+ * `status` or trimmed `q` changes, and normalizing `page` to a positive integer.
+ */
+export function updateAdminTracksQuery(
+  current: AdminTracksQuery,
+  patch: Partial<AdminTracksQuery>,
+): AdminTracksQuery {
+  const nextStatus =
+    patch.status !== undefined
+      ? normalizeStatusFilter(patch.status, current.status)
+      : current.status;
+  const nextQ = patch.q !== undefined ? patch.q.trim() : current.q;
+
+  if (nextStatus !== current.status || nextQ !== current.q) {
+    return {
+      page: 1,
+      status: nextStatus,
+      q: nextQ,
+    };
+  }
+
+  return {
+    page:
+      patch.page !== undefined ? normalizePageParam(patch.page) : current.page,
+    status: nextStatus,
+    q: nextQ,
+  };
+}
+
+/**
+ * Fetches a paginated, filtered page of Tracks across Creators for `/admin`.
+ */
+export async function fetchAdminTracks(
+  params: Partial<AdminTracksQuery> = {},
+): Promise<AdminTracksResponse> {
+  const url = buildAdminTracksUrl("/api/admin/tracks", params);
 
   const response = await fetch(url);
   if (!response.ok) {

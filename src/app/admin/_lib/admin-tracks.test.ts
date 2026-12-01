@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import test, { afterEach, mock } from "node:test";
 import type { AdminTrack, AdminTracksResponse } from "@/schemas/track";
 import {
+  buildAdminTracksUrl,
   fetchAdminTracks,
   formatCreatorLabel,
   getPaginationItems,
+  parseAdminTracksSearchParams,
+  serializeAdminTracksSearchParams,
+  updateAdminTracksQuery,
 } from "./admin-tracks";
 
 const SAMPLE_ADMIN_TRACKS: AdminTrack[] = [
@@ -144,4 +148,197 @@ test("formatCreatorLabel prefers name, then email, then createdBy fallback", () 
     "only@example.com",
   );
   assert.equal(formatCreatorLabel(SAMPLE_ADMIN_TRACKS[1]!), "creator-gamma");
+});
+
+test("parseAdminTracksSearchParams normalizes missing and malformed values to safe defaults", () => {
+  assert.deepEqual(parseAdminTracksSearchParams(new URLSearchParams()), {
+    page: 1,
+    status: "all",
+    q: "",
+  });
+
+  assert.deepEqual(
+    parseAdminTracksSearchParams("page=3&status=published&q=%20%20neon%20%20"),
+    {
+      page: 3,
+      status: "published",
+      q: "neon",
+    },
+  );
+
+  assert.deepEqual(
+    parseAdminTracksSearchParams(
+      new URLSearchParams({
+        page: "0",
+        status: "archived",
+        q: "   ",
+      }),
+    ),
+    {
+      page: 1,
+      status: "all",
+      q: "",
+    },
+  );
+
+  assert.deepEqual(
+    parseAdminTracksSearchParams(
+      new URLSearchParams({
+        page: "-2",
+        status: "draft",
+        q: "disco",
+      }),
+    ),
+    {
+      page: 1,
+      status: "draft",
+      q: "disco",
+    },
+  );
+
+  assert.deepEqual(
+    parseAdminTracksSearchParams(
+      new URLSearchParams({
+        page: "abc",
+        status: "PUBLISHED",
+        q: "pulse",
+      }),
+    ),
+    {
+      page: 1,
+      status: "all",
+      q: "pulse",
+    },
+  );
+
+  assert.deepEqual(
+    parseAdminTracksSearchParams(
+      new URLSearchParams({
+        page: "1.5",
+        status: "",
+      }),
+    ),
+    {
+      page: 1,
+      status: "all",
+      q: "",
+    },
+  );
+
+  assert.deepEqual(
+    parseAdminTracksSearchParams(
+      new URLSearchParams({
+        page: "99999999999999999999",
+      }),
+    ),
+    {
+      page: 1,
+      status: "all",
+      q: "",
+    },
+  );
+});
+
+test("serializeAdminTracksSearchParams and buildAdminTracksUrl omit defaults", () => {
+  assert.equal(serializeAdminTracksSearchParams().toString(), "");
+  assert.equal(
+    serializeAdminTracksSearchParams({
+      page: 1,
+      status: "all",
+      q: "   ",
+    }).toString(),
+    "",
+  );
+  assert.equal(
+    serializeAdminTracksSearchParams({
+      page: 0,
+      status: "all",
+      q: "",
+    }).toString(),
+    "",
+  );
+  assert.equal(
+    serializeAdminTracksSearchParams({
+      page: 2,
+      status: "all",
+      q: "",
+    }).toString(),
+    "page=2",
+  );
+  assert.equal(
+    serializeAdminTracksSearchParams({
+      page: 1,
+      status: "published",
+      q: "",
+    }).toString(),
+    "status=published",
+  );
+  assert.equal(
+    serializeAdminTracksSearchParams({
+      page: 1,
+      status: "all",
+      q: "  neon  ",
+    }).toString(),
+    "q=neon",
+  );
+  assert.equal(
+    serializeAdminTracksSearchParams({
+      page: 3,
+      status: "draft",
+      q: "  disco lights  ",
+    }).toString(),
+    "page=3&status=draft&q=disco+lights",
+  );
+
+  assert.equal(
+    buildAdminTracksUrl("/admin", { page: 1, status: "all", q: "" }),
+    "/admin",
+  );
+  assert.equal(
+    buildAdminTracksUrl("/admin", { page: 2, status: "draft", q: "neon" }),
+    "/admin?page=2&status=draft&q=neon",
+  );
+});
+
+test("updateAdminTracksQuery resets page to 1 when status or search changes and preserves filters on page change", () => {
+  const pageThree = { page: 3, status: "draft", q: "neon" } as const;
+
+  assert.deepEqual(updateAdminTracksQuery(pageThree, { page: 5 }), {
+    page: 5,
+    status: "draft",
+    q: "neon",
+  });
+
+  assert.deepEqual(updateAdminTracksQuery(pageThree, { status: "published" }), {
+    page: 1,
+    status: "published",
+    q: "neon",
+  });
+
+  assert.deepEqual(updateAdminTracksQuery(pageThree, { q: "  pulse  " }), {
+    page: 1,
+    status: "draft",
+    q: "pulse",
+  });
+
+  assert.deepEqual(updateAdminTracksQuery(pageThree, { q: "  neon  " }), {
+    page: 3,
+    status: "draft",
+    q: "neon",
+  });
+
+  assert.deepEqual(
+    updateAdminTracksQuery(pageThree, { status: "all", q: "" }),
+    {
+      page: 1,
+      status: "all",
+      q: "",
+    },
+  );
+
+  assert.deepEqual(updateAdminTracksQuery(pageThree, { page: 0 }), {
+    page: 1,
+    status: "draft",
+    q: "neon",
+  });
 });
