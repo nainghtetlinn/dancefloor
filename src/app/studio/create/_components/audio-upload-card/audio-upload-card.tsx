@@ -34,8 +34,8 @@ export const AudioUploadCard = () => {
   const form = useForm({
     defaultValues: {
       audio: undefined as unknown as File,
-      title: "Bye Bye Bye",
-      artist: "NSYNC",
+      title: "",
+      artist: "",
     } as AudioType,
     validators: {
       onSubmit: audioSchema,
