@@ -3,9 +3,11 @@ import test, { afterEach, mock } from "node:test";
 import type { AdminTrack, AdminTracksResponse } from "@/schemas/track";
 import {
   buildAdminTracksUrl,
+  clampAdminTracksPage,
   fetchAdminTracks,
   formatCreatorLabel,
   getPaginationItems,
+  getPostDeleteAdminTracksPage,
   parseAdminTracksSearchParams,
   serializeAdminTracksSearchParams,
   updateAdminTracksQuery,
@@ -341,4 +343,41 @@ test("updateAdminTracksQuery resets page to 1 when status or search changes and 
     status: "draft",
     q: "neon",
   });
+});
+
+test("clampAdminTracksPage clamps out-of-range pages to totalPages when totalPages >= 1", () => {
+  assert.equal(clampAdminTracksPage(5, 3), 3);
+  assert.equal(clampAdminTracksPage(2, 1), 1);
+  assert.equal(clampAdminTracksPage(3, 3), 3);
+  assert.equal(clampAdminTracksPage(1, 3), 1);
+  assert.equal(clampAdminTracksPage(3, 0), 3);
+  assert.equal(clampAdminTracksPage(0, 3), 1);
+  assert.equal(clampAdminTracksPage(-2, 0), 1);
+});
+
+test("getPostDeleteAdminTracksPage steps back when deleting the sole Track on the final page", () => {
+  assert.equal(
+    getPostDeleteAdminTracksPage({ page: 3, total: 25, pageSize: 12 }),
+    2,
+  );
+  assert.equal(
+    getPostDeleteAdminTracksPage({ page: 2, total: 13, pageSize: 12 }),
+    1,
+  );
+  assert.equal(
+    getPostDeleteAdminTracksPage({ page: 2, total: 14, pageSize: 12 }),
+    2,
+  );
+  assert.equal(
+    getPostDeleteAdminTracksPage({ page: 1, total: 1, pageSize: 12 }),
+    1,
+  );
+  assert.equal(
+    getPostDeleteAdminTracksPage({ page: 2, total: 25, pageSize: 12 }),
+    2,
+  );
+  assert.equal(
+    getPostDeleteAdminTracksPage({ page: 5, total: 25, pageSize: 12 }),
+    2,
+  );
 });

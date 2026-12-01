@@ -133,6 +133,42 @@ export function updateAdminTracksQuery(
 }
 
 /**
+ * Clamps `page` to `totalPages` whenever `totalPages >= 1` and `page > totalPages`,
+ * normalizing non-positive values to `1`.
+ */
+export function clampAdminTracksPage(page: number, totalPages: number): number {
+  const safePage = Number.isFinite(page) ? Math.max(1, Math.trunc(page)) : 1;
+  const safeTotalPages = Number.isFinite(totalPages)
+    ? Math.max(0, Math.trunc(totalPages))
+    : 0;
+  if (safeTotalPages >= 1 && safePage > safeTotalPages) {
+    return safeTotalPages;
+  }
+  return safePage;
+}
+
+/**
+ * Computes the clamped target page after deleting a single Track from the
+ * current result set so deleting the sole Track on the final page steps back
+ * to the new last page.
+ */
+export function getPostDeleteAdminTracksPage(params: {
+  page: number;
+  total: number;
+  pageSize: number;
+}): number {
+  const safeTotal = Number.isFinite(params.total)
+    ? Math.max(0, Math.trunc(params.total))
+    : 0;
+  const nextTotal = Math.max(0, safeTotal - 1);
+  const nextTotalPages =
+    Number.isFinite(params.pageSize) && params.pageSize > 0
+      ? Math.ceil(nextTotal / params.pageSize)
+      : 0;
+  return clampAdminTracksPage(params.page, nextTotalPages);
+}
+
+/**
  * Fetches a paginated, filtered page of Tracks across Creators for `/admin`.
  */
 export async function fetchAdminTracks(

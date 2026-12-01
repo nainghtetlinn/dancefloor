@@ -1,9 +1,14 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { AlertCircle, Disc3, Search, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -51,9 +56,11 @@ import {
   type AdminTrackStatusFilter,
   adminTracksQueryKey,
   buildAdminTracksUrl,
+  clampAdminTracksPage,
   fetchAdminTracks,
   formatCreatorLabel,
   getPaginationItems,
+  getPostDeleteAdminTracksPage,
   parseAdminTracksSearchParams,
   updateAdminTracksQuery,
 } from "../_lib/admin-tracks";
@@ -65,6 +72,9 @@ const SKELETON_IDS = [
   "admin-skeleton-1",
   "admin-skeleton-2",
   "admin-skeleton-3",
+  "admin-skeleton-4",
+  "admin-skeleton-5",
+  "admin-skeleton-6",
 ] as const;
 
 const STATUS_OPTIONS: ReadonlyArray<{
@@ -212,9 +222,10 @@ export function AdminDashboard() {
 
   const activeQueryKey = adminTracksQueryKey(urlQuery);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, isPlaceholderData, refetch } = useQuery({
     queryKey: activeQueryKey,
     queryFn: () => fetchAdminTracks(urlQuery),
+    placeholderData: keepPreviousData,
   });
 
   const tracks = data?.tracks ?? [];
@@ -222,19 +233,69 @@ export function AdminDashboard() {
   const overallTotal = data?.overallTotal ?? 0;
   const totalPages = data?.totalPages ?? 0;
 
+  const clampedPage =
+    data && !isPlaceholderData ? clampAdminTracksPage(page, totalPages) : page;
+  const isRecoveringPage = clampedPage !== page;
+  const currentHref = buildAdminTracksUrl(pathname, urlQuery);
+
+  const navigateQuery = useCallback(
+    (
+      mode: "push" | "replace",
+      nextQuery: AdminTracksQuery,
+      options?: { scroll?: boolean },
+    ) => {
+      const nextHref = buildAdminTracksUrl(pathname, nextQuery);
+      if (nextHref === currentHref) {
+        return;
+      }
+      if (mode === "replace") {
+        skipSyncQueryRef.current =
+          nextQuery.q !== committedQuery ? nextQuery.q : null;
+        router.replace(nextHref, options);
+      } else {
+        skipSyncQueryRef.current = null;
+        router.push(nextHref, options);
+      }
+    },
+    [committedQuery, currentHref, pathname, router],
+  );
+
+  useEffect(() => {
+    if (!isRecoveringPage) {
+      return;
+    }
+    navigateQuery(
+      "replace",
+      updateAdminTracksQuery(
+        { page, status: statusFilter, q: committedQuery },
+        { page: clampedPage },
+      ),
+      { scroll: false },
+    );
+  }, [
+    clampedPage,
+    committedQuery,
+    isRecoveringPage,
+    navigateQuery,
+    page,
+    statusFilter,
+  ]);
+
   const statusMutation = useMutation({
     mutationFn: (params: { id: string; status: TrackStatus }) =>
       updateTrackStatus(params),
     onMutate: ({ id }) => {
+      const queryKey = activeQueryKey;
       setUpdatingTrackIds((current) => {
         const next = new Set(current);
         next.add(id);
         return next;
       });
+      return { queryKey };
     },
-    onSuccess: (updatedTrack) => {
+    onSuccess: (updatedTrack, _variables, context) => {
       queryClient.setQueryData<AdminTracksResponse>(
-        activeQueryKey,
+        context?.queryKey ?? activeQueryKey,
         (current) =>
           current
             ? {
@@ -277,7 +338,11 @@ export function AdminDashboard() {
 
   const deleteMutation = useMutation({
     mutationFn: ({ id }: { id: string; title: string }) => deleteTrack(id),
-    onSuccess: (_data, deletedTrack) => {
+    onMutate: () => ({
+      query: urlQuery,
+      response: !isPlaceholderData ? data : undefined,
+    }),
+    onSuccess: (_data, deletedTrack, context) => {
       setTrackPendingDelete(null);
       void queryClient.invalidateQueries({ queryKey: ADMIN_TRACKS_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: TRACK_QUERY_KEYS.studio });
@@ -285,6 +350,21 @@ export function AdminDashboard() {
         queryKey: TRACK_QUERY_KEYS.published,
       });
       toast.success(`Deleted "${deletedTrack.title}"`);
+
+      if (context?.response) {
+        const nextPage = getPostDeleteAdminTracksPage({
+          page: context.query.page,
+          total: context.response.total,
+          pageSize: context.response.pageSize,
+        });
+        if (nextPage !== context.query.page) {
+          navigateQuery(
+            "replace",
+            updateAdminTracksQuery(context.query, { page: nextPage }),
+            { scroll: false },
+          );
+        }
+      }
     },
     onError: (error) => {
       toast.error(
@@ -299,28 +379,8 @@ export function AdminDashboard() {
     ? `${total} / ${overallTotal} ${trackWord}`
     : `${overallTotal} ${trackWord}`;
   const paginationItems = getPaginationItems(page, totalPages);
-  const isPreviousDisabled = page <= 1;
-  const isNextDisabled = page >= totalPages;
-
-  const currentHref = buildAdminTracksUrl(pathname, urlQuery);
-
-  const navigateQuery = (
-    mode: "push" | "replace",
-    nextQuery: AdminTracksQuery,
-    options?: { scroll?: boolean },
-  ) => {
-    const nextHref = buildAdminTracksUrl(pathname, nextQuery);
-    if (nextHref === currentHref) {
-      return;
-    }
-    if (mode === "replace") {
-      skipSyncQueryRef.current = nextQuery.q;
-      router.replace(nextHref, options);
-    } else {
-      skipSyncQueryRef.current = null;
-      router.push(nextHref, options);
-    }
-  };
+  const isPreviousDisabled = isPlaceholderData || page <= 1;
+  const isNextDisabled = isPlaceholderData || page >= totalPages;
 
   const navigateToPage = (targetPage: number) => {
     clearDebounceTimer(searchDebounceRef);
@@ -460,7 +520,9 @@ export function AdminDashboard() {
         </ToggleGroup>
       </div>
 
-      {isLoading ? (
+      {isLoading ||
+      isRecoveringPage ||
+      (isPlaceholderData && tracks.length === 0) ? (
         <AdminTrackSkeletonGrid />
       ) : isError ? (
         <Alert variant="destructive">
@@ -533,11 +595,18 @@ export function AdminDashboard() {
         </div>
       ) : (
         <div className="flex flex-col gap-8">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              "grid grid-cols-1 gap-4 transition-opacity md:grid-cols-2 lg:grid-cols-3",
+              isPlaceholderData && "pointer-events-none opacity-60",
+            )}
+          >
             {tracks.map((track) => (
               <AdminTrackCard
                 key={track.id}
                 track={track}
+                disabled={isPlaceholderData}
                 isUpdating={updatingTrackIds.has(track.id)}
                 isDeleting={deleteMutation.isPending}
                 onToggleStatus={(id, status) => {
@@ -549,7 +618,7 @@ export function AdminDashboard() {
           </div>
 
           {totalPages > 1 && (
-            <Pagination>
+            <Pagination aria-busy={isPlaceholderData || undefined}>
               <PaginationContent>
                 <PaginationItem>
                   <PaginationPrevious
@@ -565,7 +634,7 @@ export function AdminDashboard() {
                   ) : (
                     <PaginationItem key={item}>
                       <PaginationLink
-                        {...pageLinkProps(item)}
+                        {...pageLinkProps(item, isPlaceholderData)}
                         isActive={item === page}
                       >
                         {item}

@@ -22,6 +22,7 @@ import { formatCreatorLabel } from "../_lib/admin-tracks";
 
 interface AdminTrackCardProps {
   track: AdminTrack;
+  disabled?: boolean;
   isUpdating: boolean;
   isDeleting: boolean;
   onToggleStatus: (id: string, status: TrackStatus) => void;
@@ -61,11 +62,14 @@ function getCreatorInitials(
 
 export function AdminTrackCard({
   track,
+  disabled = false,
   isUpdating,
   isDeleting,
   onToggleStatus,
   onRequestDelete,
 }: AdminTrackCardProps) {
+  const isToggleDisabled = disabled || isUpdating;
+  const isDeleteDisabled = disabled || isDeleting;
   const isPublished = track.status === "published";
   const keyPoseLabel =
     track.keyPosesCount === 1
@@ -150,7 +154,7 @@ export function AdminTrackCard({
           <Switch
             id={`admin-track-status-${track.id}`}
             checked={isPublished}
-            disabled={isUpdating}
+            disabled={isToggleDisabled}
             aria-label={`Toggle ${track.title} published status`}
             onCheckedChange={(checked) => {
               onToggleStatus(track.id, checked ? "published" : "draft");
@@ -168,7 +172,7 @@ export function AdminTrackCard({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={isDeleting}
+          disabled={isDeleteDisabled}
           onClick={() => onRequestDelete(track)}
           aria-label={`Delete ${track.title}`}
           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
