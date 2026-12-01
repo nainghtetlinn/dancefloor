@@ -5,6 +5,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { deriveTrackQuota } from "@/lib/track-quota";
 import type { StudioTracksResponse } from "@/schemas/track";
 
 export const useDeleteTrack = (
@@ -36,15 +37,12 @@ export const useDeleteTrack = (
           const remaining = current.tracks.filter(
             (track) => track.id !== deletedTrack.id,
           );
-          const newCount = remaining.length;
-          const limit = current.quota.limit;
           return {
             tracks: remaining,
-            quota: {
-              ...current.quota,
-              count: newCount,
-              canCreate: limit ? newCount < limit : true,
-            },
+            quota: deriveTrackQuota(
+              remaining.length,
+              current.quota.limit === null,
+            ),
           };
         },
       );
