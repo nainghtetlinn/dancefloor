@@ -15,7 +15,7 @@ export interface KeyPose {
 export const CHOREOGRAPHY_VERSION = 1 as const;
 export const KEY_POSE_LEAD_IN_SEC = 2.5;
 export const KEY_POSE_EXIT_SEC = 0.35;
-export const DEFAULT_MAIN_STAGE_RATIO = 0.76;
+export const DEFAULT_CUE_LANE_RATIO = 0.24;
 export const PLAY_STAGE_DESKTOP_MIN_WIDTH = 768;
 
 export interface StageRect {
@@ -371,9 +371,9 @@ function makeStageRect(
 }
 
 /**
- * Computes strictly disjoint vertical bands for the Main Stage (top ~76%) and
- * the bottom-right Key Pose Cue Lane (bottom ~24%) so centered choreography
- * and scrolling Key Pose Cues never overlap.
+ * Computes full-viewport bounds for the Main Stage (`0, 0, width, height`),
+ * an unpadded centered `4:3` `poseBox`, and an overlapping lower Cue Lane band
+ * (`DEFAULT_CUE_LANE_RATIO` = 24% of stage height).
  *
  * On desktop viewports (`>= 768px`), the Hit-Zone sits 25% inward from the right
  * edge (`0.75 * width`); on smaller devices it sits centered at `0.5 * width`.
@@ -381,27 +381,22 @@ function makeStageRect(
 export function computePlayStageLayout(
   width: number,
   height: number,
-  mainStageRatio: number = DEFAULT_MAIN_STAGE_RATIO,
+  cueLaneRatio: number = DEFAULT_CUE_LANE_RATIO,
 ): PlayStageLayout {
   const safeWidth = Math.max(0, width);
   const safeHeight = Math.max(0, height);
-  const clampedRatio = Math.max(0.5, Math.min(0.9, mainStageRatio));
+  const clampedCueLaneRatio = Math.max(0.1, Math.min(0.5, cueLaneRatio));
 
-  const mainStageHeight = Math.round(safeHeight * clampedRatio);
-  const mainStage = makeStageRect(0, 0, safeWidth, mainStageHeight);
+  const mainStage = makeStageRect(0, 0, safeWidth, safeHeight);
 
-  const posePadX = Math.min(12, Math.floor(safeWidth * 0.04));
-  const posePadY = Math.min(16, Math.floor(mainStageHeight * 0.08));
-  const maxPoseWidth = Math.max(0, safeWidth - posePadX * 2);
-  const maxPoseHeight = Math.max(0, mainStageHeight - posePadY * 2);
-  const poseWidth = Math.min(maxPoseWidth, Math.round(maxPoseHeight * (4 / 3)));
-  const poseHeight = Math.min(maxPoseHeight, Math.round(poseWidth * (3 / 4)));
+  const poseWidth = Math.min(safeWidth, Math.round(safeHeight * (4 / 3)));
+  const poseHeight = Math.min(safeHeight, Math.round(safeWidth * (3 / 4)));
   const poseLeft = Math.round((safeWidth - poseWidth) * 0.5);
-  const poseTop = Math.round((mainStageHeight - poseHeight) * 0.5);
+  const poseTop = Math.round((safeHeight - poseHeight) * 0.5);
   const poseBox = makeStageRect(poseLeft, poseTop, poseWidth, poseHeight);
 
-  const cueLaneTop = mainStage.bottom;
-  const cueLaneHeight = Math.max(0, safeHeight - cueLaneTop);
+  const cueLaneHeight = Math.round(safeHeight * clampedCueLaneRatio);
+  const cueLaneTop = Math.max(0, safeHeight - cueLaneHeight);
 
   const hitZoneRatio = safeWidth >= PLAY_STAGE_DESKTOP_MIN_WIDTH ? 0.75 : 0.5;
   const hitZoneCenterX = Math.round(safeWidth * hitZoneRatio);

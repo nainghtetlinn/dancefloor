@@ -148,7 +148,7 @@ export function renderPlayStageFrame(
     }
   }
 
-  // 3. Dedicated bottom-right Cue Lane & Hit-Zone target
+  // 3. Transparent overlapping Cue Lane & Hit-Zone target
   drawCueLane(ctx, layout, choreography?.keyPoses ?? [], time, mirror);
 
   // 4. Centered Pose Judgment fade pop-ups above the Cue Lane hit-zone
@@ -285,21 +285,7 @@ function drawCueLane(
   currentTime: number,
   mirror: boolean,
 ): void {
-  const { cueLane, mainStage } = layout;
-
-  // Clean visual separation between Main Stage and Cue Lane
-  ctx.save();
-  const dividerGrad = ctx.createLinearGradient(0, 0, layout.width, 0);
-  dividerGrad.addColorStop(0, "rgba(34, 211, 238, 0.04)");
-  dividerGrad.addColorStop(0.5, "rgba(34, 211, 238, 0.35)");
-  dividerGrad.addColorStop(1, "rgba(217, 70, 239, 0.08)");
-  ctx.strokeStyle = dividerGrad;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, mainStage.bottom + 0.5);
-  ctx.lineTo(layout.width, mainStage.bottom + 0.5);
-  ctx.stroke();
-  ctx.restore();
+  const { cueLane } = layout;
 
   const cues = getActiveKeyPoseCues(
     keyPoses,

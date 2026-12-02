@@ -232,22 +232,31 @@ test("parseChoreographyExport rejects malformed or unsupported payloads", () => 
   }
 });
 
-test("computePlayStageLayout enforces non-overlapping Main Stage and bottom-right Cue Lane", () => {
+test("computePlayStageLayout spans full-screen Main Stage with overlapping bottom 24% Cue Lane", () => {
   const layout = computePlayStageLayout(800, 520);
 
-  assert.ok(layout.mainStage.bottom <= layout.cueLane.top);
-  assert.ok(layout.poseBox.bottom <= layout.mainStage.bottom);
-  assert.ok(layout.poseBox.top >= layout.mainStage.top);
+  assert.equal(layout.mainStage.left, 0);
+  assert.equal(layout.mainStage.top, 0);
+  assert.equal(layout.mainStage.right, layout.width);
+  assert.equal(layout.mainStage.bottom, layout.height);
+  assert.equal(layout.mainStage.width, 800);
+  assert.equal(layout.mainStage.height, 520);
+
+  assert.ok(layout.cueLane.top < layout.mainStage.bottom);
+  assert.equal(layout.cueLane.height, Math.round(520 * 0.24));
   assert.ok(layout.cueLane.left >= layout.width * 0.5);
   assert.equal(layout.cueLane.right, layout.width);
   assert.equal(layout.cueLane.bottom, layout.height);
+
+  assert.equal(layout.poseBox.width, Math.round(520 * (4 / 3)));
+  assert.equal(layout.poseBox.height, 520);
+  assert.ok(layout.poseBox.left >= 0 && layout.poseBox.right <= layout.width);
+  assert.equal(layout.poseBox.top, 0);
+  assert.equal(layout.poseBox.bottom, layout.height);
+
   assert.equal(layout.hitZoneCenterX, Math.round(layout.width * 0.75));
   assert.ok(
     layout.hitZoneCenterX - layout.hitZoneRadius >= layout.cueLane.left,
-  );
-  assert.ok(
-    layout.hitZoneRadius > 0 &&
-      layout.hitZoneRadius < layout.cuePoseHeight * 0.45,
   );
   assert.ok(
     layout.hitZoneRadius > 0 &&
@@ -270,24 +279,73 @@ test("computePlayStageLayout places Hit-Zone at 75% on desktop and 50% on smalle
   assert.equal(mobile.hitZoneCenterX, Math.round(767 * 0.5));
 });
 
-test("computePlayStageLayout preserves non-overlapping bounds across full-viewport aspect ratios", () => {
+test("computePlayStageLayout maximizes unpadded 4:3 poseBox and overlapping Cue Lane bounds across viewports", () => {
   const viewports = [
-    { label: "widescreen desktop", width: 1440, height: 760 },
-    { label: "compact height", width: 1024, height: 420 },
-    { label: "tall tablet boundary", width: 768, height: 1024 },
-    { label: "narrow portrait", width: 360, height: 680 },
+    {
+      label: "widescreen desktop",
+      width: 1440,
+      height: 760,
+      expectedPoseW: Math.round(760 * (4 / 3)),
+      expectedPoseH: 760,
+    },
+    {
+      label: "compact height",
+      width: 1024,
+      height: 420,
+      expectedPoseW: Math.round(420 * (4 / 3)),
+      expectedPoseH: 420,
+    },
+    {
+      label: "tall tablet boundary",
+      width: 768,
+      height: 1024,
+      expectedPoseW: 768,
+      expectedPoseH: Math.round(768 * (3 / 4)),
+    },
+    {
+      label: "narrow portrait",
+      width: 360,
+      height: 680,
+      expectedPoseW: 360,
+      expectedPoseH: Math.round(360 * (3 / 4)),
+    },
   ];
 
   for (const vp of viewports) {
     const layout = computePlayStageLayout(vp.width, vp.height);
-    assert.ok(
-      layout.mainStage.bottom <= layout.cueLane.top,
-      `${vp.label}: mainStage overlaps cueLane`,
+    assert.equal(layout.mainStage.left, 0, `${vp.label}: mainStage left`);
+    assert.equal(layout.mainStage.top, 0, `${vp.label}: mainStage top`);
+    assert.equal(
+      layout.mainStage.width,
+      vp.width,
+      `${vp.label}: mainStage width`,
+    );
+    assert.equal(
+      layout.mainStage.height,
+      vp.height,
+      `${vp.label}: mainStage height`,
     );
     assert.ok(
-      layout.poseBox.width <= vp.width &&
-        layout.poseBox.height <= layout.mainStage.height,
-      `${vp.label}: poseBox exceeds mainStage`,
+      layout.cueLane.top < layout.mainStage.bottom &&
+        layout.cueLane.bottom === vp.height,
+      `${vp.label}: cueLane does not overlap bottom of mainStage`,
+    );
+    assert.equal(
+      layout.poseBox.width,
+      vp.expectedPoseW,
+      `${vp.label}: poseBox width is not maximized`,
+    );
+    assert.equal(
+      layout.poseBox.height,
+      vp.expectedPoseH,
+      `${vp.label}: poseBox height is not maximized`,
+    );
+    assert.ok(
+      layout.poseBox.left >= 0 &&
+        layout.poseBox.top >= 0 &&
+        layout.poseBox.right <= vp.width &&
+        layout.poseBox.bottom <= vp.height,
+      `${vp.label}: poseBox overflows stage bounds`,
     );
     const poseAspect = layout.poseBox.width / layout.poseBox.height;
     assert.ok(
@@ -313,6 +371,8 @@ test("computePlayStageLayout preserves non-overlapping bounds across full-viewpo
   assert.equal(empty.width, 0);
   assert.equal(empty.height, 0);
   assert.equal(empty.mainStage.height, 0);
+  assert.equal(empty.poseBox.width, 0);
+  assert.equal(empty.poseBox.height, 0);
   assert.equal(empty.cueLane.height, 0);
 });
 
