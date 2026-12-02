@@ -1,19 +1,78 @@
-import type { PublishedTrack } from "@/schemas/track";
+import { readApiErrorMessage, TRACK_QUERY_KEYS } from "@/lib/track-api";
+import {
+  type BrowseTrack,
+  type BrowseTracksQuery,
+  type BrowseTracksResponse,
+  browseTracksResponseSchema,
+} from "@/schemas/track";
+
+export const PUBLISHED_TRACKS_QUERY_KEY = TRACK_QUERY_KEYS.published;
+
+export type SearchParamsInput = Pick<URLSearchParams, "get"> | string;
 
 /**
- * Filters tracks case-insensitively by `title` and `artist`.
+ * Parses and normalizes browser URL search parameters for published Tracks
+ * into safe query defaults (`q = ""`).
  */
-export function filterTracks<T extends PublishedTrack>(
-  tracks: readonly T[],
-  query: string,
-): T[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return [...tracks];
-  return tracks.filter(
-    (track) =>
-      track.title.toLowerCase().includes(normalized) ||
-      track.artist.toLowerCase().includes(normalized),
-  );
+export function parseBrowseTracksSearchParams(
+  input: SearchParamsInput,
+): BrowseTracksQuery {
+  const params = typeof input === "string" ? new URLSearchParams(input) : input;
+  return {
+    q: (params.get("q") ?? "").trim(),
+  };
+}
+
+/**
+ * Serializes published Tracks query state into `URLSearchParams`, omitting
+ * empty `q`.
+ */
+export function serializeBrowseTracksSearchParams(
+  params: Partial<BrowseTracksQuery> = {},
+): URLSearchParams {
+  const q = params.q?.trim() ?? "";
+  const searchParams = new URLSearchParams();
+  if (q.length > 0) {
+    searchParams.set("q", q);
+  }
+  return searchParams;
+}
+
+/**
+ * Builds a clean URL path with serialized published Tracks query parameters,
+ * omitting the query string when all values match defaults.
+ */
+export function buildBrowseTracksUrl(
+  basePath: string,
+  params: Partial<BrowseTracksQuery> = {},
+): string {
+  const queryString = serializeBrowseTracksSearchParams(params).toString();
+  return queryString.length > 0 ? `${basePath}?${queryString}` : basePath;
+}
+
+/**
+ * Builds the TanStack Query cache key for a published Tracks browse query.
+ */
+export function browseTracksQueryKey(params: BrowseTracksQuery) {
+  return [...PUBLISHED_TRACKS_QUERY_KEY, { q: params.q }] as const;
+}
+
+/**
+ * Fetches published Tracks from `/api/tracks` for the given search query.
+ */
+export async function fetchBrowseTracks(
+  params: Partial<BrowseTracksQuery> = {},
+): Promise<BrowseTracksResponse> {
+  const url = buildBrowseTracksUrl("/api/tracks", params);
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(
+      await readApiErrorMessage(response, "Failed to load Tracks"),
+    );
+  }
+
+  return browseTracksResponseSchema.parse(await response.json());
 }
 
 /**
@@ -67,6 +126,22 @@ export function setPreviewMuted(
  */
 export function stopTrackPreview(state: PreviewState): PreviewState {
   return { ...state, activeTrackId: null };
+}
+
+/**
+ * Stops active preview playback if the active Track is absent from `tracks`.
+ */
+export function reconcilePreviewWithTracks(
+  state: PreviewState,
+  tracks: readonly Pick<BrowseTrack, "id">[],
+): PreviewState {
+  if (!state.activeTrackId) {
+    return state;
+  }
+  if (tracks.some((track) => track.id === state.activeTrackId)) {
+    return state;
+  }
+  return stopTrackPreview(state);
 }
 
 /**

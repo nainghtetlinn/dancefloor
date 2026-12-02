@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
-import { TracksScreen } from "./_components/tracks-screen";
+import { Suspense } from "react";
+import {
+  TracksScreen,
+  TracksScreenFallback,
+} from "./_components/tracks-screen";
 
 export const metadata: Metadata = {
   title: "Select Track | Dancefloor",
@@ -7,5 +11,9 @@ export const metadata: Metadata = {
 };
 
 export default function TracksPage() {
-  return <TracksScreen />;
+  return (
+    <Suspense fallback={<TracksScreenFallback />}>
+      <TracksScreen />
+    </Suspense>
+  );
 }

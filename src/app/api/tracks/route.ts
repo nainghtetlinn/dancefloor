@@ -1,4 +1,4 @@
-import { desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
 import { pgSchema, text } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
@@ -9,7 +9,12 @@ import {
   isAdminUser,
   TRACK_LIMIT_REACHED_MESSAGE,
 } from "@/lib/track-quota";
-import { type BrowseTrack, createTrackSchema } from "@/schemas/track";
+import {
+  type BrowseTrack,
+  type BrowseTracksResponse,
+  browseTracksQuerySchema,
+  createTrackSchema,
+} from "@/schemas/track";
 
 // Read-only table reference for Neon Auth's Postgres user table (per ADR-0001).
 const neonAuthSchema = pgSchema("neon_auth");
@@ -18,23 +23,64 @@ const neonAuthUser = neonAuthSchema.table("user", {
   name: text("name"),
 });
 
-export async function GET() {
+function escapeLikePattern(value: string): string {
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("%", "\\%")
+    .replaceAll("_", "\\_");
+}
+
+export async function GET(request: Request) {
   try {
-    const rows = await db
-      .select({
-        id: tracks.id,
-        title: tracks.title,
-        artist: tracks.artist,
-        description: tracks.description,
-        duration: tracks.duration,
-        keyPosesCount: tracks.keyPosesCount,
-        audioUrl: tracks.audioUrl,
-        choreographyUrl: tracks.choreographyUrl,
-        createdBy: tracks.createdBy,
-      })
-      .from(tracks)
-      .where(eq(tracks.status, "published"))
-      .orderBy(desc(tracks.createdAt), desc(tracks.id));
+    const url = new URL(request.url);
+    const parsedQuery = browseTracksQuerySchema.safeParse({
+      q: url.searchParams.get("q") ?? undefined,
+    });
+
+    if (!parsedQuery.success) {
+      return Response.json(
+        {
+          error: "Invalid query parameters",
+          details: z.flattenError(parsedQuery.error).fieldErrors,
+        },
+        { status: 400 },
+      );
+    }
+
+    const { q } = parsedQuery.data;
+    const publishedCondition = eq(tracks.status, "published");
+    const pattern = q.length > 0 ? `%${escapeLikePattern(q)}%` : null;
+    const searchCondition = pattern
+      ? or(ilike(tracks.title, pattern), ilike(tracks.artist, pattern))
+      : undefined;
+    const whereClause = searchCondition
+      ? and(publishedCondition, searchCondition)
+      : publishedCondition;
+
+    const [rows, overallCountRows] = await Promise.all([
+      db
+        .select({
+          id: tracks.id,
+          title: tracks.title,
+          artist: tracks.artist,
+          description: tracks.description,
+          duration: tracks.duration,
+          keyPosesCount: tracks.keyPosesCount,
+          audioUrl: tracks.audioUrl,
+          choreographyUrl: tracks.choreographyUrl,
+          createdBy: tracks.createdBy,
+        })
+        .from(tracks)
+        .where(whereClause)
+        .orderBy(desc(tracks.createdAt), desc(tracks.id)),
+      searchCondition
+        ? db.select({ count: count() }).from(tracks).where(publishedCondition)
+        : Promise.resolve(null),
+    ]);
+
+    const overallTotal = overallCountRows
+      ? Number(overallCountRows[0]?.count ?? 0)
+      : rows.length;
 
     const creatorNames = new Map<string, string | null>();
     if (rows.length > 0) {
@@ -56,14 +102,24 @@ export async function GET() {
       }
     }
 
-    const publishedTracks: BrowseTrack[] = rows.map(
-      ({ createdBy, ...track }) => ({
-        ...track,
-        creatorName: creatorNames.get(createdBy) ?? null,
-      }),
-    );
+    const publishedTracks: BrowseTrack[] = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      artist: row.artist,
+      description: row.description,
+      duration: row.duration,
+      keyPosesCount: row.keyPosesCount,
+      audioUrl: row.audioUrl,
+      choreographyUrl: row.choreographyUrl,
+      creatorName: creatorNames.get(row.createdBy) ?? null,
+    }));
 
-    return Response.json({ tracks: publishedTracks }, { status: 200 });
+    const payload: BrowseTracksResponse = {
+      tracks: publishedTracks,
+      overallTotal,
+    };
+
+    return Response.json(payload, { status: 200 });
   } catch (error) {
     console.error("Failed to fetch published tracks:", error);
     return Response.json(

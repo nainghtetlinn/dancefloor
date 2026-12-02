@@ -1,32 +1,46 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Disc3, Search, X } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Disc3, Search, X } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Nav } from "@/app/(client)/_components/nav";
 import { StageBackdrop } from "@/components/stage-backdrop";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { BrowseTrack } from "@/schemas/track";
 import { useHydratedSetting } from "@/stores/useSettingsStore";
 import {
+  browseTracksQueryKey,
+  buildBrowseTracksUrl,
   createPreviewState,
-  filterTracks,
+  fetchBrowseTracks,
+  parseBrowseTracksSearchParams,
+  reconcilePreviewWithTracks,
   setPreviewMuted,
   stopTrackPreview,
   toggleTrackPreview,
 } from "../_lib/track-list";
 import { TrackCard } from "./track-card";
 
-async function fetchPublishedTracks(): Promise<BrowseTrack[]> {
-  const response = await fetch("/api/tracks");
-  if (!response.ok) {
-    throw new Error("Failed to load tracks");
+const SEARCH_DEBOUNCE_MS = 300;
+
+const SKELETON_IDS = [
+  "track-skeleton-1",
+  "track-skeleton-2",
+  "track-skeleton-3",
+  "track-skeleton-4",
+  "track-skeleton-5",
+  "track-skeleton-6",
+] as const;
+
+function clearDebounceTimer(
+  timerRef: React.RefObject<ReturnType<typeof setTimeout> | null>,
+) {
+  if (timerRef.current !== null) {
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
   }
-  const data = (await response.json()) as { tracks?: BrowseTrack[] };
-  return Array.isArray(data.tracks) ? data.tracks : [];
 }
 
 function TrackCardSkeleton() {
@@ -50,6 +64,57 @@ function TrackCardSkeleton() {
         </div>
       </div>
     </div>
+  );
+}
+
+function TrackSkeletonGrid() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading tracks"
+      className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+    >
+      {SKELETON_IDS.map((id) => (
+        <TrackCardSkeleton key={id} />
+      ))}
+    </div>
+  );
+}
+
+function TracksPageShell({
+  searchSlot,
+  children,
+}: {
+  searchSlot: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <StageBackdrop>
+      <Nav />
+
+      <main className="container mx-auto px-4 pt-24 pb-16 sm:px-6 lg:px-8 lg:pt-28">
+        <header className="mb-8 border-white/10 border-b pb-6">
+          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
+            <h2>Select Track</h2>
+            {searchSlot}
+          </div>
+        </header>
+
+        {children}
+      </main>
+    </StageBackdrop>
+  );
+}
+
+export function TracksScreenFallback() {
+  return (
+    <TracksPageShell
+      searchSlot={
+        <Skeleton className="h-10 w-full rounded-none bg-white/10 md:max-w-sm" />
+      }
+    >
+      <TrackSkeletonGrid />
+    </TracksPageShell>
   );
 }
 
@@ -100,7 +165,14 @@ function StatusPanel({
 }
 
 export function TracksScreen() {
-  const [searchQuery, setSearchQuery] = useState("");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const urlQuery = parseBrowseTracksSearchParams(searchParams);
+  const { q: committedQuery } = urlQuery;
+
+  const [searchInput, setSearchInput] = useState(committedQuery);
   const muted = useHydratedSetting((state) => state.muted, false);
   const musicVolume = useHydratedSetting((state) => state.musicVolume, 80);
   const [previewState, setPreviewState] = useState(() =>
@@ -109,20 +181,64 @@ export function TracksScreen() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const mutedRef = useRef(muted);
   const musicVolumeRef = useRef(musicVolume);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevCommittedQueryRef = useRef(committedQuery);
+  const skipSyncQueryRef = useRef<string | null>(null);
 
-  const {
-    data: tracks = [],
-    isLoading,
-    isError,
-    refetch,
-  } = useQuery({
-    queryKey: ["published-tracks"],
-    queryFn: fetchPublishedTracks,
+  useEffect(() => {
+    return () => {
+      clearDebounceTimer(searchDebounceRef);
+    };
+  }, []);
+
+  // Stop active preview and sync search input when committedQuery changes
+  useEffect(() => {
+    if (prevCommittedQueryRef.current === committedQuery) {
+      return;
+    }
+    prevCommittedQueryRef.current = committedQuery;
+    setPreviewState((prev) => stopTrackPreview(prev));
+
+    const shouldSkipSync = skipSyncQueryRef.current === committedQuery;
+    skipSyncQueryRef.current = null;
+    if (shouldSkipSync) {
+      return;
+    }
+
+    clearDebounceTimer(searchDebounceRef);
+    setSearchInput(committedQuery);
+  }, [committedQuery]);
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: browseTracksQueryKey(urlQuery),
+    queryFn: () => fetchBrowseTracks(urlQuery),
   });
 
-  const filteredTracks = useMemo(
-    () => filterTracks(tracks, searchQuery),
-    [tracks, searchQuery],
+  const tracks = data?.tracks ?? [];
+  const overallTotal = data?.overallTotal ?? 0;
+
+  // Stop active audio preview if the previewed Track is absent from the returned Tracks
+  useEffect(() => {
+    if (!data) {
+      return;
+    }
+    setPreviewState((prev) => reconcilePreviewWithTracks(prev, data.tracks));
+  }, [data]);
+
+  const currentHref = buildBrowseTracksUrl(pathname, urlQuery);
+
+  const replaceQuery = useCallback(
+    (nextQuery: string) => {
+      const normalized = nextQuery.trim();
+      const nextHref = buildBrowseTracksUrl(pathname, { q: normalized });
+      if (nextHref === currentHref) {
+        return;
+      }
+      skipSyncQueryRef.current =
+        normalized !== committedQuery ? normalized : null;
+      router.replace(nextHref, { scroll: false });
+    },
+    [committedQuery, currentHref, pathname, router],
   );
 
   // Sync global mute state into preview state and active audio element without restarting playback
@@ -186,123 +302,121 @@ export function TracksScreen() {
     setPreviewState((prev) => toggleTrackPreview(prev, trackId));
   };
 
-  const hasSearch = searchQuery.trim().length > 0;
+  const handleSearchChange = (value: string) => {
+    setSearchInput(value);
+    clearDebounceTimer(searchDebounceRef);
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
+      replaceQuery(value);
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
+  const handleClearSearch = () => {
+    clearDebounceTimer(searchDebounceRef);
+    setSearchInput("");
+    setPreviewState((prev) => stopTrackPreview(prev));
+    replaceQuery("");
+  };
+
+  const hasSearchInput = searchInput.trim().length > 0;
 
   return (
-    <StageBackdrop>
-      <Nav />
-
-      <main className="container mx-auto px-4 pt-24 pb-16 sm:px-6 lg:px-8 lg:pt-28">
-        {/* Header */}
-        <header className="mb-8 border-white/10 border-b pb-6">
-          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-            <h2>Select Track</h2>
-
-            {/* Search Input */}
-            <div className="relative w-full md:max-w-sm">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3 z-50 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by title or artist..."
-                aria-label="Search tracks by title or artist"
-                className="h-10 rounded-none border-white/15 bg-[#141633]/80 pr-9 pl-9 text-foreground text-sm backdrop-blur-md placeholder:text-muted-foreground focus-visible:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent"
-              />
-              {hasSearch && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* Content States */}
-        {isLoading ? (
-          <div
-            role="status"
-            aria-label="Loading tracks"
-            className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
-          >
-            {Array.from({ length: 6 }).map((_, index) => (
-              <TrackCardSkeleton key={index} />
-            ))}
-          </div>
-        ) : isError ? (
-          <StatusPanel
-            eyebrow="Signal Interrupted"
-            eyebrowClassName="text-destructive"
-            borderClassName="border-destructive/40"
-            title="Could not load Tracks"
-            description="Please check your connection and try again."
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void refetch()}
-                className="mt-5 h-9 rounded-none border-white/20 bg-white/[0.04] px-5 font-mono text-xs uppercase tracking-wider hover:border-accent/60 hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                Retry
-              </Button>
-            }
+    <TracksPageShell
+      searchSlot={
+        <div className="relative w-full md:max-w-sm">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 z-50 size-4 -translate-y-1/2 text-muted-foreground"
           />
-        ) : tracks.length === 0 ? (
-          <StatusPanel
-            icon={
-              <Disc3
-                aria-hidden="true"
-                className="mx-auto mb-3 size-9 text-accent/80"
-              />
-            }
-            eyebrow="Stage Empty"
-            title="No published Tracks yet"
-            description="Check back soon once Creators publish new choreography to the floor."
+          <Input
+            type="search"
+            value={searchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="Search by title or artist..."
+            aria-label="Search tracks by title or artist"
+            className="h-10 rounded-none border-white/15 bg-[#141633]/80 pr-9 pl-9 text-foreground text-sm backdrop-blur-md placeholder:text-muted-foreground focus-visible:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent"
           />
-        ) : filteredTracks.length === 0 ? (
-          <StatusPanel
-            icon={
-              <Search
-                aria-hidden="true"
-                className="mx-auto mb-3 size-8 text-muted-foreground"
-              />
-            }
-            eyebrow="No Matches"
-            title="No Tracks found"
-            description={`No published Tracks match "${searchQuery.trim()}".`}
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setSearchQuery("")}
-                className="mt-5 h-9 rounded-none border-white/20 bg-white/[0.04] px-5 font-mono text-xs uppercase tracking-wider hover:border-accent/60 hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                Clear search
-              </Button>
-            }
-          />
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {filteredTracks.map((track) => (
-              <TrackCard
-                key={track.id}
-                track={track}
-                isPreviewActive={previewState.activeTrackId === track.id}
-                isMuted={previewState.muted}
-                onTogglePreview={handleTogglePreview}
-              />
-            ))}
-          </div>
-        )}
-      </main>
-    </StageBackdrop>
+          {hasSearchInput && (
+            <button
+              type="button"
+              onClick={handleClearSearch}
+              aria-label="Clear search"
+              className="absolute top-1/2 right-2.5 -translate-y-1/2 p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+      }
+    >
+      {/* Content States */}
+      {isLoading ? (
+        <TrackSkeletonGrid />
+      ) : isError ? (
+        <StatusPanel
+          eyebrow="Signal Interrupted"
+          eyebrowClassName="text-destructive"
+          borderClassName="border-destructive/40"
+          title="Could not load Tracks"
+          description="Please check your connection and try again."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void refetch()}
+              className="mt-5 h-9 rounded-none border-white/20 bg-white/[0.04] px-5 font-mono text-xs uppercase tracking-wider hover:border-accent/60 hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              Retry
+            </Button>
+          }
+        />
+      ) : overallTotal === 0 ? (
+        <StatusPanel
+          icon={
+            <Disc3
+              aria-hidden="true"
+              className="mx-auto mb-3 size-9 text-accent/80"
+            />
+          }
+          eyebrow="Stage Empty"
+          title="No published Tracks yet"
+          description="Check back soon once Creators publish new choreography to the floor."
+        />
+      ) : tracks.length === 0 ? (
+        <StatusPanel
+          icon={
+            <Search
+              aria-hidden="true"
+              className="mx-auto mb-3 size-8 text-muted-foreground"
+            />
+          }
+          eyebrow="No Matches"
+          title="No Tracks found"
+          description={`No published Tracks match "${committedQuery}".`}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClearSearch}
+              className="mt-5 h-9 rounded-none border-white/20 bg-white/[0.04] px-5 font-mono text-xs uppercase tracking-wider hover:border-accent/60 hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              Clear search
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {tracks.map((track) => (
+            <TrackCard
+              key={track.id}
+              track={track}
+              isPreviewActive={previewState.activeTrackId === track.id}
+              isMuted={previewState.muted}
+              onTogglePreview={handleTogglePreview}
+            />
+          ))}
+        </div>
+      )}
+    </TracksPageShell>
   );
 }

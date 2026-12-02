@@ -5,6 +5,8 @@ import {
   adminTracksQuerySchema,
   adminTracksResponseSchema,
   browseTrackSchema,
+  browseTracksQuerySchema,
+  browseTracksResponseSchema,
   createTrackSchema,
   presignTrackUploadSchema,
   publishedTrackSchema,
@@ -223,4 +225,47 @@ test("browseTrackSchema extends publishedTrackSchema with nullable creatorName a
   assert.equal(withNull.creatorName, null);
 
   assert.equal(browseTrackSchema.safeParse(baseTrack).success, false);
+});
+
+test("browseTracksQuerySchema trims q and defaults missing q to empty string", () => {
+  assert.deepEqual(browseTracksQuerySchema.parse({}), { q: "" });
+  assert.deepEqual(browseTracksQuerySchema.parse({ q: undefined }), { q: "" });
+  assert.deepEqual(browseTracksQuerySchema.parse({ q: "   " }), { q: "" });
+  assert.deepEqual(browseTracksQuerySchema.parse({ q: "  neon pulse  " }), {
+    q: "neon pulse",
+  });
+});
+
+test("browseTracksResponseSchema validates tracks array and overallTotal", () => {
+  const valid = browseTracksResponseSchema.safeParse({
+    tracks: [
+      {
+        id: VALID_UUID,
+        title: "Neon Pulse",
+        artist: "Synth Runner",
+        description: "Fast cyber beat",
+        duration: 185,
+        keyPosesCount: 24,
+        audioUrl: "https://cdn.example.com/audio.mp3",
+        choreographyUrl: "https://cdn.example.com/choreography.json",
+        creatorName: "Ada Lovelace",
+      },
+    ],
+    overallTotal: 12,
+  });
+  assert.equal(valid.success, true);
+
+  assert.equal(
+    browseTracksResponseSchema.safeParse({
+      tracks: [],
+    }).success,
+    false,
+  );
+  assert.equal(
+    browseTracksResponseSchema.safeParse({
+      tracks: [],
+      overallTotal: -1,
+    }).success,
+    false,
+  );
 });

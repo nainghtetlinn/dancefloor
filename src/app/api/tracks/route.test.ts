@@ -50,6 +50,7 @@ function makeDbTrackRow(
     title: string;
     artist: string;
     description: string;
+    status: "draft" | "published";
     duration: number;
     keyPosesCount: number;
     audioUrl: string;
@@ -62,6 +63,7 @@ function makeDbTrackRow(
     title: overrides.title ?? VALID_TRACK_PAYLOAD.title,
     artist: overrides.artist ?? VALID_TRACK_PAYLOAD.artist,
     description: overrides.description ?? VALID_TRACK_PAYLOAD.description,
+    status: overrides.status ?? ("published" as const),
     duration: overrides.duration ?? VALID_TRACK_PAYLOAD.duration,
     keyPosesCount: overrides.keyPosesCount ?? VALID_TRACK_PAYLOAD.keyPosesCount,
     audioUrl: overrides.audioUrl ?? VALID_TRACK_PAYLOAD.audioUrl,
@@ -69,6 +71,70 @@ function makeDbTrackRow(
       overrides.choreographyUrl ?? VALID_TRACK_PAYLOAD.choreographyUrl,
     createdBy: overrides.createdBy ?? "creator-1",
   };
+}
+
+const sqlDialect = new PgDialect();
+
+function likePatternToRegExp(pattern: string): RegExp {
+  let regexSource = "^";
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i]!;
+    if (ch === "\\" && i + 1 < pattern.length) {
+      const next = pattern[i + 1]!;
+      regexSource += next.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      i += 1;
+    } else if (ch === "%") {
+      regexSource += ".*";
+    } else if (ch === "_") {
+      regexSource += ".";
+    } else {
+      regexSource += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  regexSource += "$";
+  return new RegExp(regexSource, "is");
+}
+
+function matchesPublicTracksPredicate(
+  track: ReturnType<typeof makeDbTrackRow>,
+  whereSql: SQL | undefined,
+): boolean {
+  if (!whereSql) {
+    return true;
+  }
+
+  const compiled = sqlDialect.sqlToQuery(whereSql);
+  const query = compiled.sql;
+  const params = compiled.params;
+
+  const statusMatch = query.match(/"tracks"\."status"\s*=\s*\$(\d+)/i);
+  if (statusMatch) {
+    const statusParam = params[Number(statusMatch[1]) - 1];
+    if (track.status !== statusParam) {
+      return false;
+    }
+  }
+
+  const titleIlikeMatch = query.match(/"tracks"\."title"\s+ilike\s+\$(\d+)/i);
+  const artistIlikeMatch = query.match(/"tracks"\."artist"\s+ilike\s+\$(\d+)/i);
+
+  if (titleIlikeMatch || artistIlikeMatch) {
+    const titleMatches = titleIlikeMatch
+      ? likePatternToRegExp(
+          String(params[Number(titleIlikeMatch[1]) - 1]),
+        ).test(track.title)
+      : false;
+    const artistMatches = artistIlikeMatch
+      ? likePatternToRegExp(
+          String(params[Number(artistIlikeMatch[1]) - 1]),
+        ).test(track.artist)
+      : false;
+    if (!titleMatches && !artistMatches) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 test("GET /api/tracks returns published tracks with resolved creatorName and omits email, createdBy, and createdAt", async () => {
@@ -144,7 +210,7 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
     },
   }));
 
-  const response = await GET();
+  const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 200);
 
   assert.ok(tracksSelectFields);
@@ -164,7 +230,9 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
 
   const body = (await response.json()) as {
     tracks: Array<Record<string, unknown>>;
+    overallTotal: number;
   };
+  assert.equal(body.overallTotal, 4);
   assert.equal(body.tracks.length, 4);
   assert.deepEqual(body.tracks[0], {
     id: VALID_TRACK_PAYLOAD.id,
@@ -202,12 +270,116 @@ test("GET /api/tracks skips neon_auth.user lookup when zero tracks are returned"
     };
   });
 
-  const response = await GET();
+  const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 200);
   assert.equal(selectCalls, 1);
 
-  const body = (await response.json()) as { tracks: unknown[] };
+  const body = (await response.json()) as {
+    tracks: unknown[];
+    overallTotal: number;
+  };
   assert.deepEqual(body.tracks, []);
+  assert.equal(body.overallTotal, 0);
+});
+
+test("GET /api/tracks filters published tracks case-insensitively by title and artist with escaped wildcards and returns overallTotal", async () => {
+  const allTracks = [
+    makeDbTrackRow({
+      id: "550e8400-e29b-41d4-a716-446655440001",
+      title: "100% Neon_Drop\\v1",
+      artist: "Laser Fox",
+      description: "Published title match",
+      status: "published",
+      createdBy: "creator-1",
+    }),
+    makeDbTrackRow({
+      id: "550e8400-e29b-41d4-a716-446655440002",
+      title: "100% Draft_Beat",
+      artist: "100% Neon_Drop\\v1",
+      description: "Draft should stay hidden",
+      status: "draft",
+      createdBy: "creator-1",
+    }),
+    makeDbTrackRow({
+      id: "550e8400-e29b-41d4-a716-446655440003",
+      title: "1000 NeonXDrop/v1",
+      artist: "Wildcard Trap",
+      description: "100% Neon_Drop\\v1 in description must not match",
+      status: "published",
+      createdBy: "creator-1",
+    }),
+    makeDbTrackRow({
+      id: "550e8400-e29b-41d4-a716-446655440004",
+      title: "Warmup Step",
+      artist: "DJ 100% NEON_DROP\\v1",
+      description: "Published artist match",
+      status: "published",
+      createdBy: "creator-2",
+    }),
+  ];
+
+  let userLookupCount = 0;
+
+  mock.method(db, "select", (fields: Record<string, unknown>) => ({
+    from: (table: PgTable) => {
+      const config = getTableConfig(table);
+      if (config.schema === "neon_auth" && config.name === "user") {
+        userLookupCount += 1;
+        return {
+          where: async () => [
+            { id: "creator-1", name: "Ada" },
+            { id: "creator-2", name: "Grace" },
+          ],
+        };
+      }
+
+      const isCountQuery = "count" in fields;
+      return {
+        where: (whereSql?: SQL) => {
+          const matched = allTracks.filter((track) =>
+            matchesPublicTracksPredicate(track, whereSql),
+          );
+          if (isCountQuery) {
+            return Promise.resolve([{ count: matched.length }]);
+          }
+          return {
+            orderBy: async () => matched,
+          };
+        },
+      };
+    },
+  }));
+
+  const searchResponse = await GET(
+    new Request("http://localhost/api/tracks?q=%20100%25%20neon_drop%5Cv1%20"),
+  );
+  assert.equal(searchResponse.status, 200);
+
+  const searchBody = (await searchResponse.json()) as {
+    tracks: Array<{ id: string; creatorName: string | null }>;
+    overallTotal: number;
+  };
+  assert.deepEqual(
+    searchBody.tracks.map((track) => track.id),
+    [
+      "550e8400-e29b-41d4-a716-446655440001",
+      "550e8400-e29b-41d4-a716-446655440004",
+    ],
+  );
+  assert.equal(searchBody.overallTotal, 3);
+  assert.equal(userLookupCount, 1);
+
+  const noMatchResponse = await GET(
+    new Request("http://localhost/api/tracks?q=nonexistent-choreo"),
+  );
+  assert.equal(noMatchResponse.status, 200);
+  const noMatchBody = (await noMatchResponse.json()) as {
+    tracks: unknown[];
+    overallTotal: number;
+  };
+  assert.deepEqual(noMatchBody.tracks, []);
+  assert.equal(noMatchBody.overallTotal, 3);
+  assert.equal(userLookupCount, 1);
 });
 
 test("GET /api/tracks degrades to creatorName null when neon_auth.user lookup fails", async () => {
@@ -232,12 +404,14 @@ test("GET /api/tracks degrades to creatorName null when neon_auth.user lookup fa
     },
   }));
 
-  const response = await GET();
+  const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 200);
 
   const body = (await response.json()) as {
     tracks: Array<Record<string, unknown>>;
+    overallTotal: number;
   };
+  assert.equal(body.overallTotal, 1);
   assert.deepEqual(body.tracks, [
     {
       id: VALID_TRACK_PAYLOAD.id,
@@ -264,7 +438,7 @@ test("GET /api/tracks returns 500 when query fails", async () => {
     }),
   }));
 
-  const response = await GET();
+  const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 500);
 
   const body = (await response.json()) as { error: string };
