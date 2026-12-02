@@ -3,10 +3,10 @@ import type { PublishedTrack } from "@/schemas/track";
 /**
  * Filters tracks case-insensitively by `title` and `artist`.
  */
-export function filterTracks(
-  tracks: readonly PublishedTrack[],
+export function filterTracks<T extends PublishedTrack>(
+  tracks: readonly T[],
   query: string,
-): PublishedTrack[] {
+): T[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [...tracks];
   return tracks.filter(
@@ -14,6 +14,17 @@ export function filterTracks(
       track.title.toLowerCase().includes(normalized) ||
       track.artist.toLowerCase().includes(normalized),
   );
+}
+
+/**
+ * Formats a Track Creator's public display name, falling back to
+ * `"Unknown Creator"` when missing or blank.
+ */
+export function formatCreatorName(
+  creatorName: string | null | undefined,
+): string {
+  const trimmed = creatorName?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : "Unknown Creator";
 }
 
 export interface PreviewState {

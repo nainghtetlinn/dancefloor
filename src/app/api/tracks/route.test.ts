@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test, { afterEach, before, mock } from "node:test";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+import {
+  getTableConfig,
+  PgDialect,
+  type PgTable,
+  QueryBuilder,
+} from "drizzle-orm/pg-core";
 
 let db: typeof import("@/db")["db"];
 let auth: typeof import("@/lib/auth/server")["auth"];
@@ -38,8 +44,129 @@ afterEach(() => {
   mock.restoreAll();
 });
 
-test("GET /api/tracks returns published tracks with 200", async () => {
-  const sampleTrack = {
+function makeDbTrackRow(
+  overrides: Partial<{
+    id: string;
+    title: string;
+    artist: string;
+    description: string;
+    duration: number;
+    keyPosesCount: number;
+    audioUrl: string;
+    choreographyUrl: string;
+    createdBy: string;
+  }> = {},
+) {
+  return {
+    id: overrides.id ?? VALID_TRACK_PAYLOAD.id,
+    title: overrides.title ?? VALID_TRACK_PAYLOAD.title,
+    artist: overrides.artist ?? VALID_TRACK_PAYLOAD.artist,
+    description: overrides.description ?? VALID_TRACK_PAYLOAD.description,
+    duration: overrides.duration ?? VALID_TRACK_PAYLOAD.duration,
+    keyPosesCount: overrides.keyPosesCount ?? VALID_TRACK_PAYLOAD.keyPosesCount,
+    audioUrl: overrides.audioUrl ?? VALID_TRACK_PAYLOAD.audioUrl,
+    choreographyUrl:
+      overrides.choreographyUrl ?? VALID_TRACK_PAYLOAD.choreographyUrl,
+    createdBy: overrides.createdBy ?? "creator-1",
+  };
+}
+
+test("GET /api/tracks returns published tracks with resolved creatorName and omits email, createdBy, and createdAt", async () => {
+  const trackRows = [
+    makeDbTrackRow({ createdBy: "creator-1" }),
+    makeDbTrackRow({
+      id: "550e8400-e29b-41d4-a716-446655440001",
+      title: "Solar Pulse",
+      artist: "Byte Beat",
+      description: "Upbeat synth",
+      duration: 160,
+      keyPosesCount: 16,
+      audioUrl: "https://cdn.example.com/solar-pulse.mp3",
+      choreographyUrl: "https://cdn.example.com/solar-pulse.json",
+      createdBy: "creator-2",
+    }),
+    makeDbTrackRow({
+      id: "550e8400-e29b-41d4-a716-446655440002",
+      title: "Ghost Step",
+      artist: "Shadow",
+      description: "Mystery groove",
+      duration: 145,
+      keyPosesCount: 12,
+      audioUrl: "https://cdn.example.com/ghost-step.mp3",
+      choreographyUrl: "https://cdn.example.com/ghost-step.json",
+      createdBy: "creator-missing",
+    }),
+    makeDbTrackRow({
+      id: "550e8400-e29b-41d4-a716-446655440003",
+      title: "Echo Wave",
+      artist: "Synth Runner",
+      description: "Second track by creator-1",
+      duration: 200,
+      keyPosesCount: 20,
+      audioUrl: "https://cdn.example.com/echo-wave.mp3",
+      choreographyUrl: "https://cdn.example.com/echo-wave.json",
+      createdBy: "creator-1",
+    }),
+  ];
+
+  let userQueryTableConfig: {
+    name: string;
+    schema: string | undefined;
+  } | null = null;
+  let userSelectFields: Record<string, unknown> | null = null;
+  let userWhereParams: unknown[] | null = null;
+  let tracksSelectFields: Record<string, unknown> | null = null;
+  const dialect = new PgDialect();
+
+  mock.method(db, "select", (fields: Record<string, unknown>) => ({
+    from: (table: PgTable) => {
+      const config = getTableConfig(table);
+      if (config.schema === "neon_auth" && config.name === "user") {
+        userQueryTableConfig = { name: config.name, schema: config.schema };
+        userSelectFields = fields;
+        return {
+          where: async (whereSql: SQL) => {
+            userWhereParams = dialect.sqlToQuery(whereSql).params;
+            return [
+              { id: "creator-1", name: "  Ada Lovelace  " },
+              { id: "creator-2", name: "   " },
+            ];
+          },
+        };
+      }
+
+      tracksSelectFields = fields;
+      return {
+        where: () => ({
+          orderBy: async () => trackRows,
+        }),
+      };
+    },
+  }));
+
+  const response = await GET();
+  assert.equal(response.status, 200);
+
+  assert.ok(tracksSelectFields);
+  assert.equal("createdAt" in tracksSelectFields, false);
+  assert.deepEqual(userQueryTableConfig, {
+    schema: "neon_auth",
+    name: "user",
+  });
+  assert.ok(userSelectFields);
+  assert.equal("email" in userSelectFields, false);
+  assert.equal("name" in userSelectFields, true);
+  assert.deepEqual(userWhereParams, [
+    "creator-1",
+    "creator-2",
+    "creator-missing",
+  ]);
+
+  const body = (await response.json()) as {
+    tracks: Array<Record<string, unknown>>;
+  };
+  assert.equal(body.tracks.length, 4);
+  assert.deepEqual(body.tracks[0], {
     id: VALID_TRACK_PAYLOAD.id,
     title: VALID_TRACK_PAYLOAD.title,
     artist: VALID_TRACK_PAYLOAD.artist,
@@ -48,21 +175,82 @@ test("GET /api/tracks returns published tracks with 200", async () => {
     keyPosesCount: VALID_TRACK_PAYLOAD.keyPosesCount,
     audioUrl: VALID_TRACK_PAYLOAD.audioUrl,
     choreographyUrl: VALID_TRACK_PAYLOAD.choreographyUrl,
-  };
+    creatorName: "Ada Lovelace",
+  });
+  assert.equal(body.tracks[1]?.creatorName, null);
+  assert.equal(body.tracks[2]?.creatorName, null);
+  assert.equal(body.tracks[3]?.creatorName, "Ada Lovelace");
+
+  for (const track of body.tracks) {
+    assert.equal("email" in track, false);
+    assert.equal("createdBy" in track, false);
+    assert.equal("createdAt" in track, false);
+  }
+});
+
+test("GET /api/tracks skips neon_auth.user lookup when zero tracks are returned", async () => {
+  let selectCalls = 0;
+
+  mock.method(db, "select", () => {
+    selectCalls += 1;
+    return {
+      from: () => ({
+        where: () => ({
+          orderBy: async () => [],
+        }),
+      }),
+    };
+  });
+
+  const response = await GET();
+  assert.equal(response.status, 200);
+  assert.equal(selectCalls, 1);
+
+  const body = (await response.json()) as { tracks: unknown[] };
+  assert.deepEqual(body.tracks, []);
+});
+
+test("GET /api/tracks degrades to creatorName null when neon_auth.user lookup fails", async () => {
+  const trackRow = makeDbTrackRow({ createdBy: "creator-1" });
 
   mock.method(db, "select", () => ({
-    from: () => ({
-      where: () => ({
-        orderBy: async () => [sampleTrack],
-      }),
-    }),
+    from: (table: PgTable) => {
+      const config = getTableConfig(table);
+      if (config.schema === "neon_auth" && config.name === "user") {
+        return {
+          where: async () => {
+            throw new Error("neon_auth schema unavailable");
+          },
+        };
+      }
+
+      return {
+        where: () => ({
+          orderBy: async () => [trackRow],
+        }),
+      };
+    },
   }));
 
   const response = await GET();
   assert.equal(response.status, 200);
 
-  const body = (await response.json()) as { tracks: unknown[] };
-  assert.deepEqual(body.tracks, [sampleTrack]);
+  const body = (await response.json()) as {
+    tracks: Array<Record<string, unknown>>;
+  };
+  assert.deepEqual(body.tracks, [
+    {
+      id: VALID_TRACK_PAYLOAD.id,
+      title: VALID_TRACK_PAYLOAD.title,
+      artist: VALID_TRACK_PAYLOAD.artist,
+      description: VALID_TRACK_PAYLOAD.description,
+      duration: VALID_TRACK_PAYLOAD.duration,
+      keyPosesCount: VALID_TRACK_PAYLOAD.keyPosesCount,
+      audioUrl: VALID_TRACK_PAYLOAD.audioUrl,
+      choreographyUrl: VALID_TRACK_PAYLOAD.choreographyUrl,
+      creatorName: null,
+    },
+  ]);
 });
 
 test("GET /api/tracks returns 500 when query fails", async () => {

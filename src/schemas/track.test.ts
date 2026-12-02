@@ -4,8 +4,10 @@ import {
   ADMIN_TRACKS_PAGE_SIZE,
   adminTracksQuerySchema,
   adminTracksResponseSchema,
+  browseTrackSchema,
   createTrackSchema,
   presignTrackUploadSchema,
+  publishedTrackSchema,
   publishTrackSchema,
   trackIdSchema,
   updateTrackStatusSchema,
@@ -184,4 +186,41 @@ test("adminTracksResponseSchema validates paginated payload metadata", () => {
     tracks: [],
   });
   assert.equal(missingMeta.success, false);
+});
+
+test("browseTrackSchema extends publishedTrackSchema with nullable creatorName and omits createdAt", () => {
+  const baseTrack = {
+    id: VALID_UUID,
+    title: "Neon Pulse",
+    artist: "Synth Runner",
+    description: "Fast cyber beat",
+    duration: 185,
+    keyPosesCount: 24,
+    audioUrl: "https://cdn.example.com/audio.mp3",
+    choreographyUrl: "https://cdn.example.com/choreography.json",
+  };
+
+  assert.equal(publishedTrackSchema.safeParse(baseTrack).success, true);
+  assert.equal("creatorName" in publishedTrackSchema.shape, false);
+  assert.equal("createdAt" in browseTrackSchema.shape, false);
+
+  const withName = browseTrackSchema.parse({
+    ...baseTrack,
+    creatorName: "Ada Lovelace",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    email: "ada@example.com",
+    createdBy: "user-1",
+  });
+  assert.equal(withName.creatorName, "Ada Lovelace");
+  assert.equal("createdAt" in withName, false);
+  assert.equal("email" in withName, false);
+  assert.equal("createdBy" in withName, false);
+
+  const withNull = browseTrackSchema.parse({
+    ...baseTrack,
+    creatorName: null,
+  });
+  assert.equal(withNull.creatorName, null);
+
+  assert.equal(browseTrackSchema.safeParse(baseTrack).success, false);
 });

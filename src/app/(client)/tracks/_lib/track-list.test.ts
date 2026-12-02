@@ -4,6 +4,7 @@ import type { PublishedTrack } from "@/schemas/track";
 import {
   createPreviewState,
   filterTracks,
+  formatCreatorName,
   isPreviewAudible,
   setPreviewMuted,
   stopTrackPreview,
@@ -86,4 +87,12 @@ test("preview state transitions enforce single active preview and respect mute",
   state = toggleTrackPreview(state, "track-1");
   state = stopTrackPreview(state);
   assert.equal(state.activeTrackId, null);
+});
+
+test("formatCreatorName returns trimmed display name or Unknown Creator fallback", () => {
+  assert.equal(formatCreatorName("  Ada Lovelace  "), "Ada Lovelace");
+  assert.equal(formatCreatorName(null), "Unknown Creator");
+  assert.equal(formatCreatorName(undefined), "Unknown Creator");
+  assert.equal(formatCreatorName(""), "Unknown Creator");
+  assert.equal(formatCreatorName("   \t\n  "), "Unknown Creator");
 });

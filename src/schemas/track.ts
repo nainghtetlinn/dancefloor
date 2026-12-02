@@ -52,6 +52,10 @@ export const publishedTrackSchema = z.object({
   choreographyUrl: z.url(),
 });
 
+export const browseTrackSchema = publishedTrackSchema.extend({
+  creatorName: z.string().nullable(),
+});
+
 export const studioTrackSchema = publishedTrackSchema.extend({
   status: z.enum(trackStatusEnum.enumValues),
 });
@@ -123,6 +127,7 @@ export type PresignTrackUploadResponse = z.infer<
   typeof presignTrackUploadResponseSchema
 >;
 export type PublishedTrack = z.infer<typeof publishedTrackSchema>;
+export type BrowseTrack = z.infer<typeof browseTrackSchema>;
 export type StudioTrack = z.infer<typeof studioTrackSchema>;
 export type AdminTrackCreator = z.infer<typeof adminTrackCreatorSchema>;
 export type AdminTrack = z.infer<typeof adminTrackSchema>;

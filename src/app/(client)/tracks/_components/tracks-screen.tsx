@@ -9,7 +9,7 @@ import { StageBackdrop } from "@/components/stage-backdrop";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { PublishedTrack } from "@/schemas/track";
+import type { BrowseTrack } from "@/schemas/track";
 import { useHydratedSetting } from "@/stores/useSettingsStore";
 import {
   createPreviewState,
@@ -20,12 +20,12 @@ import {
 } from "../_lib/track-list";
 import { TrackCard } from "./track-card";
 
-async function fetchPublishedTracks(): Promise<PublishedTrack[]> {
+async function fetchPublishedTracks(): Promise<BrowseTrack[]> {
   const response = await fetch("/api/tracks");
   if (!response.ok) {
     throw new Error("Failed to load tracks");
   }
-  const data = (await response.json()) as { tracks?: PublishedTrack[] };
+  const data = (await response.json()) as { tracks?: BrowseTrack[] };
   return Array.isArray(data.tracks) ? data.tracks : [];
 }
 
@@ -42,9 +42,12 @@ function TrackCardSkeleton() {
         <Skeleton className="mt-4 h-4 w-full rounded-none bg-white/10" />
         <Skeleton className="mt-1.5 h-4 w-5/6 rounded-none bg-white/10" />
       </div>
-      <div className="mt-5 flex items-center justify-between gap-3 border-white/10 border-t pt-4">
-        <Skeleton className="h-9 w-24 rounded-none bg-white/10" />
-        <Skeleton className="h-9 w-24 rounded-full bg-primary/30" />
+      <div className="mt-5">
+        <Skeleton className="h-4 w-36 rounded-none bg-white/10" />
+        <div className="mt-3 flex items-center justify-between gap-3 border-white/10 border-t pt-4">
+          <Skeleton className="h-9 w-24 rounded-none bg-white/10" />
+          <Skeleton className="h-9 w-24 rounded-full bg-primary/30" />
+        </div>
       </div>
     </div>
   );
@@ -184,9 +187,6 @@ export function TracksScreen() {
   };
 
   const hasSearch = searchQuery.trim().length > 0;
-  const countLabel = hasSearch
-    ? `${filteredTracks.length} / ${tracks.length} ${tracks.length === 1 ? "Track" : "Tracks"}`
-    : `${tracks.length} ${tracks.length === 1 ? "Track" : "Tracks"}`;
 
   return (
     <StageBackdrop>
@@ -195,40 +195,14 @@ export function TracksScreen() {
       <main className="container mx-auto px-4 pt-24 pb-16 sm:px-6 lg:px-8 lg:pt-28">
         {/* Header */}
         <header className="mb-8 border-white/10 border-b pb-6">
-          <div className="mb-4 flex items-center justify-between gap-4">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 rounded-none border border-white/10 bg-[#141633]/80 px-3 py-1.5 font-mono text-muted-foreground text-xs uppercase tracking-wider backdrop-blur-md transition-colors hover:border-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              <ArrowLeft className="size-3.5" />
-              <span>Home</span>
-            </Link>
-
-            {!isLoading && !isError && (
-              <p
-                aria-live="polite"
-                className="font-mono text-accent text-xs uppercase tabular-nums tracking-wider"
-              >
-                {countLabel}
-              </p>
-            )}
-          </div>
-
           <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-            <div>
-              <p className="mb-1.5 font-mono text-[11px] text-accent uppercase tracking-[0.24em] md:text-[13px]">
-                Arcade Catalog
-              </p>
-              <h1 className="font-extrabold text-3xl text-foreground uppercase tracking-[0.06em] sm:text-4xl">
-                Select Track
-              </h1>
-            </div>
+            <h2>Select Track</h2>
 
             {/* Search Input */}
             <div className="relative w-full md:max-w-sm">
               <Search
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 left-3 z-50 size-4 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 type="search"

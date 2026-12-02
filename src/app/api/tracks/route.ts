@@ -1,4 +1,5 @@
-import { desc, eq, lt, sql } from "drizzle-orm";
+import { desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { pgSchema, text } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
@@ -8,11 +9,18 @@ import {
   isAdminUser,
   TRACK_LIMIT_REACHED_MESSAGE,
 } from "@/lib/track-quota";
-import { createTrackSchema, type PublishedTrack } from "@/schemas/track";
+import { type BrowseTrack, createTrackSchema } from "@/schemas/track";
+
+// Read-only table reference for Neon Auth's Postgres user table (per ADR-0001).
+const neonAuthSchema = pgSchema("neon_auth");
+const neonAuthUser = neonAuthSchema.table("user", {
+  id: text("id").primaryKey(),
+  name: text("name"),
+});
 
 export async function GET() {
   try {
-    const publishedTracks: PublishedTrack[] = await db
+    const rows = await db
       .select({
         id: tracks.id,
         title: tracks.title,
@@ -22,10 +30,38 @@ export async function GET() {
         keyPosesCount: tracks.keyPosesCount,
         audioUrl: tracks.audioUrl,
         choreographyUrl: tracks.choreographyUrl,
+        createdBy: tracks.createdBy,
       })
       .from(tracks)
       .where(eq(tracks.status, "published"))
       .orderBy(desc(tracks.createdAt), desc(tracks.id));
+
+    const creatorNames = new Map<string, string | null>();
+    if (rows.length > 0) {
+      const creatorIds = [...new Set(rows.map((row) => row.createdBy))];
+      try {
+        const users = await db
+          .select({
+            id: neonAuthUser.id,
+            name: neonAuthUser.name,
+          })
+          .from(neonAuthUser)
+          .where(inArray(neonAuthUser.id, creatorIds));
+
+        for (const user of users) {
+          creatorNames.set(user.id, user.name?.trim() || null);
+        }
+      } catch (error) {
+        console.warn("Failed to resolve Creator names from neon_auth:", error);
+      }
+    }
+
+    const publishedTracks: BrowseTrack[] = rows.map(
+      ({ createdBy, ...track }) => ({
+        ...track,
+        creatorName: creatorNames.get(createdBy) ?? null,
+      }),
+    );
 
     return Response.json({ tracks: publishedTracks }, { status: 200 });
   } catch (error) {
