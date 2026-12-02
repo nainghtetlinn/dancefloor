@@ -3,7 +3,7 @@
 import { Camera, CameraOff, Loader2, Play, RefreshCw } from "lucide-react";
 import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
-import { cn, formatDuration } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   getCameraStatusLabel,
   type PlayStageCameraMode,
@@ -13,10 +13,6 @@ interface StageCanvasProps {
   stageContainerRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   title: string;
-  currentTime: number;
-  duration: number;
-  showScore: boolean;
-  runningScore: number | null;
   showPrePlayOverlay: boolean;
   cameraMode: PlayStageCameraMode;
   isRetryingCamera: boolean;
@@ -25,18 +21,13 @@ interface StageCanvasProps {
 }
 
 /**
- * Full-bleed transparent Play Stage canvas container with unobtrusive top-left
- * audio timestamp and top-right running Pose Score text, floating Pre-Play
- * start button, and compact camera status / Practice Mode retry control.
+ * Full-viewport Play Stage canvas container with floating Pre-Play start button
+ * and compact camera status / Practice Mode retry control.
  */
 export function StageCanvas({
   stageContainerRef,
   canvasRef,
   title,
-  currentTime,
-  duration,
-  showScore,
-  runningScore,
   showPrePlayOverlay,
   cameraMode,
   isRetryingCamera,
@@ -44,28 +35,12 @@ export function StageCanvas({
   onRetryCamera,
 }: StageCanvasProps) {
   return (
-    <div ref={stageContainerRef} className="relative min-h-0 w-full flex-1">
+    <div ref={stageContainerRef} className="relative h-full w-full">
       <canvas
         ref={canvasRef}
         aria-label={`${title} choreography stage`}
         className="block h-full w-full"
       />
-
-      <output
-        aria-label="Track timestamp"
-        className="pointer-events-none absolute top-3 left-4 z-10 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-4 sm:left-6"
-      >
-        {formatDuration(currentTime)} / {formatDuration(duration)}
-      </output>
-
-      {showScore && (
-        <output
-          aria-label="Running Pose Score"
-          className="pointer-events-none absolute top-3 right-4 z-10 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-4 sm:right-6"
-        >
-          {runningScore !== null ? `${runningScore} / 100` : "0 / 100"}
-        </output>
-      )}
 
       {showPrePlayOverlay && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-4">
