@@ -24,8 +24,12 @@ _Avoid_: Cue card, prompt, marker
 A guest or signed-in person using the player-facing routes (`/`, `/tracks`, `/play/[id]`) to browse and dance to published tracks.
 _Avoid_: User, dancer, client
 
+**Artist**:
+The performer or musician credited for a Track's audio recording, distinct from the Creator who choreographed the Track.
+_Avoid_: Track creator, mapper
+
 **Creator**:
-An authenticated user on `/studio` who records, edits, publishes, and manages up to three of their own Tracks.
+An authenticated user on `/studio` who records, edits, publishes, and manages up to three of their own Tracks, distinct from the song's Artist.
 _Avoid_: Account, author, editor
 
 **Admin**:
