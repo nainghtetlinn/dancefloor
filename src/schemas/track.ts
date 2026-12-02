@@ -52,17 +52,40 @@ export const publishedTrackSchema = z.object({
   choreographyUrl: z.url(),
 });
 
+export const BROWSE_TRACKS_PAGE_SIZE = 12;
+
+const positiveIntQueryParamSchema = z.preprocess((value) => {
+  if (value === undefined) return 1;
+  if (typeof value === "number") return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) return Number.NaN;
+    return Number(trimmed);
+  }
+  return Number.NaN;
+}, z.number().int().positive().max(Number.MAX_SAFE_INTEGER));
+
 export const browseTrackSchema = publishedTrackSchema.extend({
   creatorName: z.string().nullable(),
 });
 
 export const browseTracksQuerySchema = z.object({
+  page: positiveIntQueryParamSchema,
   q: z.string().trim().default(""),
 });
 
+const paginatedTracksResponseFields = {
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+  overallTotal: z.number().int().nonnegative(),
+  totalPages: z.number().int().nonnegative(),
+};
+
 export const browseTracksResponseSchema = z.object({
   tracks: z.array(browseTrackSchema),
-  overallTotal: z.number().int().nonnegative(),
+  ...paginatedTracksResponseFields,
+  pageSize: z.literal(BROWSE_TRACKS_PAGE_SIZE),
 });
 
 export const studioTrackSchema = publishedTrackSchema.extend({
@@ -83,17 +106,6 @@ export const adminTrackSchema = studioTrackSchema.extend({
 
 export const ADMIN_TRACKS_PAGE_SIZE = 12;
 
-const positiveIntQueryParamSchema = z.preprocess((value) => {
-  if (value === undefined) return 1;
-  if (typeof value === "number") return value;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!/^[1-9]\d*$/.test(trimmed)) return Number.NaN;
-    return Number(trimmed);
-  }
-  return Number.NaN;
-}, z.number().int().positive().max(Number.MAX_SAFE_INTEGER));
-
 export const adminTrackStatusFilterSchema = z.enum([
   "all",
   ...trackStatusEnum.enumValues,
@@ -107,11 +119,7 @@ export const adminTracksQuerySchema = z.object({
 
 export const adminTracksResponseSchema = z.object({
   tracks: z.array(adminTrackSchema),
-  page: z.number().int().positive(),
-  pageSize: z.number().int().positive(),
-  total: z.number().int().nonnegative(),
-  overallTotal: z.number().int().nonnegative(),
-  totalPages: z.number().int().nonnegative(),
+  ...paginatedTracksResponseFields,
 });
 
 export const updateTrackStatusSchema = z.object({

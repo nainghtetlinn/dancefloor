@@ -4,16 +4,20 @@ import type { BrowseTrack, BrowseTracksResponse } from "@/schemas/track";
 import {
   browseTracksQueryKey,
   buildBrowseTracksUrl,
+  clampBrowseTracksPage,
   createPreviewState,
   fetchBrowseTracks,
   formatCreatorName,
+  getPaginationItems,
   isPreviewAudible,
   parseBrowseTracksSearchParams,
   reconcilePreviewWithTracks,
   serializeBrowseTracksSearchParams,
   setPreviewMuted,
   stopTrackPreview,
+  syncPreviewWithQueryChange,
   toggleTrackPreview,
+  updateBrowseTracksQuery,
 } from "./track-list";
 
 const SAMPLE_TRACKS: BrowseTrack[] = [
@@ -45,47 +49,133 @@ afterEach(() => {
   mock.restoreAll();
 });
 
-test("parseBrowseTracksSearchParams trims q and defaults missing or blank values", () => {
+test("parseBrowseTracksSearchParams normalizes missing and invalid page/q values", () => {
   assert.deepEqual(parseBrowseTracksSearchParams(new URLSearchParams()), {
+    page: 1,
     q: "",
   });
   assert.deepEqual(
-    parseBrowseTracksSearchParams("q=%20%20neon%20pulse%20%20"),
+    parseBrowseTracksSearchParams("page=3&q=%20%20neon%20pulse%20%20"),
     {
+      page: 3,
       q: "neon pulse",
     },
   );
   assert.deepEqual(
-    parseBrowseTracksSearchParams(new URLSearchParams({ q: "   " })),
-    { q: "" },
+    parseBrowseTracksSearchParams(new URLSearchParams({ page: "0", q: "   " })),
+    { page: 1, q: "" },
   );
+  for (const invalidPage of ["-1", "abc", "1.5", "", "99999999999999999999"]) {
+    assert.deepEqual(
+      parseBrowseTracksSearchParams(
+        new URLSearchParams({ page: invalidPage, q: "disco" }),
+      ),
+      { page: 1, q: "disco" },
+    );
+  }
 });
 
-test("serializeBrowseTracksSearchParams and buildBrowseTracksUrl omit empty q", () => {
+test("serializeBrowseTracksSearchParams and buildBrowseTracksUrl omit defaults", () => {
   assert.equal(serializeBrowseTracksSearchParams().toString(), "");
-  assert.equal(serializeBrowseTracksSearchParams({ q: "   " }).toString(), "");
   assert.equal(
-    serializeBrowseTracksSearchParams({ q: "  neon  " }).toString(),
+    serializeBrowseTracksSearchParams({ page: 1, q: "   " }).toString(),
+    "",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({ page: 0, q: "" }).toString(),
+    "",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({ page: 2, q: "" }).toString(),
+    "page=2",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({ page: 1, q: "  neon  " }).toString(),
     "q=neon",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({
+      page: 3,
+      q: "  laser fox  ",
+    }).toString(),
+    "page=3&q=laser+fox",
   );
 
   assert.equal(buildBrowseTracksUrl("/tracks"), "/tracks");
-  assert.equal(buildBrowseTracksUrl("/tracks", { q: "" }), "/tracks");
+  assert.equal(buildBrowseTracksUrl("/tracks", { page: 1, q: "" }), "/tracks");
   assert.equal(
-    buildBrowseTracksUrl("/tracks", { q: "  laser fox  " }),
-    "/tracks?q=laser+fox",
+    buildBrowseTracksUrl("/tracks", { page: 2, q: "  laser fox  " }),
+    "/tracks?page=2&q=laser+fox",
   );
-  assert.deepEqual(browseTracksQueryKey({ q: "neon" }), [
+  assert.deepEqual(browseTracksQueryKey({ page: 2, q: "neon" }), [
     "published-tracks",
-    { q: "neon" },
+    { page: 2, q: "neon" },
   ]);
 });
 
-test("fetchBrowseTracks builds clean API URLs and parses response", async () => {
+test("updateBrowseTracksQuery resets page to 1 when search changes and preserves q on page change", () => {
+  const pageThree = { page: 3, q: "neon" };
+
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { page: 5 }), {
+    page: 5,
+    q: "neon",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { q: "  pulse  " }), {
+    page: 1,
+    q: "pulse",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { q: "  neon  " }), {
+    page: 3,
+    q: "neon",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { q: "" }), {
+    page: 1,
+    q: "",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { page: 0 }), {
+    page: 1,
+    q: "neon",
+  });
+});
+
+test("clampBrowseTracksPage clamps out-of-range pages to totalPages when totalPages >= 1", () => {
+  assert.equal(clampBrowseTracksPage(5, 3), 3);
+  assert.equal(clampBrowseTracksPage(2, 1), 1);
+  assert.equal(clampBrowseTracksPage(3, 3), 3);
+  assert.equal(clampBrowseTracksPage(1, 3), 1);
+  assert.equal(clampBrowseTracksPage(3, 0), 3);
+  assert.equal(clampBrowseTracksPage(0, 3), 1);
+  assert.equal(clampBrowseTracksPage(-2, 0), 1);
+});
+
+test("getPaginationItems handles small counts and inserts ellipses without hiding a single page", () => {
+  assert.deepEqual(getPaginationItems(1, 0), []);
+  assert.deepEqual(getPaginationItems(1, 1), [1]);
+  assert.deepEqual(getPaginationItems(4, 7), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(getPaginationItems(1, 10), [1, 2, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(4, 10), [1, 2, 3, 4, 5, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(5, 10), [
+    1,
+    "ellipsis",
+    4,
+    5,
+    6,
+    "ellipsis",
+    10,
+  ]);
+  assert.deepEqual(getPaginationItems(10, 10), [1, "ellipsis", 9, 10]);
+  assert.deepEqual(getPaginationItems(99, 10), [1, "ellipsis", 9, 10]);
+});
+
+test("fetchBrowseTracks builds clean API URLs and parses paginated response", async () => {
   const requestedUrls: string[] = [];
   const payload: BrowseTracksResponse = {
     tracks: SAMPLE_TRACKS,
-    overallTotal: 5,
+    page: 2,
+    pageSize: 12,
+    total: 14,
+    overallTotal: 20,
+    totalPages: 2,
   };
 
   mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
@@ -99,13 +189,13 @@ test("fetchBrowseTracks builds clean API URLs and parses response", async () => 
   const defaultResult = await fetchBrowseTracks();
   assert.deepEqual(defaultResult, payload);
 
-  await fetchBrowseTracks({ q: "   " });
-  await fetchBrowseTracks({ q: "  neon  " });
+  await fetchBrowseTracks({ page: 1, q: "   " });
+  await fetchBrowseTracks({ page: 2, q: "  neon  " });
 
   assert.deepEqual(requestedUrls, [
     "/api/tracks",
     "/api/tracks",
-    "/api/tracks?q=neon",
+    "/api/tracks?page=2&q=neon",
   ]);
 });
 
@@ -193,4 +283,31 @@ test("reconcilePreviewWithTracks stops active preview when track leaves visible 
 
   const idle = createPreviewState(false);
   assert.equal(reconcilePreviewWithTracks(idle, []), idle);
+});
+
+test("syncPreviewWithQueryChange stops active preview on page or search changes", () => {
+  const active = toggleTrackPreview(
+    setPreviewMuted(createPreviewState(false), true),
+    SAMPLE_TRACKS[0]!.id,
+  );
+  const baseQuery = { page: 1, q: "neon" };
+
+  assert.equal(
+    syncPreviewWithQueryChange(active, baseQuery, { page: 1, q: "neon" }),
+    active,
+  );
+
+  const onPageChange = syncPreviewWithQueryChange(active, baseQuery, {
+    page: 2,
+    q: "neon",
+  });
+  assert.equal(onPageChange.activeTrackId, null);
+  assert.equal(onPageChange.muted, true);
+
+  const onSearchChange = syncPreviewWithQueryChange(active, baseQuery, {
+    page: 1,
+    q: "",
+  });
+  assert.equal(onSearchChange.activeTrackId, null);
+  assert.equal(onSearchChange.muted, true);
 });

@@ -4,6 +4,7 @@ import {
   ADMIN_TRACKS_PAGE_SIZE,
   adminTracksQuerySchema,
   adminTracksResponseSchema,
+  BROWSE_TRACKS_PAGE_SIZE,
   browseTrackSchema,
   browseTracksQuerySchema,
   browseTracksResponseSchema,
@@ -227,16 +228,36 @@ test("browseTrackSchema extends publishedTrackSchema with nullable creatorName a
   assert.equal(browseTrackSchema.safeParse(baseTrack).success, false);
 });
 
-test("browseTracksQuerySchema trims q and defaults missing q to empty string", () => {
-  assert.deepEqual(browseTracksQuerySchema.parse({}), { q: "" });
-  assert.deepEqual(browseTracksQuerySchema.parse({ q: undefined }), { q: "" });
-  assert.deepEqual(browseTracksQuerySchema.parse({ q: "   " }), { q: "" });
-  assert.deepEqual(browseTracksQuerySchema.parse({ q: "  neon pulse  " }), {
-    q: "neon pulse",
+test("browseTracksQuerySchema applies defaults, trims q, and validates page", () => {
+  assert.equal(BROWSE_TRACKS_PAGE_SIZE, 12);
+
+  assert.deepEqual(browseTracksQuerySchema.parse({}), { page: 1, q: "" });
+  assert.deepEqual(
+    browseTracksQuerySchema.parse({ page: undefined, q: undefined }),
+    { page: 1, q: "" },
+  );
+  assert.deepEqual(
+    browseTracksQuerySchema.parse({ page: "3", q: "  neon pulse  " }),
+    {
+      page: 3,
+      q: "neon pulse",
+    },
+  );
+  assert.deepEqual(browseTracksQuerySchema.parse({ page: 2, q: "   " }), {
+    page: 2,
+    q: "",
   });
+
+  for (const invalidPage of ["0", "-1", "1.5", "abc", "", 0, -2, 1.5]) {
+    assert.equal(
+      browseTracksQuerySchema.safeParse({ page: invalidPage }).success,
+      false,
+      `Expected page=${String(invalidPage)} to fail validation`,
+    );
+  }
 });
 
-test("browseTracksResponseSchema validates tracks array and overallTotal", () => {
+test("browseTracksResponseSchema validates paginated payload metadata and overallTotal", () => {
   const valid = browseTracksResponseSchema.safeParse({
     tracks: [
       {
@@ -251,20 +272,29 @@ test("browseTracksResponseSchema validates tracks array and overallTotal", () =>
         creatorName: "Ada Lovelace",
       },
     ],
+    page: 1,
+    pageSize: 12,
+    total: 1,
     overallTotal: 12,
+    totalPages: 1,
   });
   assert.equal(valid.success, true);
 
   assert.equal(
     browseTracksResponseSchema.safeParse({
       tracks: [],
+      overallTotal: 0,
     }).success,
     false,
   );
   assert.equal(
     browseTracksResponseSchema.safeParse({
       tracks: [],
-      overallTotal: -1,
+      page: 0,
+      pageSize: 12,
+      total: 0,
+      overallTotal: 0,
+      totalPages: 0,
     }).success,
     false,
   );

@@ -56,6 +56,7 @@ function makeDbTrackRow(
     audioUrl: string;
     choreographyUrl: string;
     createdBy: string;
+    createdAt: Date;
   }> = {},
 ) {
   return {
@@ -70,6 +71,7 @@ function makeDbTrackRow(
     choreographyUrl:
       overrides.choreographyUrl ?? VALID_TRACK_PAYLOAD.choreographyUrl,
     createdBy: overrides.createdBy ?? "creator-1",
+    createdAt: overrides.createdAt ?? new Date("2026-12-01T00:00:00.000Z"),
   };
 }
 
@@ -137,9 +139,117 @@ function matchesPublicTracksPredicate(
   return true;
 }
 
+function mockPublicTracksDb(
+  allTracks: readonly ReturnType<typeof makeDbTrackRow>[],
+  options: {
+    users?: Array<{ id: string; name: string | null }>;
+    onUserQuery?: (params: {
+      tableConfig: { name: string; schema: string | undefined };
+      fields: Record<string, unknown>;
+      whereParams: unknown[];
+    }) => void;
+    onTracksQuery?: (fields: Record<string, unknown>) => void;
+    failUserLookup?: boolean;
+  } = {},
+) {
+  const sorted = [...allTracks].sort((a, b) => {
+    const timeDiff = b.createdAt.getTime() - a.createdAt.getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return b.id.localeCompare(a.id);
+  });
+
+  mock.method(db, "select", (fields: Record<string, unknown>) => {
+    const isCountQuery = "count" in fields;
+
+    return {
+      from: (table: PgTable) => {
+        const config = getTableConfig(table);
+        if (config.schema === "neon_auth" && config.name === "user") {
+          return {
+            where: async (whereSql: SQL) => {
+              options.onUserQuery?.({
+                tableConfig: { name: config.name, schema: config.schema },
+                fields,
+                whereParams: sqlDialect.sqlToQuery(whereSql).params,
+              });
+              if (options.failUserLookup) {
+                throw new Error("neon_auth schema unavailable");
+              }
+              return options.users ?? [];
+            },
+          };
+        }
+
+        if (!isCountQuery) {
+          options.onTracksQuery?.(fields);
+        }
+
+        const buildChain = (
+          whereSql?: SQL,
+          limitCount?: number,
+          offsetCount = 0,
+        ) => {
+          const execute = async () => {
+            const matched = sorted.filter((track) =>
+              matchesPublicTracksPredicate(track, whereSql),
+            );
+            if (isCountQuery) {
+              return [{ count: matched.length }];
+            }
+            return limitCount !== undefined
+              ? matched.slice(offsetCount, offsetCount + limitCount)
+              : matched.slice(offsetCount);
+          };
+
+          const chain = {
+            where: (nextWhere?: SQL) =>
+              buildChain(nextWhere, limitCount, offsetCount),
+            orderBy: () => buildChain(whereSql, limitCount, offsetCount),
+            limit: (nextLimit: number) =>
+              buildChain(whereSql, nextLimit, offsetCount),
+            offset: (nextOffset: number) =>
+              buildChain(whereSql, limitCount, nextOffset),
+            // biome-ignore lint/suspicious/noThenProperty: Drizzle queries are awaitable thenables
+            then: <TResult1 = unknown, TResult2 = never>(
+              onfulfilled?:
+                | ((value: unknown) => TResult1 | PromiseLike<TResult1>)
+                | null,
+              onrejected?:
+                | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
+                | null,
+            ) => execute().then(onfulfilled, onrejected),
+          };
+
+          return chain;
+        };
+
+        return buildChain();
+      },
+    };
+  });
+}
+
+test("GET /api/tracks returns 400 for invalid page query parameters", async () => {
+  for (const query of [
+    "?page=0",
+    "?page=-2",
+    "?page=abc",
+    "?page=1.5",
+    "?page=",
+  ]) {
+    const response = await GET(
+      new Request(`http://localhost/api/tracks${query}`),
+    );
+    assert.equal(response.status, 400, `Expected 400 for ${query}`);
+  }
+});
+
 test("GET /api/tracks returns published tracks with resolved creatorName and omits email, createdBy, and createdAt", async () => {
   const trackRows = [
-    makeDbTrackRow({ createdBy: "creator-1" }),
+    makeDbTrackRow({
+      createdBy: "creator-1",
+      createdAt: new Date("2026-12-04T00:00:00.000Z"),
+    }),
     makeDbTrackRow({
       id: "550e8400-e29b-41d4-a716-446655440001",
       title: "Solar Pulse",
@@ -150,6 +260,7 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
       audioUrl: "https://cdn.example.com/solar-pulse.mp3",
       choreographyUrl: "https://cdn.example.com/solar-pulse.json",
       createdBy: "creator-2",
+      createdAt: new Date("2026-12-03T00:00:00.000Z"),
     }),
     makeDbTrackRow({
       id: "550e8400-e29b-41d4-a716-446655440002",
@@ -161,6 +272,7 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
       audioUrl: "https://cdn.example.com/ghost-step.mp3",
       choreographyUrl: "https://cdn.example.com/ghost-step.json",
       createdBy: "creator-missing",
+      createdAt: new Date("2026-12-02T00:00:00.000Z"),
     }),
     makeDbTrackRow({
       id: "550e8400-e29b-41d4-a716-446655440003",
@@ -172,6 +284,7 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
       audioUrl: "https://cdn.example.com/echo-wave.mp3",
       choreographyUrl: "https://cdn.example.com/echo-wave.json",
       createdBy: "creator-1",
+      createdAt: new Date("2026-12-01T00:00:00.000Z"),
     }),
   ];
 
@@ -182,33 +295,21 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
   let userSelectFields: Record<string, unknown> | null = null;
   let userWhereParams: unknown[] | null = null;
   let tracksSelectFields: Record<string, unknown> | null = null;
-  const dialect = new PgDialect();
 
-  mock.method(db, "select", (fields: Record<string, unknown>) => ({
-    from: (table: PgTable) => {
-      const config = getTableConfig(table);
-      if (config.schema === "neon_auth" && config.name === "user") {
-        userQueryTableConfig = { name: config.name, schema: config.schema };
-        userSelectFields = fields;
-        return {
-          where: async (whereSql: SQL) => {
-            userWhereParams = dialect.sqlToQuery(whereSql).params;
-            return [
-              { id: "creator-1", name: "  Ada Lovelace  " },
-              { id: "creator-2", name: "   " },
-            ];
-          },
-        };
-      }
-
+  mockPublicTracksDb(trackRows, {
+    users: [
+      { id: "creator-1", name: "  Ada Lovelace  " },
+      { id: "creator-2", name: "   " },
+    ],
+    onTracksQuery: (fields) => {
       tracksSelectFields = fields;
-      return {
-        where: () => ({
-          orderBy: async () => trackRows,
-        }),
-      };
     },
-  }));
+    onUserQuery: ({ tableConfig, fields, whereParams }) => {
+      userQueryTableConfig = tableConfig;
+      userSelectFields = fields;
+      userWhereParams = whereParams;
+    },
+  });
 
   const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 200);
@@ -230,9 +331,17 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
 
   const body = (await response.json()) as {
     tracks: Array<Record<string, unknown>>;
+    page: number;
+    pageSize: number;
+    total: number;
     overallTotal: number;
+    totalPages: number;
   };
+  assert.equal(body.page, 1);
+  assert.equal(body.pageSize, 12);
+  assert.equal(body.total, 4);
   assert.equal(body.overallTotal, 4);
+  assert.equal(body.totalPages, 1);
   assert.equal(body.tracks.length, 4);
   assert.deepEqual(body.tracks[0], {
     id: VALID_TRACK_PAYLOAD.id,
@@ -257,29 +366,107 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
 });
 
 test("GET /api/tracks skips neon_auth.user lookup when zero tracks are returned", async () => {
-  let selectCalls = 0;
+  let userLookupCount = 0;
 
-  mock.method(db, "select", () => {
-    selectCalls += 1;
-    return {
-      from: () => ({
-        where: () => ({
-          orderBy: async () => [],
-        }),
-      }),
-    };
+  mockPublicTracksDb([], {
+    onUserQuery: () => {
+      userLookupCount += 1;
+    },
   });
 
   const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 200);
-  assert.equal(selectCalls, 1);
+  assert.equal(userLookupCount, 0);
 
   const body = (await response.json()) as {
     tracks: unknown[];
+    page: number;
+    pageSize: number;
+    total: number;
     overallTotal: number;
+    totalPages: number;
   };
   assert.deepEqual(body.tracks, []);
+  assert.equal(body.page, 1);
+  assert.equal(body.pageSize, 12);
+  assert.equal(body.total, 0);
   assert.equal(body.overallTotal, 0);
+  assert.equal(body.totalPages, 0);
+});
+
+test("GET /api/tracks paginates 12 tracks per page newest-first and returns empty tracks when page > totalPages", async () => {
+  const baseTime = new Date("2026-12-01T12:00:00.000Z").getTime();
+  const trackRows = Array.from({ length: 15 }, (_, index) => {
+    const idNum = String(index + 1).padStart(4, "0");
+    return makeDbTrackRow({
+      id: `550e8400-e29b-41d4-a716-44665544${idNum}`,
+      title: `Track ${index + 1}`,
+      createdBy: "creator-1",
+      createdAt: new Date(baseTime + index * 60_000),
+    });
+  });
+
+  let userLookupCount = 0;
+  mockPublicTracksDb(trackRows, {
+    users: [{ id: "creator-1", name: "Ada" }],
+    onUserQuery: () => {
+      userLookupCount += 1;
+    },
+  });
+
+  const page1Response = await GET(new Request("http://localhost/api/tracks"));
+  assert.equal(page1Response.status, 200);
+  const page1Body = (await page1Response.json()) as {
+    tracks: Array<{ id: string }>;
+    page: number;
+    pageSize: number;
+    total: number;
+    overallTotal: number;
+    totalPages: number;
+  };
+  assert.equal(page1Body.page, 1);
+  assert.equal(page1Body.pageSize, 12);
+  assert.equal(page1Body.total, 15);
+  assert.equal(page1Body.overallTotal, 15);
+  assert.equal(page1Body.totalPages, 2);
+  assert.equal(page1Body.tracks.length, 12);
+  assert.equal(page1Body.tracks[0]?.id, "550e8400-e29b-41d4-a716-446655440015");
+  assert.equal(
+    page1Body.tracks[11]?.id,
+    "550e8400-e29b-41d4-a716-446655440004",
+  );
+  assert.equal(userLookupCount, 1);
+
+  const page2Response = await GET(
+    new Request("http://localhost/api/tracks?page=2"),
+  );
+  assert.equal(page2Response.status, 200);
+  const page2Body = (await page2Response.json()) as typeof page1Body;
+  assert.equal(page2Body.page, 2);
+  assert.equal(page2Body.total, 15);
+  assert.equal(page2Body.totalPages, 2);
+  assert.deepEqual(
+    page2Body.tracks.map((track) => track.id),
+    [
+      "550e8400-e29b-41d4-a716-446655440003",
+      "550e8400-e29b-41d4-a716-446655440002",
+      "550e8400-e29b-41d4-a716-446655440001",
+    ],
+  );
+  assert.equal(userLookupCount, 2);
+
+  const outOfRangeResponse = await GET(
+    new Request("http://localhost/api/tracks?page=5"),
+  );
+  assert.equal(outOfRangeResponse.status, 200);
+  const outOfRangeBody = (await outOfRangeResponse.json()) as typeof page1Body;
+  assert.equal(outOfRangeBody.page, 5);
+  assert.equal(outOfRangeBody.pageSize, 12);
+  assert.equal(outOfRangeBody.total, 15);
+  assert.equal(outOfRangeBody.overallTotal, 15);
+  assert.equal(outOfRangeBody.totalPages, 2);
+  assert.deepEqual(outOfRangeBody.tracks, []);
+  assert.equal(userLookupCount, 2);
 });
 
 test("GET /api/tracks filters published tracks case-insensitively by title and artist with escaped wildcards and returns overallTotal", async () => {
@@ -291,6 +478,7 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       description: "Published title match",
       status: "published",
       createdBy: "creator-1",
+      createdAt: new Date("2026-12-04T00:00:00.000Z"),
     }),
     makeDbTrackRow({
       id: "550e8400-e29b-41d4-a716-446655440002",
@@ -299,6 +487,7 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       description: "Draft should stay hidden",
       status: "draft",
       createdBy: "creator-1",
+      createdAt: new Date("2026-12-03T00:00:00.000Z"),
     }),
     makeDbTrackRow({
       id: "550e8400-e29b-41d4-a716-446655440003",
@@ -307,6 +496,7 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       description: "100% Neon_Drop\\v1 in description must not match",
       status: "published",
       createdBy: "creator-1",
+      createdAt: new Date("2026-12-02T00:00:00.000Z"),
     }),
     makeDbTrackRow({
       id: "550e8400-e29b-41d4-a716-446655440004",
@@ -315,40 +505,21 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       description: "Published artist match",
       status: "published",
       createdBy: "creator-2",
+      createdAt: new Date("2026-12-01T00:00:00.000Z"),
     }),
   ];
 
   let userLookupCount = 0;
 
-  mock.method(db, "select", (fields: Record<string, unknown>) => ({
-    from: (table: PgTable) => {
-      const config = getTableConfig(table);
-      if (config.schema === "neon_auth" && config.name === "user") {
-        userLookupCount += 1;
-        return {
-          where: async () => [
-            { id: "creator-1", name: "Ada" },
-            { id: "creator-2", name: "Grace" },
-          ],
-        };
-      }
-
-      const isCountQuery = "count" in fields;
-      return {
-        where: (whereSql?: SQL) => {
-          const matched = allTracks.filter((track) =>
-            matchesPublicTracksPredicate(track, whereSql),
-          );
-          if (isCountQuery) {
-            return Promise.resolve([{ count: matched.length }]);
-          }
-          return {
-            orderBy: async () => matched,
-          };
-        },
-      };
+  mockPublicTracksDb(allTracks, {
+    users: [
+      { id: "creator-1", name: "Ada" },
+      { id: "creator-2", name: "Grace" },
+    ],
+    onUserQuery: () => {
+      userLookupCount += 1;
     },
-  }));
+  });
 
   const searchResponse = await GET(
     new Request("http://localhost/api/tracks?q=%20100%25%20neon_drop%5Cv1%20"),
@@ -357,7 +528,11 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
 
   const searchBody = (await searchResponse.json()) as {
     tracks: Array<{ id: string; creatorName: string | null }>;
+    page: number;
+    pageSize: number;
+    total: number;
     overallTotal: number;
+    totalPages: number;
   };
   assert.deepEqual(
     searchBody.tracks.map((track) => track.id),
@@ -366,43 +541,29 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       "550e8400-e29b-41d4-a716-446655440004",
     ],
   );
+  assert.equal(searchBody.page, 1);
+  assert.equal(searchBody.pageSize, 12);
+  assert.equal(searchBody.total, 2);
   assert.equal(searchBody.overallTotal, 3);
+  assert.equal(searchBody.totalPages, 1);
   assert.equal(userLookupCount, 1);
 
   const noMatchResponse = await GET(
     new Request("http://localhost/api/tracks?q=nonexistent-choreo"),
   );
   assert.equal(noMatchResponse.status, 200);
-  const noMatchBody = (await noMatchResponse.json()) as {
-    tracks: unknown[];
-    overallTotal: number;
-  };
+  const noMatchBody = (await noMatchResponse.json()) as typeof searchBody;
   assert.deepEqual(noMatchBody.tracks, []);
+  assert.equal(noMatchBody.total, 0);
   assert.equal(noMatchBody.overallTotal, 3);
+  assert.equal(noMatchBody.totalPages, 0);
   assert.equal(userLookupCount, 1);
 });
 
 test("GET /api/tracks degrades to creatorName null when neon_auth.user lookup fails", async () => {
   const trackRow = makeDbTrackRow({ createdBy: "creator-1" });
 
-  mock.method(db, "select", () => ({
-    from: (table: PgTable) => {
-      const config = getTableConfig(table);
-      if (config.schema === "neon_auth" && config.name === "user") {
-        return {
-          where: async () => {
-            throw new Error("neon_auth schema unavailable");
-          },
-        };
-      }
-
-      return {
-        where: () => ({
-          orderBy: async () => [trackRow],
-        }),
-      };
-    },
-  }));
+  mockPublicTracksDb([trackRow], { failUserLookup: true });
 
   const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 200);
@@ -431,9 +592,13 @@ test("GET /api/tracks returns 500 when query fails", async () => {
   mock.method(db, "select", () => ({
     from: () => ({
       where: () => ({
-        orderBy: async () => {
-          throw new Error("DB connection failed");
-        },
+        orderBy: () => ({
+          limit: () => ({
+            offset: async () => {
+              throw new Error("DB connection failed");
+            },
+          }),
+        }),
       }),
     }),
   }));

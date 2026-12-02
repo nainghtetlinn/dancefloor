@@ -9,6 +9,7 @@ import { formatCreatorName } from "../_lib/track-list";
 
 interface TrackCardProps {
   track: BrowseTrack;
+  disabled?: boolean;
   isPreviewActive: boolean;
   isMuted: boolean;
   onTogglePreview: (trackId: string) => void;
@@ -16,6 +17,7 @@ interface TrackCardProps {
 
 export function TrackCard({
   track,
+  disabled = false,
   isPreviewActive,
   isMuted,
   onTogglePreview,
@@ -72,6 +74,7 @@ export function TrackCard({
             type="button"
             variant="outline"
             size="sm"
+            disabled={disabled}
             onClick={() => onTogglePreview(track.id)}
             aria-pressed={isPreviewActive}
             aria-label={
@@ -105,7 +108,13 @@ export function TrackCard({
 
           <Button
             nativeButton={false}
-            render={<Link href={`/play/${track.id}`} />}
+            render={
+              <Link
+                href={`/play/${track.id}`}
+                aria-disabled={disabled || undefined}
+                tabIndex={disabled ? -1 : undefined}
+              />
+            }
             className={cn(
               "h-9 rounded-full border border-primary/40 bg-primary px-5 font-bold text-primary-foreground text-xs uppercase tracking-wider",
               "shadow-md shadow-primary/35 transition-all hover:bg-primary/90 hover:shadow-primary/55",

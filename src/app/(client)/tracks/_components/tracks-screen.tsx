@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Disc3, Search, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -8,18 +8,33 @@ import { Nav } from "@/app/(client)/_components/nav";
 import { StageBackdrop } from "@/components/stage-backdrop";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import type { BrowseTracksQuery } from "@/schemas/track";
 import { useHydratedSetting } from "@/stores/useSettingsStore";
 import {
   browseTracksQueryKey,
   buildBrowseTracksUrl,
+  clampBrowseTracksPage,
   createPreviewState,
   fetchBrowseTracks,
+  getPaginationItems,
   parseBrowseTracksSearchParams,
   reconcilePreviewWithTracks,
   setPreviewMuted,
   stopTrackPreview,
+  syncPreviewWithQueryChange,
   toggleTrackPreview,
+  updateBrowseTracksQuery,
 } from "../_lib/track-list";
 import { TrackCard } from "./track-card";
 
@@ -170,7 +185,7 @@ export function TracksScreen() {
   const searchParams = useSearchParams();
 
   const urlQuery = parseBrowseTracksSearchParams(searchParams);
-  const { q: committedQuery } = urlQuery;
+  const { page, q: committedQuery } = urlQuery;
 
   const [searchInput, setSearchInput] = useState(committedQuery);
   const muted = useHydratedSetting((state) => state.muted, false);
@@ -182,7 +197,7 @@ export function TracksScreen() {
   const mutedRef = useRef(muted);
   const musicVolumeRef = useRef(musicVolume);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevCommittedQueryRef = useRef(committedQuery);
+  const prevUrlQueryRef = useRef(urlQuery);
   const skipSyncQueryRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -191,13 +206,22 @@ export function TracksScreen() {
     };
   }, []);
 
-  // Stop active preview and sync search input when committedQuery changes
+  // Stop active preview on page or search changes and keep search input synced with history
   useEffect(() => {
-    if (prevCommittedQueryRef.current === committedQuery) {
+    const prevQuery = prevUrlQueryRef.current;
+    if (prevQuery.page === page && prevQuery.q === committedQuery) {
       return;
     }
-    prevCommittedQueryRef.current = committedQuery;
-    setPreviewState((prev) => stopTrackPreview(prev));
+    const nextQuery = { page, q: committedQuery };
+    const didQueryChange = prevQuery.q !== committedQuery;
+    prevUrlQueryRef.current = nextQuery;
+    setPreviewState((prev) =>
+      syncPreviewWithQueryChange(prev, prevQuery, nextQuery),
+    );
+
+    if (!didQueryChange) {
+      return;
+    }
 
     const shouldSkipSync = skipSyncQueryRef.current === committedQuery;
     skipSyncQueryRef.current = null;
@@ -207,39 +231,65 @@ export function TracksScreen() {
 
     clearDebounceTimer(searchDebounceRef);
     setSearchInput(committedQuery);
-  }, [committedQuery]);
+  }, [page, committedQuery]);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, isPlaceholderData, refetch } = useQuery({
     queryKey: browseTracksQueryKey(urlQuery),
     queryFn: () => fetchBrowseTracks(urlQuery),
+    placeholderData: keepPreviousData,
   });
 
   const tracks = data?.tracks ?? [];
+  const total = data?.total ?? 0;
   const overallTotal = data?.overallTotal ?? 0;
+  const totalPages = data?.totalPages ?? 0;
 
-  // Stop active audio preview if the previewed Track is absent from the returned Tracks
-  useEffect(() => {
-    if (!data) {
-      return;
-    }
-    setPreviewState((prev) => reconcilePreviewWithTracks(prev, data.tracks));
-  }, [data]);
-
+  const clampedPage =
+    data && !isPlaceholderData ? clampBrowseTracksPage(page, totalPages) : page;
+  const isRecoveringPage = clampedPage !== page;
   const currentHref = buildBrowseTracksUrl(pathname, urlQuery);
 
-  const replaceQuery = useCallback(
-    (nextQuery: string) => {
-      const normalized = nextQuery.trim();
-      const nextHref = buildBrowseTracksUrl(pathname, { q: normalized });
+  const navigateQuery = useCallback(
+    (
+      mode: "push" | "replace",
+      nextQuery: BrowseTracksQuery,
+      options?: { scroll?: boolean },
+    ) => {
+      const nextHref = buildBrowseTracksUrl(pathname, nextQuery);
       if (nextHref === currentHref) {
         return;
       }
-      skipSyncQueryRef.current =
-        normalized !== committedQuery ? normalized : null;
-      router.replace(nextHref, { scroll: false });
+      if (mode === "replace") {
+        skipSyncQueryRef.current =
+          nextQuery.q !== committedQuery ? nextQuery.q : null;
+        router.replace(nextHref, options);
+      } else {
+        skipSyncQueryRef.current = null;
+        router.push(nextHref, options);
+      }
     },
     [committedQuery, currentHref, pathname, router],
   );
+
+  // Auto-clamp out-of-range ?page= values back to the last valid page
+  useEffect(() => {
+    if (!isRecoveringPage) {
+      return;
+    }
+    navigateQuery(
+      "replace",
+      updateBrowseTracksQuery(urlQuery, { page: clampedPage }),
+      { scroll: false },
+    );
+  }, [clampedPage, isRecoveringPage, navigateQuery, urlQuery]);
+
+  // Stop active audio preview if the previewed Track is absent from the returned Tracks
+  useEffect(() => {
+    if (!data || isPlaceholderData) {
+      return;
+    }
+    setPreviewState((prev) => reconcilePreviewWithTracks(prev, data.tracks));
+  }, [data, isPlaceholderData]);
 
   // Sync global mute state into preview state and active audio element without restarting playback
   useEffect(() => {
@@ -302,12 +352,30 @@ export function TracksScreen() {
     setPreviewState((prev) => toggleTrackPreview(prev, trackId));
   };
 
+  const navigateToPage = (targetPage: number) => {
+    clearDebounceTimer(searchDebounceRef);
+    if (searchInput.trim() !== committedQuery) {
+      setSearchInput(committedQuery);
+    }
+    setPreviewState((prev) => stopTrackPreview(prev));
+    navigateQuery(
+      "push",
+      updateBrowseTracksQuery(urlQuery, { page: targetPage }),
+    );
+  };
+
   const handleSearchChange = (value: string) => {
     setSearchInput(value);
     clearDebounceTimer(searchDebounceRef);
     searchDebounceRef.current = setTimeout(() => {
       searchDebounceRef.current = null;
-      replaceQuery(value);
+      navigateQuery(
+        "replace",
+        updateBrowseTracksQuery(urlQuery, { q: value }),
+        {
+          scroll: false,
+        },
+      );
     }, SEARCH_DEBOUNCE_MS);
   };
 
@@ -315,10 +383,33 @@ export function TracksScreen() {
     clearDebounceTimer(searchDebounceRef);
     setSearchInput("");
     setPreviewState((prev) => stopTrackPreview(prev));
-    replaceQuery("");
+    navigateQuery("replace", updateBrowseTracksQuery(urlQuery, { q: "" }), {
+      scroll: false,
+    });
   };
 
   const hasSearchInput = searchInput.trim().length > 0;
+  const paginationItems = getPaginationItems(page, totalPages);
+  const isPreviousDisabled = isPlaceholderData || page <= 1;
+  const isNextDisabled = isPlaceholderData || page >= totalPages;
+
+  const pageLinkProps = (targetPage: number, isDisabled = false) => ({
+    href: isDisabled
+      ? undefined
+      : buildBrowseTracksUrl(
+          pathname,
+          updateBrowseTracksQuery(urlQuery, { page: targetPage }),
+        ),
+    "aria-disabled": isDisabled || undefined,
+    tabIndex: isDisabled ? -1 : undefined,
+    className: cn(isDisabled && "pointer-events-none opacity-50"),
+    onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault();
+      if (!isDisabled && targetPage !== page) {
+        navigateToPage(targetPage);
+      }
+    },
+  });
 
   return (
     <TracksPageShell
@@ -350,7 +441,9 @@ export function TracksScreen() {
       }
     >
       {/* Content States */}
-      {isLoading ? (
+      {isLoading ||
+      isRecoveringPage ||
+      (isPlaceholderData && tracks.length === 0) ? (
         <TrackSkeletonGrid />
       ) : isError ? (
         <StatusPanel
@@ -382,7 +475,7 @@ export function TracksScreen() {
           title="No published Tracks yet"
           description="Check back soon once Creators publish new choreography to the floor."
         />
-      ) : tracks.length === 0 ? (
+      ) : total === 0 ? (
         <StatusPanel
           icon={
             <Search
@@ -404,17 +497,83 @@ export function TracksScreen() {
             </Button>
           }
         />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {tracks.map((track) => (
-            <TrackCard
-              key={track.id}
-              track={track}
-              isPreviewActive={previewState.activeTrackId === track.id}
-              isMuted={previewState.muted}
-              onTogglePreview={handleTogglePreview}
+      ) : tracks.length === 0 ? (
+        <StatusPanel
+          icon={
+            <Disc3
+              aria-hidden="true"
+              className="mx-auto mb-3 size-9 text-accent/80"
             />
-          ))}
+          }
+          eyebrow="End of Catalog"
+          title="No Tracks on this page"
+          description="This page is beyond the available published Tracks."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigateToPage(1)}
+              className="mt-5 h-9 rounded-none border-white/20 bg-white/[0.04] px-5 font-mono text-xs uppercase tracking-wider hover:border-accent/60 hover:bg-accent/10 focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              Go to page 1
+            </Button>
+          }
+        />
+      ) : (
+        <div className="flex flex-col gap-8">
+          <div
+            aria-busy={isPlaceholderData || undefined}
+            className={cn(
+              "grid grid-cols-1 gap-4 transition-opacity md:grid-cols-2 lg:grid-cols-3",
+              isPlaceholderData && "pointer-events-none opacity-60",
+            )}
+          >
+            {tracks.map((track) => (
+              <TrackCard
+                key={track.id}
+                track={track}
+                disabled={isPlaceholderData}
+                isPreviewActive={previewState.activeTrackId === track.id}
+                isMuted={previewState.muted}
+                onTogglePreview={handleTogglePreview}
+              />
+            ))}
+          </div>
+
+          {totalPages > 1 && (
+            <Pagination aria-busy={isPlaceholderData || undefined}>
+              <PaginationContent>
+                <PaginationItem>
+                  <PaginationPrevious
+                    {...pageLinkProps(page - 1, isPreviousDisabled)}
+                  />
+                </PaginationItem>
+
+                {paginationItems.map((item, index) =>
+                  item === "ellipsis" ? (
+                    <PaginationItem key={`ellipsis-${index}`}>
+                      <PaginationEllipsis />
+                    </PaginationItem>
+                  ) : (
+                    <PaginationItem key={item}>
+                      <PaginationLink
+                        {...pageLinkProps(item, isPlaceholderData)}
+                        isActive={item === page}
+                      >
+                        {item}
+                      </PaginationLink>
+                    </PaginationItem>
+                  ),
+                )}
+
+                <PaginationItem>
+                  <PaginationNext
+                    {...pageLinkProps(page + 1, isNextDisabled)}
+                  />
+                </PaginationItem>
+              </PaginationContent>
+            </Pagination>
+          )}
         </div>
       )}
     </TracksPageShell>

@@ -10,6 +10,7 @@ import {
   TRACK_LIMIT_REACHED_MESSAGE,
 } from "@/lib/track-quota";
 import {
+  BROWSE_TRACKS_PAGE_SIZE,
   type BrowseTrack,
   type BrowseTracksResponse,
   browseTracksQuerySchema,
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const parsedQuery = browseTracksQuerySchema.safeParse({
+      page: url.searchParams.get("page") ?? undefined,
       q: url.searchParams.get("q") ?? undefined,
     });
 
@@ -47,7 +49,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const { q } = parsedQuery.data;
+    const { page, q } = parsedQuery.data;
     const publishedCondition = eq(tracks.status, "published");
     const pattern = q.length > 0 ? `%${escapeLikePattern(q)}%` : null;
     const searchCondition = pattern
@@ -56,8 +58,9 @@ export async function GET(request: Request) {
     const whereClause = searchCondition
       ? and(publishedCondition, searchCondition)
       : publishedCondition;
+    const offset = (page - 1) * BROWSE_TRACKS_PAGE_SIZE;
 
-    const [rows, overallCountRows] = await Promise.all([
+    const [rows, filteredCountRows, overallCountRows] = await Promise.all([
       db
         .select({
           id: tracks.id,
@@ -72,15 +75,20 @@ export async function GET(request: Request) {
         })
         .from(tracks)
         .where(whereClause)
-        .orderBy(desc(tracks.createdAt), desc(tracks.id)),
+        .orderBy(desc(tracks.createdAt), desc(tracks.id))
+        .limit(BROWSE_TRACKS_PAGE_SIZE)
+        .offset(offset),
+      db.select({ count: count() }).from(tracks).where(whereClause),
       searchCondition
         ? db.select({ count: count() }).from(tracks).where(publishedCondition)
         : Promise.resolve(null),
     ]);
 
+    const total = Number(filteredCountRows[0]?.count ?? 0);
     const overallTotal = overallCountRows
       ? Number(overallCountRows[0]?.count ?? 0)
-      : rows.length;
+      : total;
+    const totalPages = Math.ceil(total / BROWSE_TRACKS_PAGE_SIZE);
 
     const creatorNames = new Map<string, string | null>();
     if (rows.length > 0) {
@@ -116,7 +124,11 @@ export async function GET(request: Request) {
 
     const payload: BrowseTracksResponse = {
       tracks: publishedTracks,
+      page,
+      pageSize: BROWSE_TRACKS_PAGE_SIZE,
+      total,
       overallTotal,
+      totalPages,
     };
 
     return Response.json(payload, { status: 200 });
