@@ -41,11 +41,11 @@ The full-viewport gameplay area on `/play/[id]` where a Player watches choreogra
 _Avoid_: Game screen, player canvas
 
 **Main Stage**:
-The upper region of the Play Stage where the Track's choreographed pose is rendered above the Cue Lane.
+The full-viewport choreography layer of the Play Stage where the Track's choreographed pose is rendered.
 _Avoid_: Dance area, skeleton box
 
 **Cue Lane**:
-The lower horizontal band of the Play Stage where upcoming Key Pose Cues travel right-to-left toward the Hit-Zone.
+The lower horizontal band overlaid on the Play Stage where upcoming Key Pose Cues travel right-to-left toward the Hit-Zone.
 _Avoid_: Cue track, timeline, prompt bar
 
 **Hit-Zone**:

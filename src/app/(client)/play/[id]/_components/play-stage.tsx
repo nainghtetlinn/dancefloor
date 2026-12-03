@@ -21,7 +21,7 @@ export function PlayStage({ track }: PlayStageProps) {
   const isCameraScoringActive = stage.cameraMode === "ready";
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden">
+    <div className="relative h-dvh w-full overflow-hidden pb-4 sm:pb-6">
       <video
         ref={stage.videoRef}
         autoPlay

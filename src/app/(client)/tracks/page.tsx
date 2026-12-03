@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import {
-  TracksScreen,
-  TracksScreenFallback,
-} from "./_components/tracks-screen";
+import { TracksScreen } from "./_components/tracks-screen";
+import { TracksScreenFallback } from "./_components/tracks-shell";
 
 export const metadata: Metadata = {
   title: "Select Track | Dancefloor",

@@ -1,13 +1,7 @@
-import { readApiErrorMessage, TRACK_QUERY_KEYS } from "@/lib/track-api";
 import {
-  type BrowseTrack,
   type BrowseTracksQuery,
-  type BrowseTracksResponse,
   browseTracksQuerySchema,
-  browseTracksResponseSchema,
 } from "@/schemas/track";
-
-export const PUBLISHED_TRACKS_QUERY_KEY = TRACK_QUERY_KEYS.published;
 
 export type PaginationItemValue = number | "ellipsis";
 export type SearchParamsInput = Pick<URLSearchParams, "get"> | string;
@@ -15,6 +9,18 @@ export type SearchParamsInput = Pick<URLSearchParams, "get"> | string;
 function normalizePageParam(value: unknown, fallback = 1): number {
   const parsed = browseTracksQuerySchema.shape.page.safeParse(value);
   return parsed.success ? parsed.data : fallback;
+}
+
+/**
+ * Normalizes partial published Tracks query input into safe defaults (`page = 1`, `q = ""`).
+ */
+export function normalizeBrowseTracksQuery(
+  params: Partial<BrowseTracksQuery> = {},
+): BrowseTracksQuery {
+  return {
+    page: normalizePageParam(params.page),
+    q: params.q?.trim() ?? "",
+  };
 }
 
 /**
@@ -38,8 +44,7 @@ export function parseBrowseTracksSearchParams(
 export function serializeBrowseTracksSearchParams(
   params: Partial<BrowseTracksQuery> = {},
 ): URLSearchParams {
-  const page = normalizePageParam(params.page);
-  const q = params.q?.trim() ?? "";
+  const { page, q } = normalizeBrowseTracksQuery(params);
 
   const searchParams = new URLSearchParams();
   if (page > 1) {
@@ -61,16 +66,6 @@ export function buildBrowseTracksUrl(
 ): string {
   const queryString = serializeBrowseTracksSearchParams(params).toString();
   return queryString.length > 0 ? `${basePath}?${queryString}` : basePath;
-}
-
-/**
- * Builds the TanStack Query cache key for a paginated published Tracks query.
- */
-export function browseTracksQueryKey(params: BrowseTracksQuery) {
-  return [
-    ...PUBLISHED_TRACKS_QUERY_KEY,
-    { page: params.page, q: params.q },
-  ] as const;
 }
 
 /**
@@ -162,24 +157,6 @@ export function getPaginationItems(
 }
 
 /**
- * Fetches a paginated, filtered page of published Tracks from `/api/tracks`.
- */
-export async function fetchBrowseTracks(
-  params: Partial<BrowseTracksQuery> = {},
-): Promise<BrowseTracksResponse> {
-  const url = buildBrowseTracksUrl("/api/tracks", params);
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(
-      await readApiErrorMessage(response, "Failed to load Tracks"),
-    );
-  }
-
-  return browseTracksResponseSchema.parse(await response.json());
-}
-
-/**
  * Formats a Track Creator's public display name, falling back to
  * `"Unknown Creator"` when missing or blank.
  */
@@ -188,83 +165,4 @@ export function formatCreatorName(
 ): string {
   const trimmed = creatorName?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : "Unknown Creator";
-}
-
-export interface PreviewState {
-  activeTrackId: string | null;
-  muted: boolean;
-}
-
-/**
- * Creates the initial audio preview state.
- */
-export function createPreviewState(muted = false): PreviewState {
-  return { activeTrackId: null, muted };
-}
-
-/**
- * Toggles preview playback for `trackId`, ensuring at most one track plays at a time.
- */
-export function toggleTrackPreview(
-  state: PreviewState,
-  trackId: string,
-): PreviewState {
-  return {
-    ...state,
-    activeTrackId: state.activeTrackId === trackId ? null : trackId,
-  };
-}
-
-/**
- * Updates the global mute flag on the preview state.
- */
-export function setPreviewMuted(
-  state: PreviewState,
-  muted: boolean,
-): PreviewState {
-  return { ...state, muted };
-}
-
-/**
- * Stops any active preview playback.
- */
-export function stopTrackPreview(state: PreviewState): PreviewState {
-  return { ...state, activeTrackId: null };
-}
-
-/**
- * Stops active preview playback whenever the browse `page` or `q` query changes.
- */
-export function syncPreviewWithQueryChange(
-  state: PreviewState,
-  prevQuery: BrowseTracksQuery,
-  nextQuery: BrowseTracksQuery,
-): PreviewState {
-  if (prevQuery.page === nextQuery.page && prevQuery.q === nextQuery.q) {
-    return state;
-  }
-  return stopTrackPreview(state);
-}
-
-/**
- * Stops active preview playback if the active Track is absent from `tracks`.
- */
-export function reconcilePreviewWithTracks(
-  state: PreviewState,
-  tracks: readonly Pick<BrowseTrack, "id">[],
-): PreviewState {
-  if (!state.activeTrackId) {
-    return state;
-  }
-  if (tracks.some((track) => track.id === state.activeTrackId)) {
-    return state;
-  }
-  return stopTrackPreview(state);
-}
-
-/**
- * Returns true when a track preview is active and not globally muted.
- */
-export function isPreviewAudible(state: PreviewState): boolean {
-  return state.activeTrackId !== null && !state.muted;
 }
