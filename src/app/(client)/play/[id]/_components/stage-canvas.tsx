@@ -7,10 +7,48 @@ import { cn, formatDuration } from "@/lib/utils";
 import {
   getCameraStatusLabel,
   type PlayStageCameraMode,
+  type StageAtmosphereMode,
 } from "../_lib/play-stage-session";
 
 const STAGE_TELEMETRY_CLASS =
-  "pointer-events-none absolute top-1 z-10 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
+  "pointer-events-none absolute top-1 z-20 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
+
+const BEAM_ANIMATION_BY_MODE: Record<StageAtmosphereMode, string> = {
+  idle: "animate-[stage-beam-idle_5.5s_ease-in-out_infinite] motion-reduce:animate-none",
+  playing:
+    "animate-[stage-beam-playing_1.6s_ease-in-out_infinite] motion-reduce:animate-none",
+  paused: "opacity-40",
+};
+
+const FLOOR_ANIMATION_BY_MODE: Record<StageAtmosphereMode, string> = {
+  idle: "animate-[stage-floor-idle_5s_ease-in-out_infinite] motion-reduce:animate-none",
+  playing:
+    "animate-[stage-floor-playing_1.6s_ease-in-out_infinite] motion-reduce:animate-none",
+  paused: "opacity-55",
+};
+
+const STAGE_LIGHTING_BEAMS = [
+  {
+    side: "cyan",
+    positionClass: "-left-[8%] -rotate-[18deg] sm:left-[2%] sm:-rotate-[24deg]",
+    rgb: "34, 211, 238",
+    delay: undefined,
+  },
+  {
+    side: "magenta",
+    positionClass: "-right-[8%] rotate-[18deg] sm:right-[2%] sm:rotate-[24deg]",
+    rgb: "217, 70, 239",
+    delay: "0.4s",
+  },
+] as const;
+
+const BEAM_MASK_STYLE = {
+  clipPath: "polygon(38% 0%, 62% 0%, 100% 100%, 0% 100%)",
+  maskImage:
+    "linear-gradient(90deg, transparent 0%, black 26%, black 74%, transparent 100%)",
+  WebkitMaskImage:
+    "linear-gradient(90deg, transparent 0%, black 26%, black 74%, transparent 100%)",
+} as const;
 
 interface StageCanvasProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -19,6 +57,7 @@ interface StageCanvasProps {
   duration: number;
   showScore: boolean;
   runningScore: number | null;
+  atmosphereMode: StageAtmosphereMode;
   showPrePlayOverlay: boolean;
   cameraMode: PlayStageCameraMode;
   isRetryingCamera: boolean;
@@ -27,9 +66,9 @@ interface StageCanvasProps {
 }
 
 /**
- * Remaining-viewport Play Stage container with absolute telemetry readouts,
- * centered 4:3 skeleton-only Main Stage canvas, floating Pre-Play start button,
- * and compact camera status / Practice Mode retry control.
+ * Remaining-viewport Play Stage container with pure-CSS Stage Lighting beams,
+ * perspective neon Stage Floor anchored beneath the centered 4:3 Main Stage
+ * skeleton canvas, absolute telemetry readouts, and Pre-Play controls.
  */
 export function StageCanvas({
   canvasRef,
@@ -38,14 +77,47 @@ export function StageCanvas({
   duration,
   showScore,
   runningScore,
+  atmosphereMode,
   showPrePlayOverlay,
   cameraMode,
   isRetryingCamera,
   onStart,
   onRetryCamera,
 }: StageCanvasProps) {
+  const beamAnimationClass = BEAM_ANIMATION_BY_MODE[atmosphereMode];
+  const floorAnimationClass = FLOOR_ANIMATION_BY_MODE[atmosphereMode];
+
   return (
-    <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-4 [container-type:size] sm:pb-6">
+    <div
+      data-stage-atmosphere={atmosphereMode}
+      className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 [container-type:size] sm:pb-9"
+    >
+      {/* Pure-CSS Stage Lighting beams framing the Main Stage */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+      >
+        {STAGE_LIGHTING_BEAMS.map((beam) => (
+          <div
+            key={beam.side}
+            className={cn(
+              "absolute -top-[8%] h-[108%] w-[62%] origin-top sm:w-[46%]",
+              beam.positionClass,
+            )}
+          >
+            <div
+              className={cn("size-full", beamAnimationClass)}
+              style={{
+                ...BEAM_MASK_STYLE,
+                animationDelay:
+                  atmosphereMode === "paused" ? undefined : beam.delay,
+                background: `linear-gradient(180deg, rgba(${beam.rgb}, 0.22) 0%, rgba(${beam.rgb}, 0.08) 54%, transparent 92%)`,
+              }}
+            />
+          </div>
+        ))}
+      </div>
+
       <output
         aria-label="Track timestamp"
         className={cn(STAGE_TELEMETRY_CLASS, "left-4 sm:left-6")}
@@ -62,16 +134,36 @@ export function StageCanvas({
         </output>
       )}
 
-      <div className="relative aspect-[4/3] max-h-full w-[min(100cqw,calc(100cqh*4/3))] max-w-full">
+      {/* Centered 4:3 Main Stage + anchored perspective neon Stage Floor */}
+      <div className="relative z-10 aspect-[4/3] max-h-full w-[min(100cqw,calc(100cqh*4/3))] max-w-full">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-[12%] top-[calc(100%-10px)] z-0 h-11 sm:inset-x-[14%] sm:h-12"
+          style={{ perspective: "260px" }}
+        >
+          <div
+            className={cn(
+              "relative size-full border border-cyan-300/45 bg-[linear-gradient(90deg,rgba(34,211,238,0.18)_0%,rgba(217,70,239,0.2)_50%,rgba(34,211,238,0.16)_100%)] shadow-[0_0_24px_rgba(217,70,239,0.35),0_0_12px_rgba(34,211,238,0.22)]",
+              floorAnimationClass,
+            )}
+            style={{
+              transform: "rotateX(58deg)",
+              transformOrigin: "top center",
+            }}
+          >
+            <div className="absolute inset-x-[14%] inset-y-[18%] border border-cyan-300/25" />
+          </div>
+        </div>
+
         <canvas
           ref={canvasRef}
           aria-label={`${title} choreography stage`}
-          className="block size-full"
+          className="relative z-10 block size-full"
         />
       </div>
 
       {showPrePlayOverlay && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-4">
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-4">
           <Button
             type="button"
             size="lg"

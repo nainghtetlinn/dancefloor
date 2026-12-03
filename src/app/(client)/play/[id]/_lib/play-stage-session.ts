@@ -187,6 +187,28 @@ export function getCameraStatusLabel(
   return mode === "ready" ? "Camera Ready" : "Practice Mode — No Score";
 }
 
+export type StageAtmosphereMode = "idle" | "playing" | "paused";
+
+/**
+ * Derives the CSS Stage Floor and Stage Lighting atmosphere mode from `PlayStageStatus`
+ * so animations stay calm when idle or paused and pulse with higher energy during playback.
+ */
+export function resolveStageAtmosphereMode(
+  status: PlayStageStatus,
+): StageAtmosphereMode {
+  switch (status) {
+    case "playing":
+      return "playing";
+    case "paused":
+      return "paused";
+    case "pre-play":
+    case "pre-play-menu":
+    case "countdown":
+    case "complete":
+      return "idle";
+  }
+}
+
 export interface StageLoadingInputs {
   choreographyLoading: boolean;
   audioReady: boolean;

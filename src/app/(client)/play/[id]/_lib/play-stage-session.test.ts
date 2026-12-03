@@ -7,6 +7,7 @@ import {
   type PlayStageSession,
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
+  resolveStageAtmosphereMode,
   resolveStageLoadingMessage,
   resolveVolumeChange,
   transitionPlayStageSession,
@@ -294,4 +295,13 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
     }),
     "Preparing Play Stage...",
   );
+});
+
+test("resolveStageAtmosphereMode maps all PlayStageStatus values to idle, playing, or paused", () => {
+  assert.equal(resolveStageAtmosphereMode("pre-play"), "idle");
+  assert.equal(resolveStageAtmosphereMode("pre-play-menu"), "idle");
+  assert.equal(resolveStageAtmosphereMode("countdown"), "idle");
+  assert.equal(resolveStageAtmosphereMode("complete"), "idle");
+  assert.equal(resolveStageAtmosphereMode("playing"), "playing");
+  assert.equal(resolveStageAtmosphereMode("paused"), "paused");
 });

@@ -182,3 +182,51 @@
     opacity: 0;
   }
 }
+
+@keyframes stage-beam-idle {
+  0%,
+  100% {
+    opacity: 0.48;
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale3d(1.04, 1.03, 1);
+  }
+}
+
+@keyframes stage-beam-playing {
+  0%,
+  100% {
+    opacity: 0.68;
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.08, 1.06, 1);
+  }
+}
+
+@keyframes stage-floor-idle {
+  0%,
+  100% {
+    opacity: 0.68;
+    scale: 1;
+  }
+  50% {
+    opacity: 0.86;
+    scale: 1.015;
+  }
+}
+
+@keyframes stage-floor-playing {
+  0%,
+  100% {
+    opacity: 0.8;
+    scale: 1;
+  }
+  50% {
+    opacity: 1;
+    scale: 1.035;
+  }
+}

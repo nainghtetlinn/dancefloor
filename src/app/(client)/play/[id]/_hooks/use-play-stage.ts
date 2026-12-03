@@ -36,6 +36,7 @@ import {
   PLAY_COUNTDOWN_SECONDS,
   type PlayStageEvent,
   type PlayStageSession,
+  resolveStageAtmosphereMode,
   resolveVolumeChange,
   transitionPlayStageSession,
 } from "../_lib/play-stage-session";
@@ -707,6 +708,7 @@ export function usePlayStage(track: PublishedTrack) {
       !stageError,
     isGamePaused: session.status === "paused",
     isGameStarted: session.status === "playing" || session.status === "paused",
+    atmosphereMode: resolveStageAtmosphereMode(session.status),
     showCompleteOverlay:
       session.status === "complete" && isStageReady && !stageError,
     musicVolume,
