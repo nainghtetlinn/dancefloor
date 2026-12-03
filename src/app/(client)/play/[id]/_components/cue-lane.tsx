@@ -219,7 +219,7 @@ function KeyPoseCueItem({
           <svg
             viewBox={projection.viewBox}
             aria-hidden="true"
-            className="block aspect-[4/3] w-14 overflow-visible sm:w-16 md:w-20 lg:w-24"
+            className="block aspect-[4/3] w-18 overflow-visible sm:w-20 md:w-24 lg:w-32 xl:w-36"
           >
             <g stroke="#d946ef" strokeWidth={2.5} strokeLinecap="round">
               {projection.segments.map((segment) => (
@@ -302,17 +302,16 @@ export function CueLane({
     <div
       aria-hidden="true"
       data-cue-lane="true"
-      className="pointer-events-none absolute inset-x-0 bottom-3 z-20 h-20 select-none sm:bottom-4 sm:h-24 md:h-28 lg:h-32"
+      className="pointer-events-none absolute inset-x-0 bottom-3 z-20 h-24 select-none sm:bottom-4 sm:h-26 md:h-28 lg:h-36 xl:h-40"
     >
       {/* Runway span: left edge aligns with Hit-Zone center (0%), right edge with cue spawn (100%) */}
-      <div className="absolute inset-y-0 right-9 left-[max(47%,11rem)] sm:right-12 sm:left-[max(45%,14.5rem)] md:right-14 md:left-[75%] lg:right-16">
+      <div className="absolute inset-y-0 right-11 left-[max(47%,11rem)] sm:right-14 sm:left-[max(45%,14.5rem)] md:right-16 md:left-[75%] lg:right-20 xl:right-24">
         <div className="absolute top-1/2 right-[-1.5rem] left-0 h-px -translate-y-1/2 bg-gradient-to-r from-cyan-400/50 via-fuchsia-400/25 to-transparent" />
 
         <div
           data-cue-hit-zone="true"
-          className="absolute top-1/2 left-0 size-12 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-300/65 bg-cyan-400/[0.04] shadow-[0_0_16px_rgba(34,211,238,0.28),inset_0_0_10px_rgba(217,70,239,0.18)] sm:size-14 md:size-18 lg:size-20"
+          className="absolute top-1/2 left-0 size-8 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-300/65 bg-cyan-400/[0.04] shadow-[0_0_16px_rgba(34,211,238,0.28),inset_0_0_10px_rgba(217,70,239,0.18)] sm:size-9 md:size-10 lg:size-14 xl:size-16"
         >
-          <div className="absolute inset-1.5 rounded-full border border-fuchsia-400/45" />
           <div
             ref={hitZonePulseRef}
             data-cue-hit-zone-pulse="true"
