@@ -41,8 +41,20 @@ The full-viewport gameplay area on `/play/[id]` where a Player watches choreogra
 _Avoid_: Game screen, player canvas
 
 **Main Stage**:
-The full-viewport choreography layer of the Play Stage where the Track's choreographed pose is rendered.
+The centered choreography region of the Play Stage where the Track's choreographed pose is rendered.
 _Avoid_: Dance area, skeleton box
+
+**Stage Floor**:
+The perspective floor pad beneath the Main Stage that anchors the Player's view of the choreography.
+_Avoid_: Dance pad, stage mat
+
+**Stage Lighting**:
+The ambient spotlight beams and glow framing the Main Stage.
+_Avoid_: Lightning, stage beams
+
+**Camera Monitor**:
+The compact live webcam preview on the Play Stage where a Player verifies their camera framing without a pose overlay.
+_Avoid_: Webcam pip, self-view, camera box
 
 **Cue Lane**:
 The lower horizontal band overlaid on the Play Stage where upcoming Key Pose Cues travel right-to-left toward the Hit-Zone.
