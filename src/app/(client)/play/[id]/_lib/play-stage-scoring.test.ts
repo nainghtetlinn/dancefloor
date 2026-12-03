@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { computePlayStageLayout, type KeyPose } from "@/lib/choreography";
+import type { KeyPose } from "@/lib/choreography";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   advanceScoringPlayback,
@@ -15,7 +15,6 @@ import {
   recordPoseDetectionFrame,
   scrubScoringState,
 } from "./play-stage-scoring";
-import { computePoseJudgmentPopupTransform } from "./stage-renderer";
 
 function makePose(armOffsetY = 0, mirror = false): Keypoints {
   const base: Keypoints = [
@@ -167,39 +166,23 @@ test("Overlapping Evaluation Windows evaluate each active Key Pose concurrently 
   assert.equal(state.activePopups[1].keyPoseIndex, 1);
 });
 
-test("Pop-up transform centers near Cue Lane hit-zone, scales and fades, and prunes after duration", () => {
-  const layout = computePlayStageLayout(1000, 600);
+test("Active Pose Judgment pop-up emits on window close and prunes after duration", () => {
   const keyPoses: KeyPose[] = [
     { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
   state = advanceScoringPlayback(state, keyPoses, 1.11);
-  const popup = state.activePopups[0];
+  assert.equal(state.activePopups.length, 1);
+  assert.equal(state.activePopups[0].judgment, "Miss!");
 
-  const start = computePoseJudgmentPopupTransform(popup, 1.11, layout)!;
-  const mid = computePoseJudgmentPopupTransform(
-    popup,
-    1.11 + POSE_JUDGMENT_POPUP_DURATION_SEC * 0.5,
-    layout,
-  )!;
-  const nearEnd = computePoseJudgmentPopupTransform(
-    popup,
-    1.11 + POSE_JUDGMENT_POPUP_DURATION_SEC * 0.9,
-    layout,
-  )!;
-  const expired = computePoseJudgmentPopupTransform(
-    popup,
-    1.11 + POSE_JUDGMENT_POPUP_DURATION_SEC,
-    layout,
+  // Still active just before duration expires
+  state = advanceScoringPlayback(
+    state,
+    keyPoses,
+    1.11 + POSE_JUDGMENT_POPUP_DURATION_SEC - 0.01,
   );
-
-  assert.equal(start.centerX, layout.hitZoneCenterX);
-  assert.equal(start.label, "Miss! · 0");
-  assert.ok(mid.centerY < start.centerY, "Pop-up should rise upward over time");
-  assert.ok(nearEnd.alpha < mid.alpha && nearEnd.alpha > 0);
-  assert.ok(mid.scale >= 0.8 && nearEnd.scale <= 1.3);
-  assert.equal(expired, null);
+  assert.equal(state.activePopups.length, 1);
 
   // Advancing playback past popup duration prunes it from activePopups
   state = advanceScoringPlayback(

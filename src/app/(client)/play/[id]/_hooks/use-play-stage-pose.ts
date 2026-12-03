@@ -15,6 +15,7 @@ import {
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useWebcamStore } from "@/stores/useWebcamStore";
 import {
+  isCameraMonitorVisible,
   type PlayStageCameraMode,
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
@@ -38,9 +39,9 @@ async function prepareCameraAndModel(
 }
 
 /**
- * Prepares the Player's persisted webcam device and MoveNet model into a hidden
- * inline video pipeline, cleans up the stream on unmount, and handles Practice Mode
- * fallback & retry.
+ * Prepares the Player's persisted webcam device and MoveNet model into the inline
+ * Camera Monitor video pipeline, cleans up the stream on unmount, and handles
+ * Practice Mode fallback & retry.
  */
 export function usePlayStagePose() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -174,6 +175,10 @@ export function usePlayStagePose() {
   }, [isRetryingCamera]);
 
   const targetModelVariant = resolveMoveNetVariant(moveNetModel);
+  const showCameraMonitor = isCameraMonitorVisible({
+    hasStream: webcamStream !== null,
+    isWebcamEnabled,
+  });
   const cameraMode = resolvePlayStageCameraMode({
     setupSettled: poseSetupSettled,
     hasStream: webcamStream !== null,
@@ -219,6 +224,7 @@ export function usePlayStagePose() {
     cameraSetupSettled,
     modelSetupSettled,
     cameraMode,
+    showCameraMonitor,
     isRetryingCamera,
     handleRetryCamera,
     triggerPoseDetection,

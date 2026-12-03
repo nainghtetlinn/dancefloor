@@ -9,9 +9,12 @@ import {
 } from "react";
 import { trimAudioToWav } from "@/lib/audio-trim";
 import {
-  computePlayStageLayout,
+  getActiveKeyPoseCues,
   getChoreographyEndTime,
-  type PlayStageLayout,
+  KEY_POSE_EXIT_SEC,
+  KEY_POSE_LEAD_IN_SEC,
+  type KeyPose,
+  type KeyPoseCue,
   resolvePlaybackTick,
   resolveTrackDuration,
 } from "@/lib/choreography";
@@ -22,6 +25,10 @@ import {
   useSettingsStore,
 } from "@/stores/useSettingsStore";
 import {
+  hasCueArrivalCrossing,
+  haveSameActiveCueIndices,
+} from "../_lib/cue-lane";
+import {
   advanceScoringPlayback,
   computeRunningAverageScore,
   computeTrackScoreSummary,
@@ -29,15 +36,18 @@ import {
   finalizeRemainingOnComplete,
   hasActiveEvaluationWindow,
   type PlayStageScoringState,
+  type PoseJudgmentPopup,
   recordPoseDetectionFrame,
   type TrackScoreSummary,
 } from "../_lib/play-stage-scoring";
 import {
   INITIAL_PLAY_STAGE_SESSION,
+  isCueLaneVisible,
   musicVolumeToGain,
   PLAY_COUNTDOWN_SECONDS,
   type PlayStageEvent,
   type PlayStageSession,
+  resolveStageAtmosphereMode,
   resolveVolumeChange,
   transitionPlayStageSession,
 } from "../_lib/play-stage-session";
@@ -45,16 +55,35 @@ import { renderPlayStageFrame } from "../_lib/stage-renderer";
 import { usePlayStagePose } from "./use-play-stage-pose";
 import { useTrackAssets } from "./use-track-assets";
 
+function haveSameActivePopups(
+  a: readonly PoseJudgmentPopup[],
+  b: readonly PoseJudgmentPopup[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].keyPoseIndex !== b[i].keyPoseIndex ||
+      a[i].emittedAtTime !== b[i].emittedAtTime
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Orchestrates Play Stage audio trimming, HTMLAudio playback, responsive HiDPI canvas
  * rendering, 3-second start/resume countdown, session transitions, keyboard shortcuts,
  * and persisted volume controls.
  */
 export function usePlayStage(track: PublishedTrack) {
-  const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const stageLayoutRef = useRef<PlayStageLayout>(computePlayStageLayout(0, 0));
+  const canvasSizeRef = useRef<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ignoreNextPauseOnFinishRef = useRef(false);
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(
@@ -67,6 +96,7 @@ export function usePlayStage(track: PublishedTrack) {
     cameraSetupSettled,
     modelSetupSettled,
     cameraMode,
+    showCameraMonitor,
     isRetryingCamera,
     handleRetryCamera,
     triggerPoseDetection,
@@ -79,6 +109,15 @@ export function usePlayStage(track: PublishedTrack) {
     createInitialScoringState(),
   );
   const [runningScore, setRunningScore] = useState<number | null>(null);
+  const [activePopups, setActivePopups] = useState<PoseJudgmentPopup[]>([]);
+  const activeCuesRef = useRef<KeyPoseCue[]>([]);
+  const prevPlayingCuesRef = useRef<KeyPoseCue[]>([]);
+  const [activeCues, setActiveCues] = useState<KeyPoseCue[]>([]);
+  const [cueRunKey, setCueRunKey] = useState(0);
+  const cueSyncListenersRef = useRef(
+    new Set<(playbackTimeSec: number) => void>(),
+  );
+  const hitZonePulseListenersRef = useRef(new Set<() => void>());
   const [trackSummary, setTrackSummary] = useState<TrackScoreSummary | null>(
     null,
   );
@@ -111,6 +150,10 @@ export function usePlayStage(track: PublishedTrack) {
 
   const [countdownValue, setCountdownValue] = useState(PLAY_COUNTDOWN_SECONDS);
 
+  const mirrorCamera = useHydratedSetting(
+    (state) => state.mirrorCamera,
+    DEFAULT_SETTINGS.mirrorCamera,
+  );
   const musicVolume = useHydratedSetting(
     (state) => state.musicVolume,
     DEFAULT_SETTINGS.musicVolume,
@@ -145,10 +188,20 @@ export function usePlayStage(track: PublishedTrack) {
 
   const applyScoringState = useCallback(
     (nextScoringState: PlayStageScoringState) => {
-      const prevFinalizedScores = scoringStateRef.current.finalizedScores;
+      const prevScoringState = scoringStateRef.current;
       scoringStateRef.current = nextScoringState;
-      if (nextScoringState.finalizedScores !== prevFinalizedScores) {
+      if (
+        nextScoringState.finalizedScores !== prevScoringState.finalizedScores
+      ) {
         setRunningScore(computeRunningAverageScore(nextScoringState));
+      }
+      if (
+        !haveSameActivePopups(
+          prevScoringState.activePopups,
+          nextScoringState.activePopups,
+        )
+      ) {
+        setActivePopups(nextScoringState.activePopups);
       }
     },
     [],
@@ -161,6 +214,60 @@ export function usePlayStage(track: PublishedTrack) {
       setElapsedSeconds(wholeSecond);
     }
   }, []);
+
+  const syncActiveCues = useCallback(
+    (time: number, keyPoses: readonly KeyPose[] | undefined): KeyPoseCue[] => {
+      const nextCues =
+        keyPoses && keyPoses.length > 0
+          ? getActiveKeyPoseCues(
+              keyPoses,
+              time,
+              KEY_POSE_LEAD_IN_SEC,
+              KEY_POSE_EXIT_SEC,
+            )
+          : [];
+      if (!haveSameActiveCueIndices(activeCuesRef.current, nextCues)) {
+        activeCuesRef.current = nextCues;
+        setActiveCues(nextCues);
+      }
+      return nextCues;
+    },
+    [],
+  );
+
+  const clearActiveCues = useCallback(() => {
+    prevPlayingCuesRef.current = [];
+    if (activeCuesRef.current.length > 0) {
+      activeCuesRef.current = [];
+      setActiveCues([]);
+    }
+  }, []);
+
+  const getPlaybackTime = useCallback(() => {
+    return audioRef.current?.currentTime ?? 0;
+  }, []);
+
+  const registerCueSync = useCallback(
+    (listener: (playbackTimeSec: number) => void) => {
+      cueSyncListenersRef.current.add(listener);
+      return () => {
+        cueSyncListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
+
+  const registerHitZonePulse = useCallback((listener: () => void) => {
+    hitZonePulseListenersRef.current.add(listener);
+    return () => {
+      hitZonePulseListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const resetCueRun = useCallback(() => {
+    clearActiveCues();
+    setCueRunKey((prev) => prev + 1);
+  }, [clearActiveCues]);
 
   const resetScoringSession = useCallback(() => {
     resetPoseDetectionGuards();
@@ -193,29 +300,20 @@ export function usePlayStage(track: PublishedTrack) {
   const resetAudioPlaybackState = useCallback(() => {
     ignoreNextPauseOnFinishRef.current = false;
     resetScoringSession();
+    resetCueRun();
     syncElapsedSeconds(0);
     setAudioReady(false);
     setAudioPlaybackError(null);
     setCountdownValue(PLAY_COUNTDOWN_SECONDS);
     applySessionEvent("RESET");
-  }, [resetScoringSession, syncElapsedSeconds, applySessionEvent]);
+  }, [resetScoringSession, resetCueRun, syncElapsedSeconds, applySessionEvent]);
 
   const renderAtTime = useCallback(
     (time: number) => {
       const ctx = ctxRef.current;
-      if (!ctx) return;
-      const popups =
-        cameraModeRef.current === "ready"
-          ? scoringStateRef.current.activePopups
-          : [];
-      renderPlayStageFrame(
-        ctx,
-        stageLayoutRef.current,
-        choreography,
-        time,
-        false,
-        popups,
-      );
+      const { width, height } = canvasSizeRef.current;
+      if (!ctx || width <= 0 || height <= 0) return;
+      renderPlayStageFrame(ctx, width, height, choreography, time, false);
     },
     [choreography],
   );
@@ -223,11 +321,10 @@ export function usePlayStage(track: PublishedTrack) {
   const renderAtTimeRef = useRef(renderAtTime);
   renderAtTimeRef.current = renderAtTime;
 
-  // Dynamically size HiDPI canvas & PlayStageLayout to fill available stage space
+  // Dynamically size HiDPI backing store to the centered 4:3 Main Stage canvas
   useEffect(() => {
-    const container = stageContainerRef.current;
     const canvas = canvasRef.current;
-    if (!container || !canvas) return;
+    if (!canvas) return;
 
     const syncCanvasSize = (width: number, height: number) => {
       const safeW = Math.max(0, Math.floor(width));
@@ -235,19 +332,32 @@ export function usePlayStage(track: PublishedTrack) {
       if (safeW === 0 || safeH === 0) return;
 
       const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.round(safeW * dpr);
-      canvas.height = Math.round(safeH * dpr);
+      const targetWidth = Math.round(safeW * dpr);
+      const targetHeight = Math.round(safeH * dpr);
+
+      if (
+        ctxRef.current &&
+        canvasSizeRef.current.width === safeW &&
+        canvasSizeRef.current.height === safeH &&
+        canvas.width === targetWidth &&
+        canvas.height === targetHeight
+      ) {
+        return;
+      }
+
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
 
       const ctx = canvas.getContext("2d", { desynchronized: true });
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctxRef.current = ctx;
-      stageLayoutRef.current = computePlayStageLayout(safeW, safeH);
+      canvasSizeRef.current = { width: safeW, height: safeH };
 
       renderAtTimeRef.current(audioRef.current?.currentTime ?? 0);
     };
 
-    const initialRect = container.getBoundingClientRect();
+    const initialRect = canvas.getBoundingClientRect();
     syncCanvasSize(initialRect.width, initialRect.height);
 
     const observer = new ResizeObserver((entries) => {
@@ -255,7 +365,7 @@ export function usePlayStage(track: PublishedTrack) {
       if (!entry) return;
       syncCanvasSize(entry.contentRect.width, entry.contentRect.height);
     });
-    observer.observe(container);
+    observer.observe(canvas);
 
     return () => observer.disconnect();
   }, []);
@@ -403,6 +513,28 @@ export function usePlayStage(track: PublishedTrack) {
     renderAtTime(audioElement ? audioElement.currentTime : 0);
   }, [audioElement, renderAtTime]);
 
+  // Sync active Key Pose Cues whenever Cue Lane visibility or session state changes
+  useEffect(() => {
+    if (
+      !isStageReady ||
+      stageError ||
+      !choreography ||
+      !isCueLaneVisible(session.status)
+    ) {
+      clearActiveCues();
+      return;
+    }
+    syncActiveCues(audioElement?.currentTime ?? 0, choreography.keyPoses);
+  }, [
+    session.status,
+    isStageReady,
+    stageError,
+    choreography,
+    audioElement,
+    clearActiveCues,
+    syncActiveCues,
+  ]);
+
   // Smooth 60fps+ playback loop with burst Evaluation Window MoveNet detection
   useEffect(() => {
     if (session.status !== "playing" || !audioElement || !choreography) return;
@@ -422,6 +554,7 @@ export function usePlayStage(track: PublishedTrack) {
       if (finished) {
         ignoreNextPauseOnFinishRef.current = true;
         finalizeScoringOnComplete(time);
+        clearActiveCues();
         audioElement.pause();
         audioElement.currentTime = time;
         syncElapsedSeconds(time);
@@ -431,6 +564,16 @@ export function usePlayStage(track: PublishedTrack) {
       }
 
       syncElapsedSeconds(time);
+      const nextCues = syncActiveCues(time, choreography.keyPoses);
+      if (hasCueArrivalCrossing(prevPlayingCuesRef.current, nextCues)) {
+        for (const triggerPulse of hitZonePulseListenersRef.current) {
+          triggerPulse();
+        }
+      }
+      prevPlayingCuesRef.current = nextCues;
+      for (const syncCue of cueSyncListenersRef.current) {
+        syncCue(time);
+      }
 
       if (cameraModeRef.current === "ready") {
         applyScoringState(
@@ -471,6 +614,7 @@ export function usePlayStage(track: PublishedTrack) {
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
+      prevPlayingCuesRef.current = [];
       resetPoseDetectionGuards();
     };
   }, [
@@ -486,7 +630,27 @@ export function usePlayStage(track: PublishedTrack) {
     finalizeScoringOnComplete,
     applyScoringState,
     applySessionEvent,
+    clearActiveCues,
+    syncActiveCues,
   ]);
+
+  const rewindStageToStart = useCallback(
+    (audio: HTMLAudioElement) => {
+      resetScoringSession();
+      resetCueRun();
+      audio.currentTime = 0;
+      syncElapsedSeconds(0);
+      syncActiveCues(0, choreographyRef.current?.keyPoses);
+      renderAtTime(0);
+    },
+    [
+      resetScoringSession,
+      resetCueRun,
+      syncElapsedSeconds,
+      syncActiveCues,
+      renderAtTime,
+    ],
+  );
 
   const startAudioPlayback = useCallback(() => {
     if (!audioElement || !isStageReady) return;
@@ -497,10 +661,7 @@ export function usePlayStage(track: PublishedTrack) {
       effectiveTrackDuration !== null &&
       audioElement.currentTime >= effectiveTrackDuration
     ) {
-      resetScoringSession();
-      audioElement.currentTime = 0;
-      syncElapsedSeconds(0);
-      renderAtTime(0);
+      rewindStageToStart(audioElement);
     }
 
     applySessionEvent("COUNTDOWN_COMPLETE");
@@ -513,9 +674,7 @@ export function usePlayStage(track: PublishedTrack) {
     audioElement,
     isStageReady,
     effectiveTrackDuration,
-    renderAtTime,
-    syncElapsedSeconds,
-    resetScoringSession,
+    rewindStageToStart,
     applySessionEvent,
   ]);
 
@@ -545,10 +704,7 @@ export function usePlayStage(track: PublishedTrack) {
         (effectiveTrackDuration !== null &&
           audioElement.currentTime >= effectiveTrackDuration)
       ) {
-        resetScoringSession();
-        audioElement.currentTime = 0;
-        syncElapsedSeconds(0);
-        renderAtTime(0);
+        rewindStageToStart(audioElement);
       }
 
       setCountdownValue(PLAY_COUNTDOWN_SECONDS);
@@ -558,9 +714,7 @@ export function usePlayStage(track: PublishedTrack) {
       audioElement,
       isStageReady,
       effectiveTrackDuration,
-      renderAtTime,
-      syncElapsedSeconds,
-      resetScoringSession,
+      rewindStageToStart,
       applySessionEvent,
     ],
   );
@@ -678,7 +832,6 @@ export function usePlayStage(track: PublishedTrack) {
   }, [handleStart, handlePause, handleResume, handleCancelCountdown]);
 
   return {
-    stageContainerRef,
     canvasRef,
     videoRef,
     isLoading:
@@ -690,10 +843,21 @@ export function usePlayStage(track: PublishedTrack) {
     audioError,
     stageError,
     cameraMode,
+    showCameraMonitor,
+    mirrorCamera,
     isRetryingCamera,
     currentTime: elapsedSeconds,
     duration: effectiveTrackDuration ?? track.duration,
     runningScore,
+    activePopups,
+    activeCues,
+    cueRunKey,
+    showCueLane:
+      isCueLaneVisible(session.status) && isStageReady && !stageError,
+    isCuePlaying: session.status === "playing",
+    getPlaybackTime,
+    registerCueSync,
+    registerHitZonePulse,
     trackSummary,
     countdownValue,
     showPrePlayOverlay:
@@ -706,6 +870,7 @@ export function usePlayStage(track: PublishedTrack) {
       !stageError,
     isGamePaused: session.status === "paused",
     isGameStarted: session.status === "playing" || session.status === "paused",
+    atmosphereMode: resolveStageAtmosphereMode(session.status),
     showCompleteOverlay:
       session.status === "complete" && isStageReady && !stageError,
     musicVolume,

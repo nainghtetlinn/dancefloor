@@ -174,7 +174,9 @@ export function resolvePlayStageCameraMode({
   isModelReady,
 }: StageCameraInputs): PlayStageCameraMode {
   if (!setupSettled) return "preparing";
-  if (hasStream && isWebcamEnabled && isModelReady) return "ready";
+  if (isCameraMonitorVisible({ hasStream, isWebcamEnabled }) && isModelReady) {
+    return "ready";
+  }
   return "practice";
 }
 
@@ -185,6 +187,61 @@ export function getCameraStatusLabel(
   mode: Exclude<PlayStageCameraMode, "preparing">,
 ): string {
   return mode === "ready" ? "Camera Ready" : "Practice Mode — No Score";
+}
+
+export interface CameraMonitorVisibilityInputs {
+  hasStream: boolean;
+  isWebcamEnabled: boolean;
+}
+
+/**
+ * Returns `true` when the bottom-left Camera Monitor should be visible
+ * on the Play Stage (`hasStream && isWebcamEnabled`), hiding it in Practice Mode.
+ */
+export function isCameraMonitorVisible({
+  hasStream,
+  isWebcamEnabled,
+}: CameraMonitorVisibilityInputs): boolean {
+  return hasStream && isWebcamEnabled;
+}
+
+/**
+ * Returns `true` when the lower-right Cue Lane should be visible on the Play Stage
+ * (`countdown`, `playing`, `paused`), including in Practice Mode without a camera.
+ */
+export function isCueLaneVisible(status: PlayStageStatus): boolean {
+  switch (status) {
+    case "countdown":
+    case "playing":
+    case "paused":
+      return true;
+    case "pre-play":
+    case "pre-play-menu":
+    case "complete":
+      return false;
+  }
+}
+
+export type StageAtmosphereMode = "idle" | "playing" | "paused";
+
+/**
+ * Derives the CSS Stage Floor and Stage Lighting atmosphere mode from `PlayStageStatus`
+ * so animations stay calm when idle or paused and pulse with higher energy during playback.
+ */
+export function resolveStageAtmosphereMode(
+  status: PlayStageStatus,
+): StageAtmosphereMode {
+  switch (status) {
+    case "playing":
+      return "playing";
+    case "paused":
+      return "paused";
+    case "pre-play":
+    case "pre-play-menu":
+    case "countdown":
+    case "complete":
+      return "idle";
+  }
 }
 
 export interface StageLoadingInputs {

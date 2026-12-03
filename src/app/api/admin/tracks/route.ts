@@ -74,6 +74,7 @@ export async function GET(request: Request) {
       const searchCondition = or(
         ilike(tracks.title, pattern),
         ilike(tracks.description, pattern),
+        ilike(tracks.artist, pattern),
       );
       if (searchCondition) {
         conditions.push(searchCondition);

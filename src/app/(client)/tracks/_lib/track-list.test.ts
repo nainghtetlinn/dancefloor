@@ -1,89 +1,146 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { PublishedTrack } from "@/schemas/track";
 import {
-  createPreviewState,
-  filterTracks,
-  isPreviewAudible,
-  setPreviewMuted,
-  stopTrackPreview,
-  toggleTrackPreview,
+  buildBrowseTracksUrl,
+  clampBrowseTracksPage,
+  formatCreatorName,
+  getPaginationItems,
+  normalizeBrowseTracksQuery,
+  parseBrowseTracksSearchParams,
+  serializeBrowseTracksSearchParams,
+  updateBrowseTracksQuery,
 } from "./track-list";
 
-const SAMPLE_TRACKS: PublishedTrack[] = [
-  {
-    id: "1",
-    title: "Midnight Arcade",
-    artist: "Laser Fox",
-    description: "Synthwave groove",
-    duration: 190,
-    keyPosesCount: 16,
-    audioUrl: "https://cdn.example.com/1.mp3",
-    choreographyUrl: "https://cdn.example.com/1.json",
-  },
-  {
-    id: "2",
-    title: "Cyber Drift",
-    artist: "Neon Echo",
-    description: "High-tempo electro",
-    duration: 210,
-    keyPosesCount: 22,
-    audioUrl: "https://cdn.example.com/2.mp3",
-    choreographyUrl: "https://cdn.example.com/2.json",
-  },
-];
-
-test("filterTracks filters case-insensitively by title and artist", () => {
-  assert.equal(filterTracks(SAMPLE_TRACKS, "").length, 2);
-  assert.equal(filterTracks(SAMPLE_TRACKS, "   ").length, 2);
-
-  const byTitle = filterTracks(SAMPLE_TRACKS, "arcade");
-  assert.deepEqual(
-    byTitle.map((t) => t.id),
-    ["1"],
-  );
-
-  const byArtist = filterTracks(SAMPLE_TRACKS, "  NEON ");
-  assert.deepEqual(
-    byArtist.map((t) => t.id),
-    ["2"],
-  );
-
-  assert.deepEqual(filterTracks(SAMPLE_TRACKS, "nonexistent"), []);
+test("normalizeBrowseTracksQuery applies safe defaults and trims search query", () => {
+  assert.deepEqual(normalizeBrowseTracksQuery(), { page: 1, q: "" });
+  assert.deepEqual(normalizeBrowseTracksQuery({ page: 0, q: "  neon  " }), {
+    page: 1,
+    q: "neon",
+  });
+  assert.deepEqual(normalizeBrowseTracksQuery({ page: 3, q: "pulse" }), {
+    page: 3,
+    q: "pulse",
+  });
 });
 
-test("preview state transitions enforce single active preview and respect mute", () => {
-  let state = createPreviewState(false);
-  assert.equal(state.activeTrackId, null);
-  assert.equal(isPreviewAudible(state), false);
+test("parseBrowseTracksSearchParams normalizes missing and invalid page/q values", () => {
+  assert.deepEqual(parseBrowseTracksSearchParams(new URLSearchParams()), {
+    page: 1,
+    q: "",
+  });
+  assert.deepEqual(
+    parseBrowseTracksSearchParams("page=3&q=%20%20neon%20pulse%20%20"),
+    {
+      page: 3,
+      q: "neon pulse",
+    },
+  );
+  assert.deepEqual(
+    parseBrowseTracksSearchParams(new URLSearchParams({ page: "0", q: "   " })),
+    { page: 1, q: "" },
+  );
+  for (const invalidPage of ["-1", "abc", "1.5", "", "99999999999999999999"]) {
+    assert.deepEqual(
+      parseBrowseTracksSearchParams(
+        new URLSearchParams({ page: invalidPage, q: "disco" }),
+      ),
+      { page: 1, q: "disco" },
+    );
+  }
+});
 
-  // Start track 1
-  state = toggleTrackPreview(state, "track-1");
-  assert.equal(state.activeTrackId, "track-1");
-  assert.equal(isPreviewAudible(state), true);
+test("serializeBrowseTracksSearchParams and buildBrowseTracksUrl omit defaults", () => {
+  assert.equal(serializeBrowseTracksSearchParams().toString(), "");
+  assert.equal(
+    serializeBrowseTracksSearchParams({ page: 1, q: "   " }).toString(),
+    "",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({ page: 0, q: "" }).toString(),
+    "",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({ page: 2, q: "" }).toString(),
+    "page=2",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({ page: 1, q: "  neon  " }).toString(),
+    "q=neon",
+  );
+  assert.equal(
+    serializeBrowseTracksSearchParams({
+      page: 3,
+      q: "  laser fox  ",
+    }).toString(),
+    "page=3&q=laser+fox",
+  );
 
-  // Starting track 2 stops track 1 and activates track 2
-  state = toggleTrackPreview(state, "track-2");
-  assert.equal(state.activeTrackId, "track-2");
-  assert.equal(isPreviewAudible(state), true);
+  assert.equal(buildBrowseTracksUrl("/tracks"), "/tracks");
+  assert.equal(buildBrowseTracksUrl("/tracks", { page: 1, q: "" }), "/tracks");
+  assert.equal(
+    buildBrowseTracksUrl("/tracks", { page: 2, q: "  laser fox  " }),
+    "/tracks?page=2&q=laser+fox",
+  );
+});
 
-  // Muting silences audio immediately while preserving activeTrackId
-  state = setPreviewMuted(state, true);
-  assert.equal(state.activeTrackId, "track-2");
-  assert.equal(state.muted, true);
-  assert.equal(isPreviewAudible(state), false);
+test("updateBrowseTracksQuery resets page to 1 when search changes and preserves q on page change", () => {
+  const pageThree = { page: 3, q: "neon" };
 
-  // Unmuting restores audibility
-  state = setPreviewMuted(state, false);
-  assert.equal(isPreviewAudible(state), true);
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { page: 5 }), {
+    page: 5,
+    q: "neon",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { q: "  pulse  " }), {
+    page: 1,
+    q: "pulse",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { q: "  neon  " }), {
+    page: 3,
+    q: "neon",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { q: "" }), {
+    page: 1,
+    q: "",
+  });
+  assert.deepEqual(updateBrowseTracksQuery(pageThree, { page: 0 }), {
+    page: 1,
+    q: "neon",
+  });
+});
 
-  // Toggling the active track pauses/stops it
-  state = toggleTrackPreview(state, "track-2");
-  assert.equal(state.activeTrackId, null);
-  assert.equal(isPreviewAudible(state), false);
+test("clampBrowseTracksPage clamps out-of-range pages to totalPages when totalPages >= 1", () => {
+  assert.equal(clampBrowseTracksPage(5, 3), 3);
+  assert.equal(clampBrowseTracksPage(2, 1), 1);
+  assert.equal(clampBrowseTracksPage(3, 3), 3);
+  assert.equal(clampBrowseTracksPage(1, 3), 1);
+  assert.equal(clampBrowseTracksPage(3, 0), 3);
+  assert.equal(clampBrowseTracksPage(0, 3), 1);
+  assert.equal(clampBrowseTracksPage(-2, 0), 1);
+});
 
-  // stopTrackPreview clears active track on unmount/navigation
-  state = toggleTrackPreview(state, "track-1");
-  state = stopTrackPreview(state);
-  assert.equal(state.activeTrackId, null);
+test("getPaginationItems handles small counts and inserts ellipses without hiding a single page", () => {
+  assert.deepEqual(getPaginationItems(1, 0), []);
+  assert.deepEqual(getPaginationItems(1, 1), [1]);
+  assert.deepEqual(getPaginationItems(4, 7), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(getPaginationItems(1, 10), [1, 2, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(4, 10), [1, 2, 3, 4, 5, "ellipsis", 10]);
+  assert.deepEqual(getPaginationItems(5, 10), [
+    1,
+    "ellipsis",
+    4,
+    5,
+    6,
+    "ellipsis",
+    10,
+  ]);
+  assert.deepEqual(getPaginationItems(10, 10), [1, "ellipsis", 9, 10]);
+  assert.deepEqual(getPaginationItems(99, 10), [1, "ellipsis", 9, 10]);
+});
+
+test("formatCreatorName returns trimmed display name or Unknown Creator fallback", () => {
+  assert.equal(formatCreatorName("  Ada Lovelace  "), "Ada Lovelace");
+  assert.equal(formatCreatorName(null), "Unknown Creator");
+  assert.equal(formatCreatorName(undefined), "Unknown Creator");
+  assert.equal(formatCreatorName(""), "Unknown Creator");
+  assert.equal(formatCreatorName("   \t\n  "), "Unknown Creator");
 });

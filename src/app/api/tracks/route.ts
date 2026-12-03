@@ -1,4 +1,5 @@
-import { desc, eq, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
+import { pgSchema, text } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
@@ -8,26 +9,129 @@ import {
   isAdminUser,
   TRACK_LIMIT_REACHED_MESSAGE,
 } from "@/lib/track-quota";
-import { createTrackSchema, type PublishedTrack } from "@/schemas/track";
+import {
+  BROWSE_TRACKS_PAGE_SIZE,
+  type BrowseTrack,
+  type BrowseTracksResponse,
+  browseTracksQuerySchema,
+  createTrackSchema,
+} from "@/schemas/track";
 
-export async function GET() {
+// Read-only table reference for Neon Auth's Postgres user table (per ADR-0001).
+const neonAuthSchema = pgSchema("neon_auth");
+const neonAuthUser = neonAuthSchema.table("user", {
+  id: text("id").primaryKey(),
+  name: text("name"),
+});
+
+function escapeLikePattern(value: string): string {
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("%", "\\%")
+    .replaceAll("_", "\\_");
+}
+
+export async function GET(request: Request) {
   try {
-    const publishedTracks: PublishedTrack[] = await db
-      .select({
-        id: tracks.id,
-        title: tracks.title,
-        artist: tracks.artist,
-        description: tracks.description,
-        duration: tracks.duration,
-        keyPosesCount: tracks.keyPosesCount,
-        audioUrl: tracks.audioUrl,
-        choreographyUrl: tracks.choreographyUrl,
-      })
-      .from(tracks)
-      .where(eq(tracks.status, "published"))
-      .orderBy(desc(tracks.createdAt), desc(tracks.id));
+    const url = new URL(request.url);
+    const parsedQuery = browseTracksQuerySchema.safeParse({
+      page: url.searchParams.get("page") ?? undefined,
+      q: url.searchParams.get("q") ?? undefined,
+    });
 
-    return Response.json({ tracks: publishedTracks }, { status: 200 });
+    if (!parsedQuery.success) {
+      return Response.json(
+        {
+          error: "Invalid query parameters",
+          details: z.flattenError(parsedQuery.error).fieldErrors,
+        },
+        { status: 400 },
+      );
+    }
+
+    const { page, q } = parsedQuery.data;
+    const publishedCondition = eq(tracks.status, "published");
+    const pattern = q.length > 0 ? `%${escapeLikePattern(q)}%` : null;
+    const searchCondition = pattern
+      ? or(ilike(tracks.title, pattern), ilike(tracks.artist, pattern))
+      : undefined;
+    const whereClause = searchCondition
+      ? and(publishedCondition, searchCondition)
+      : publishedCondition;
+    const offset = (page - 1) * BROWSE_TRACKS_PAGE_SIZE;
+
+    const [rows, filteredCountRows, overallCountRows] = await Promise.all([
+      db
+        .select({
+          id: tracks.id,
+          title: tracks.title,
+          artist: tracks.artist,
+          description: tracks.description,
+          duration: tracks.duration,
+          keyPosesCount: tracks.keyPosesCount,
+          audioUrl: tracks.audioUrl,
+          choreographyUrl: tracks.choreographyUrl,
+          createdBy: tracks.createdBy,
+        })
+        .from(tracks)
+        .where(whereClause)
+        .orderBy(desc(tracks.createdAt), desc(tracks.id))
+        .limit(BROWSE_TRACKS_PAGE_SIZE)
+        .offset(offset),
+      db.select({ count: count() }).from(tracks).where(whereClause),
+      searchCondition
+        ? db.select({ count: count() }).from(tracks).where(publishedCondition)
+        : Promise.resolve(null),
+    ]);
+
+    const total = Number(filteredCountRows[0]?.count ?? 0);
+    const overallTotal = overallCountRows
+      ? Number(overallCountRows[0]?.count ?? 0)
+      : total;
+    const totalPages = Math.ceil(total / BROWSE_TRACKS_PAGE_SIZE);
+
+    const creatorNames = new Map<string, string | null>();
+    if (rows.length > 0) {
+      const creatorIds = [...new Set(rows.map((row) => row.createdBy))];
+      try {
+        const users = await db
+          .select({
+            id: neonAuthUser.id,
+            name: neonAuthUser.name,
+          })
+          .from(neonAuthUser)
+          .where(inArray(neonAuthUser.id, creatorIds));
+
+        for (const user of users) {
+          creatorNames.set(user.id, user.name?.trim() || null);
+        }
+      } catch (error) {
+        console.warn("Failed to resolve Creator names from neon_auth:", error);
+      }
+    }
+
+    const publishedTracks: BrowseTrack[] = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      artist: row.artist,
+      description: row.description,
+      duration: row.duration,
+      keyPosesCount: row.keyPosesCount,
+      audioUrl: row.audioUrl,
+      choreographyUrl: row.choreographyUrl,
+      creatorName: creatorNames.get(row.createdBy) ?? null,
+    }));
+
+    const payload: BrowseTracksResponse = {
+      tracks: publishedTracks,
+      page,
+      pageSize: BROWSE_TRACKS_PAGE_SIZE,
+      total,
+      overallTotal,
+      totalPages,
+    };
+
+    return Response.json(payload, { status: 200 });
   } catch (error) {
     console.error("Failed to fetch published tracks:", error);
     return Response.json(
