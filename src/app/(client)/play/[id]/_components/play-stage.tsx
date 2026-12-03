@@ -89,7 +89,7 @@ export function PlayStage({ track }: PlayStageProps) {
           muted={stage.muted}
           onClose={stage.handleCloseMenu}
           onResume={stage.handleResume}
-          onRestart={stage.handleReplay}
+          onRestart={stage.handleRestart}
           onToggleMuted={stage.handleToggleMuted}
           onVolumeChange={stage.handleVolumeChange}
         />

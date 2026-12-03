@@ -132,17 +132,34 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
     "pre-play",
   );
 
-  // Replaying from complete enters countdown and cancels back to pre-play
+  // Replaying from complete returns directly to pre-play so the Player can click Play again
   const completeReplay = transitionPlayStageSession(
+    { status: "complete", countdownReturnTo: "pre-play" },
+    "REPLAY_REQUEST",
+  );
+  assert.deepEqual(completeReplay, {
+    status: "pre-play",
+    countdownReturnTo: "pre-play",
+  });
+  assert.equal(
+    transitionPlayStageSession(
+      { status: "paused", countdownReturnTo: "pre-play" },
+      "REPLAY_REQUEST",
+    ).status,
+    "paused",
+  );
+
+  // Restarting from complete still enters countdown and cancels back to pre-play
+  const completeRestart = transitionPlayStageSession(
     { status: "complete", countdownReturnTo: "pre-play" },
     "RESTART_REQUEST",
   );
-  assert.deepEqual(completeReplay, {
+  assert.deepEqual(completeRestart, {
     status: "countdown",
     countdownReturnTo: "pre-play",
   });
   assert.equal(
-    transitionPlayStageSession(completeReplay, "COUNTDOWN_CANCEL").status,
+    transitionPlayStageSession(completeRestart, "COUNTDOWN_CANCEL").status,
     "pre-play",
   );
 

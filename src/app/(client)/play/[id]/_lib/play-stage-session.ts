@@ -30,6 +30,7 @@ export type PlayStageEvent =
   | "MENU_CLOSE"
   | "RESUME_REQUEST"
   | "RESTART_REQUEST"
+  | "REPLAY_REQUEST"
   | "COUNTDOWN_COMPLETE"
   | "COUNTDOWN_CANCEL"
   | "SCRUB"
@@ -64,6 +65,10 @@ export function transitionPlayStageSession(
         };
       }
       return session;
+    case "REPLAY_REQUEST":
+      return session.status === "complete"
+        ? { status: "pre-play", countdownReturnTo: "pre-play" }
+        : session;
     case "COUNTDOWN_COMPLETE":
       return session.status === "countdown"
         ? { status: "playing", countdownReturnTo: "pre-play" }
