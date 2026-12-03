@@ -3,8 +3,10 @@ import test from "node:test";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   computeCueAnimationOffsetMs,
+  hasCueArrivalCrossing,
   haveSameActiveCueIndices,
   projectCueSkeleton,
+  selectCueMotionKeyframes,
   shouldResyncCueDrift,
 } from "./cue-lane";
 
@@ -190,4 +192,71 @@ test("shouldResyncCueDrift gates WAAPI re-sync strictly when drift exceeds 32ms"
     }),
     false,
   );
+});
+
+test("hasCueArrivalCrossing triggers only when an active cue crosses timeRemaining <= 0", () => {
+  // Approaching cue (timeRemaining > 0) has not arrived yet
+  assert.equal(
+    hasCueArrivalCrossing(
+      [{ index: 0, timeRemaining: 0.05 }],
+      [{ index: 0, timeRemaining: 0.01 }],
+    ),
+    false,
+  );
+
+  // Cue crosses from > 0 to <= 0 -> fires arrival pulse
+  assert.equal(
+    hasCueArrivalCrossing(
+      [{ index: 0, timeRemaining: 0.01 }],
+      [{ index: 0, timeRemaining: 0 }],
+    ),
+    true,
+  );
+  assert.equal(
+    hasCueArrivalCrossing(
+      [{ index: 0, timeRemaining: 0.01 }],
+      [{ index: 0, timeRemaining: -0.012 }],
+    ),
+    true,
+  );
+
+  // Subsequent exit frames (already <= 0) must not re-fire
+  assert.equal(
+    hasCueArrivalCrossing(
+      [{ index: 0, timeRemaining: -0.012 }],
+      [{ index: 0, timeRemaining: -0.03 }],
+    ),
+    false,
+  );
+
+  // Empty previous state (e.g., resume or restart while a cue is <= 0) must not fire spuriously
+  assert.equal(
+    hasCueArrivalCrossing([], [{ index: 0, timeRemaining: -0.05 }]),
+    false,
+  );
+});
+
+test("selectCueMotionKeyframes includes 8px settle and 0.8..1.32 scale normally and strips them under reduced motion", () => {
+  const full = selectCueMotionKeyframes(false);
+  assert.equal(full.length, 4);
+  assert.equal(full[0].opacity, 0);
+  assert.equal(full[0].transform, "translate3d(0, 8px, 0) scale(0.8)");
+  assert.ok(Math.abs((full[1].offset ?? 0) - (0.22 * 2.5) / 2.85) < 1e-6);
+  assert.equal(full[1].opacity, 1);
+  assert.equal(full[1].transform, "translate3d(0, 0, 0) scale(1)");
+  assert.ok(Math.abs((full[2].offset ?? 0) - 2.5 / 2.85) < 1e-6);
+  assert.equal(full[2].opacity, 1);
+  assert.equal(full[3].offset, 1);
+  assert.equal(full[3].opacity, 0);
+  assert.equal(full[3].transform, "translate3d(0, 0, 0) scale(1.32)");
+
+  const reduced = selectCueMotionKeyframes(true);
+  assert.equal(reduced.length, 4);
+  for (const frame of reduced) {
+    assert.equal(frame.transform, undefined);
+  }
+  assert.equal(reduced[0].opacity, 0);
+  assert.equal(reduced[1].opacity, 1);
+  assert.equal(reduced[2].opacity, 1);
+  assert.equal(reduced[3].opacity, 0);
 });

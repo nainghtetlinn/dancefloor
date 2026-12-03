@@ -13,6 +13,7 @@ export const CUE_POSE_THRESHOLD = 0.5;
 export const CUE_TOTAL_DURATION_SEC = KEY_POSE_LEAD_IN_SEC + KEY_POSE_EXIT_SEC;
 export const CUE_TOTAL_DURATION_MS = CUE_TOTAL_DURATION_SEC * 1000;
 export const CUE_ARRIVAL_OFFSET = KEY_POSE_LEAD_IN_SEC / CUE_TOTAL_DURATION_SEC;
+export const CUE_ENTER_END_OFFSET = 0.22 * CUE_ARRIVAL_OFFSET;
 export const CUE_DRIFT_THRESHOLD_MS = 32;
 
 export interface CueSkeletonJoint {
@@ -153,4 +154,70 @@ export function shouldResyncCueDrift({
   return (
     Math.abs(animationCurrentTimeMs - expectedOffsetMs) > CUE_DRIFT_THRESHOLD_MS
   );
+}
+
+/**
+ * Returns `true` when any Key Pose Cue present in `prevCues` with `timeRemaining > 0`
+ * crosses into `timeRemaining <= 0` in `nextCues`.
+ */
+export function hasCueArrivalCrossing(
+  prevCues: readonly Pick<KeyPoseCue, "index" | "timeRemaining">[],
+  nextCues: readonly Pick<KeyPoseCue, "index" | "timeRemaining">[],
+): boolean {
+  if (prevCues.length === 0 || nextCues.length === 0) return false;
+  for (let i = 0; i < nextCues.length; i++) {
+    const next = nextCues[i];
+    if (next.timeRemaining > 0) continue;
+    for (let j = 0; j < prevCues.length; j++) {
+      if (prevCues[j].index === next.index && prevCues[j].timeRemaining > 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const CUE_FULL_MOTION_KEYFRAMES: Keyframe[] = [
+  {
+    opacity: 0,
+    transform: "translate3d(0, 8px, 0) scale(0.8)",
+    offset: 0,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  },
+  {
+    opacity: 1,
+    transform: "translate3d(0, 0, 0) scale(1)",
+    offset: CUE_ENTER_END_OFFSET,
+  },
+  {
+    opacity: 1,
+    transform: "translate3d(0, 0, 0) scale(1)",
+    offset: CUE_ARRIVAL_OFFSET,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  },
+  {
+    opacity: 0,
+    transform: "translate3d(0, 0, 0) scale(1.32)",
+    offset: 1,
+  },
+];
+
+const CUE_REDUCED_MOTION_KEYFRAMES: Keyframe[] = [
+  { opacity: 0, offset: 0 },
+  { opacity: 1, offset: CUE_ENTER_END_OFFSET },
+  { opacity: 1, offset: CUE_ARRIVAL_OFFSET },
+  { opacity: 0, offset: 1 },
+];
+
+/**
+ * Selects WAAPI enter/exit keyframes for a Key Pose Cue, preserving opacity
+ * fade-in/out under `prefers-reduced-motion: reduce` while suppressing
+ * decorative `8px` vertical drop-in and `0.8 -> 1.0 -> 1.32` scaling.
+ */
+export function selectCueMotionKeyframes(
+  prefersReducedMotion: boolean,
+): Keyframe[] {
+  return prefersReducedMotion
+    ? CUE_REDUCED_MOTION_KEYFRAMES
+    : CUE_FULL_MOTION_KEYFRAMES;
 }

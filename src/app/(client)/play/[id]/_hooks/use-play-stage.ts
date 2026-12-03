@@ -24,7 +24,10 @@ import {
   useHydratedSetting,
   useSettingsStore,
 } from "@/stores/useSettingsStore";
-import { haveSameActiveCueIndices } from "../_lib/cue-lane";
+import {
+  hasCueArrivalCrossing,
+  haveSameActiveCueIndices,
+} from "../_lib/cue-lane";
 import {
   advanceScoringPlayback,
   computeRunningAverageScore,
@@ -108,11 +111,13 @@ export function usePlayStage(track: PublishedTrack) {
   const [runningScore, setRunningScore] = useState<number | null>(null);
   const [activePopups, setActivePopups] = useState<PoseJudgmentPopup[]>([]);
   const activeCuesRef = useRef<KeyPoseCue[]>([]);
+  const prevPlayingCuesRef = useRef<KeyPoseCue[]>([]);
   const [activeCues, setActiveCues] = useState<KeyPoseCue[]>([]);
   const [cueRunKey, setCueRunKey] = useState(0);
   const cueSyncListenersRef = useRef(
     new Set<(playbackTimeSec: number) => void>(),
   );
+  const hitZonePulseListenersRef = useRef(new Set<() => void>());
   const [trackSummary, setTrackSummary] = useState<TrackScoreSummary | null>(
     null,
   );
@@ -211,7 +216,7 @@ export function usePlayStage(track: PublishedTrack) {
   }, []);
 
   const syncActiveCues = useCallback(
-    (time: number, keyPoses: readonly KeyPose[] | undefined) => {
+    (time: number, keyPoses: readonly KeyPose[] | undefined): KeyPoseCue[] => {
       const nextCues =
         keyPoses && keyPoses.length > 0
           ? getActiveKeyPoseCues(
@@ -225,11 +230,13 @@ export function usePlayStage(track: PublishedTrack) {
         activeCuesRef.current = nextCues;
         setActiveCues(nextCues);
       }
+      return nextCues;
     },
     [],
   );
 
   const clearActiveCues = useCallback(() => {
+    prevPlayingCuesRef.current = [];
     if (activeCuesRef.current.length > 0) {
       activeCuesRef.current = [];
       setActiveCues([]);
@@ -249,6 +256,13 @@ export function usePlayStage(track: PublishedTrack) {
     },
     [],
   );
+
+  const registerHitZonePulse = useCallback((listener: () => void) => {
+    hitZonePulseListenersRef.current.add(listener);
+    return () => {
+      hitZonePulseListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const resetCueRun = useCallback(() => {
     clearActiveCues();
@@ -550,7 +564,13 @@ export function usePlayStage(track: PublishedTrack) {
       }
 
       syncElapsedSeconds(time);
-      syncActiveCues(time, choreography.keyPoses);
+      const nextCues = syncActiveCues(time, choreography.keyPoses);
+      if (hasCueArrivalCrossing(prevPlayingCuesRef.current, nextCues)) {
+        for (const triggerPulse of hitZonePulseListenersRef.current) {
+          triggerPulse();
+        }
+      }
+      prevPlayingCuesRef.current = nextCues;
       for (const syncCue of cueSyncListenersRef.current) {
         syncCue(time);
       }
@@ -594,6 +614,7 @@ export function usePlayStage(track: PublishedTrack) {
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
+      prevPlayingCuesRef.current = [];
       resetPoseDetectionGuards();
     };
   }, [
@@ -836,6 +857,7 @@ export function usePlayStage(track: PublishedTrack) {
     isCuePlaying: session.status === "playing",
     getPlaybackTime,
     registerCueSync,
+    registerHitZonePulse,
     trackSummary,
     countdownValue,
     showPrePlayOverlay:

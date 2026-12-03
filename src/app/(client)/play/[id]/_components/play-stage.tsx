@@ -47,6 +47,7 @@ export function PlayStage({ track }: PlayStageProps) {
               isPlaying={stage.isCuePlaying}
               getPlaybackTime={stage.getPlaybackTime}
               registerCueSync={stage.registerCueSync}
+              registerHitZonePulse={stage.registerHitZonePulse}
             />
           ) : null
         }
