@@ -56,6 +56,10 @@ _Avoid_: Lightning, stage beams
 The compact live webcam preview on the Play Stage where a Player verifies their camera framing without a pose overlay.
 _Avoid_: Webcam pip, self-view, camera box
 
+**Practice Mode**:
+Playing a Track on the Play Stage without an active webcam or MoveNet scoring—keeping the Main Stage choreography and Cue Lane visible while hiding the Camera Monitor, Pose Score, and Pose Judgment pop-ups.
+_Avoid_: No-camera mode, fallback mode, preview mode
+
 **Cue Lane**:
 The lower horizontal band overlaid on the Play Stage where upcoming Key Pose Cues travel right-to-left toward the Hit-Zone.
 _Avoid_: Cue track, timeline, prompt bar
