@@ -4,8 +4,13 @@ import {
   ADMIN_TRACKS_PAGE_SIZE,
   adminTracksQuerySchema,
   adminTracksResponseSchema,
+  BROWSE_TRACKS_PAGE_SIZE,
+  browseTrackSchema,
+  browseTracksQuerySchema,
+  browseTracksResponseSchema,
   createTrackSchema,
   presignTrackUploadSchema,
+  publishedTrackSchema,
   publishTrackSchema,
   trackIdSchema,
   updateTrackStatusSchema,
@@ -184,4 +189,113 @@ test("adminTracksResponseSchema validates paginated payload metadata", () => {
     tracks: [],
   });
   assert.equal(missingMeta.success, false);
+});
+
+test("browseTrackSchema extends publishedTrackSchema with nullable creatorName and omits createdAt", () => {
+  const baseTrack = {
+    id: VALID_UUID,
+    title: "Neon Pulse",
+    artist: "Synth Runner",
+    description: "Fast cyber beat",
+    duration: 185,
+    keyPosesCount: 24,
+    audioUrl: "https://cdn.example.com/audio.mp3",
+    choreographyUrl: "https://cdn.example.com/choreography.json",
+  };
+
+  assert.equal(publishedTrackSchema.safeParse(baseTrack).success, true);
+  assert.equal("creatorName" in publishedTrackSchema.shape, false);
+  assert.equal("createdAt" in browseTrackSchema.shape, false);
+
+  const withName = browseTrackSchema.parse({
+    ...baseTrack,
+    creatorName: "Ada Lovelace",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    email: "ada@example.com",
+    createdBy: "user-1",
+  });
+  assert.equal(withName.creatorName, "Ada Lovelace");
+  assert.equal("createdAt" in withName, false);
+  assert.equal("email" in withName, false);
+  assert.equal("createdBy" in withName, false);
+
+  const withNull = browseTrackSchema.parse({
+    ...baseTrack,
+    creatorName: null,
+  });
+  assert.equal(withNull.creatorName, null);
+
+  assert.equal(browseTrackSchema.safeParse(baseTrack).success, false);
+});
+
+test("browseTracksQuerySchema applies defaults, trims q, and validates page", () => {
+  assert.equal(BROWSE_TRACKS_PAGE_SIZE, 12);
+
+  assert.deepEqual(browseTracksQuerySchema.parse({}), { page: 1, q: "" });
+  assert.deepEqual(
+    browseTracksQuerySchema.parse({ page: undefined, q: undefined }),
+    { page: 1, q: "" },
+  );
+  assert.deepEqual(
+    browseTracksQuerySchema.parse({ page: "3", q: "  neon pulse  " }),
+    {
+      page: 3,
+      q: "neon pulse",
+    },
+  );
+  assert.deepEqual(browseTracksQuerySchema.parse({ page: 2, q: "   " }), {
+    page: 2,
+    q: "",
+  });
+
+  for (const invalidPage of ["0", "-1", "1.5", "abc", "", 0, -2, 1.5]) {
+    assert.equal(
+      browseTracksQuerySchema.safeParse({ page: invalidPage }).success,
+      false,
+      `Expected page=${String(invalidPage)} to fail validation`,
+    );
+  }
+});
+
+test("browseTracksResponseSchema validates paginated payload metadata and overallTotal", () => {
+  const valid = browseTracksResponseSchema.safeParse({
+    tracks: [
+      {
+        id: VALID_UUID,
+        title: "Neon Pulse",
+        artist: "Synth Runner",
+        description: "Fast cyber beat",
+        duration: 185,
+        keyPosesCount: 24,
+        audioUrl: "https://cdn.example.com/audio.mp3",
+        choreographyUrl: "https://cdn.example.com/choreography.json",
+        creatorName: "Ada Lovelace",
+      },
+    ],
+    page: 1,
+    pageSize: 12,
+    total: 1,
+    overallTotal: 12,
+    totalPages: 1,
+  });
+  assert.equal(valid.success, true);
+
+  assert.equal(
+    browseTracksResponseSchema.safeParse({
+      tracks: [],
+      overallTotal: 0,
+    }).success,
+    false,
+  );
+  assert.equal(
+    browseTracksResponseSchema.safeParse({
+      tracks: [],
+      page: 0,
+      pageSize: 12,
+      total: 0,
+      overallTotal: 0,
+      totalPages: 0,
+    }).success,
+    false,
+  );
 });

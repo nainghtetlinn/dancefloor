@@ -3,10 +3,13 @@ import test from "node:test";
 import {
   getCameraStatusLabel,
   INITIAL_PLAY_STAGE_SESSION,
+  isCameraMonitorVisible,
+  isCueLaneVisible,
   musicVolumeToGain,
   type PlayStageSession,
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
+  resolveStageAtmosphereMode,
   resolveStageLoadingMessage,
   resolveVolumeChange,
   transitionPlayStageSession,
@@ -294,4 +297,54 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
     }),
     "Preparing Play Stage...",
   );
+});
+
+test("resolveStageAtmosphereMode maps all PlayStageStatus values to idle, playing, or paused", () => {
+  assert.equal(resolveStageAtmosphereMode("pre-play"), "idle");
+  assert.equal(resolveStageAtmosphereMode("pre-play-menu"), "idle");
+  assert.equal(resolveStageAtmosphereMode("countdown"), "idle");
+  assert.equal(resolveStageAtmosphereMode("complete"), "idle");
+  assert.equal(resolveStageAtmosphereMode("playing"), "playing");
+  assert.equal(resolveStageAtmosphereMode("paused"), "paused");
+});
+
+test("isCameraMonitorVisible shows Camera Monitor only when an active webcam stream is enabled", () => {
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: true, isWebcamEnabled: true }),
+    true,
+  );
+
+  // Practice Mode or disabled webcam hides the Camera Monitor container
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: false, isWebcamEnabled: false }),
+    false,
+  );
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: true, isWebcamEnabled: false }),
+    false,
+  );
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: false, isWebcamEnabled: true }),
+    false,
+  );
+});
+
+test("isCueLaneVisible shows Cue Lane during countdown, playing, and paused (including Practice Mode) and hides it otherwise", () => {
+  assert.equal(isCueLaneVisible("countdown"), true);
+  assert.equal(isCueLaneVisible("playing"), true);
+  assert.equal(isCueLaneVisible("paused"), true);
+
+  assert.equal(isCueLaneVisible("pre-play"), false);
+  assert.equal(isCueLaneVisible("pre-play-menu"), false);
+  assert.equal(isCueLaneVisible("complete"), false);
+
+  // Practice Mode fallback keeps Cue Lane visible while Camera Monitor stays hidden
+  const practiceMode = resolvePlayStageCameraMode({
+    setupSettled: true,
+    hasStream: false,
+    isWebcamEnabled: false,
+    isModelReady: false,
+  });
+  assert.equal(practiceMode, "practice");
+  assert.equal(isCueLaneVisible("playing"), true);
 });

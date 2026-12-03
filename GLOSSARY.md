@@ -24,8 +24,12 @@ _Avoid_: Cue card, prompt, marker
 A guest or signed-in person using the player-facing routes (`/`, `/tracks`, `/play/[id]`) to browse and dance to published tracks.
 _Avoid_: User, dancer, client
 
+**Artist**:
+The performer or musician credited for a Track's audio recording, distinct from the Creator who choreographed the Track.
+_Avoid_: Track creator, mapper
+
 **Creator**:
-An authenticated user on `/studio` who records, edits, publishes, and manages up to three of their own Tracks.
+An authenticated user on `/studio` who records, edits, publishes, and manages up to three of their own Tracks, distinct from the song's Artist.
 _Avoid_: Account, author, editor
 
 **Admin**:
@@ -37,11 +41,27 @@ The full-viewport gameplay area on `/play/[id]` where a Player watches choreogra
 _Avoid_: Game screen, player canvas
 
 **Main Stage**:
-The upper region of the Play Stage where the Track's choreographed pose is rendered above the Cue Lane.
+The centered choreography region of the Play Stage where the Track's choreographed pose is rendered.
 _Avoid_: Dance area, skeleton box
 
+**Stage Floor**:
+The perspective floor pad beneath the Main Stage that anchors the Player's view of the choreography.
+_Avoid_: Dance pad, stage mat
+
+**Stage Lighting**:
+The ambient spotlight beams and glow framing the Main Stage.
+_Avoid_: Lightning, stage beams
+
+**Camera Monitor**:
+The compact live webcam preview on the Play Stage where a Player verifies their camera framing without a pose overlay.
+_Avoid_: Webcam pip, self-view, camera box
+
+**Practice Mode**:
+Playing a Track on the Play Stage without an active webcam or MoveNet scoring—keeping the Main Stage choreography and Cue Lane visible while hiding the Camera Monitor, Pose Score, and Pose Judgment pop-ups.
+_Avoid_: No-camera mode, fallback mode, preview mode
+
 **Cue Lane**:
-The lower horizontal band of the Play Stage where upcoming Key Pose Cues travel right-to-left toward the Hit-Zone.
+The lower horizontal band overlaid on the Play Stage where upcoming Key Pose Cues travel right-to-left toward the Hit-Zone.
 _Avoid_: Cue track, timeline, prompt bar
 
 **Hit-Zone**:

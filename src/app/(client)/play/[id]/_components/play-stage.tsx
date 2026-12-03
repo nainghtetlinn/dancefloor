@@ -2,6 +2,7 @@
 
 import type { PublishedTrack } from "@/schemas/track";
 import { usePlayStage } from "../_hooks/use-play-stage";
+import { CueLane } from "./cue-lane";
 import { MenuDialog } from "./menu-dialog";
 import { PlayHud } from "./play-hud";
 import { StageCanvas } from "./stage-canvas";
@@ -12,8 +13,9 @@ interface PlayStageProps {
 }
 
 /**
- * Full-viewport Play Stage layout composing the top HUD (Back, title/artist, Menu),
- * full-bleed transparent stage canvas, full-viewport overlays, and Menu dialog.
+ * Full-viewport Play Stage layout composing the single-row top HUD
+ * (Back, title/artist, Menu/Pause), remaining-height stage container with
+ * absolute telemetry and 4:3 Main Stage canvas, overlays, and Menu dialog.
  */
 export function PlayStage({ track }: PlayStageProps) {
   const stage = usePlayStage(track);
@@ -21,16 +23,6 @@ export function PlayStage({ track }: PlayStageProps) {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden">
-      <video
-        ref={stage.videoRef}
-        autoPlay
-        playsInline
-        muted
-        aria-hidden="true"
-        tabIndex={-1}
-        className="pointer-events-none absolute top-0 left-0 size-px opacity-0"
-      />
-
       <PlayHud
         title={track.title}
         artist={track.artist}
@@ -39,13 +31,29 @@ export function PlayStage({ track }: PlayStageProps) {
       />
 
       <StageCanvas
-        stageContainerRef={stage.stageContainerRef}
         canvasRef={stage.canvasRef}
+        videoRef={stage.videoRef}
         title={track.title}
         currentTime={stage.currentTime}
         duration={stage.duration}
         showScore={isCameraScoringActive}
         runningScore={stage.runningScore}
+        activePopups={isCameraScoringActive ? stage.activePopups : []}
+        cueLane={
+          stage.showCueLane ? (
+            <CueLane
+              activeCues={stage.activeCues}
+              cueRunKey={stage.cueRunKey}
+              isPlaying={stage.isCuePlaying}
+              getPlaybackTime={stage.getPlaybackTime}
+              registerCueSync={stage.registerCueSync}
+              registerHitZonePulse={stage.registerHitZonePulse}
+            />
+          ) : null
+        }
+        atmosphereMode={stage.atmosphereMode}
+        showCameraMonitor={stage.showCameraMonitor}
+        mirrorCamera={stage.mirrorCamera}
         showPrePlayOverlay={stage.showPrePlayOverlay}
         cameraMode={stage.cameraMode}
         isRetryingCamera={stage.isRetryingCamera}
