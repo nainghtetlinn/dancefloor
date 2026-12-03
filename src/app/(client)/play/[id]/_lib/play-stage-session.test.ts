@@ -4,6 +4,7 @@ import {
   getCameraStatusLabel,
   INITIAL_PLAY_STAGE_SESSION,
   isCameraMonitorVisible,
+  isCueLaneVisible,
   musicVolumeToGain,
   type PlayStageSession,
   resolveMoveNetVariant,
@@ -326,4 +327,24 @@ test("isCameraMonitorVisible shows Camera Monitor only when an active webcam str
     isCameraMonitorVisible({ hasStream: false, isWebcamEnabled: true }),
     false,
   );
+});
+
+test("isCueLaneVisible shows Cue Lane during countdown, playing, and paused (including Practice Mode) and hides it otherwise", () => {
+  assert.equal(isCueLaneVisible("countdown"), true);
+  assert.equal(isCueLaneVisible("playing"), true);
+  assert.equal(isCueLaneVisible("paused"), true);
+
+  assert.equal(isCueLaneVisible("pre-play"), false);
+  assert.equal(isCueLaneVisible("pre-play-menu"), false);
+  assert.equal(isCueLaneVisible("complete"), false);
+
+  // Practice Mode fallback keeps Cue Lane visible while Camera Monitor stays hidden
+  const practiceMode = resolvePlayStageCameraMode({
+    setupSettled: true,
+    hasStream: false,
+    isWebcamEnabled: false,
+    isModelReady: false,
+  });
+  assert.equal(practiceMode, "practice");
+  assert.equal(isCueLaneVisible("playing"), true);
 });

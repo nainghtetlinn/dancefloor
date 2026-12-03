@@ -205,6 +205,23 @@ export function isCameraMonitorVisible({
   return hasStream && isWebcamEnabled;
 }
 
+/**
+ * Returns `true` when the lower-right Cue Lane should be visible on the Play Stage
+ * (`countdown`, `playing`, `paused`), including in Practice Mode without a camera.
+ */
+export function isCueLaneVisible(status: PlayStageStatus): boolean {
+  switch (status) {
+    case "countdown":
+    case "playing":
+    case "paused":
+      return true;
+    case "pre-play":
+    case "pre-play-menu":
+    case "complete":
+      return false;
+  }
+}
+
 export type StageAtmosphereMode = "idle" | "playing" | "paused";
 
 /**

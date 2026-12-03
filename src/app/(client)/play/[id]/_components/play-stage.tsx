@@ -38,6 +38,10 @@ export function PlayStage({ track }: PlayStageProps) {
         showScore={isCameraScoringActive}
         runningScore={stage.runningScore}
         activePopups={isCameraScoringActive ? stage.activePopups : []}
+        showCueLane={stage.showCueLane}
+        activeCues={stage.activeCues}
+        isCuePlaying={stage.isCuePlaying}
+        getPlaybackTime={stage.getPlaybackTime}
         atmosphereMode={stage.atmosphereMode}
         showCameraMonitor={stage.showCameraMonitor}
         mirrorCamera={stage.mirrorCamera}

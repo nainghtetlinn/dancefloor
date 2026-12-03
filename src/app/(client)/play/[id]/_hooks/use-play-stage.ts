@@ -9,7 +9,12 @@ import {
 } from "react";
 import { trimAudioToWav } from "@/lib/audio-trim";
 import {
+  getActiveKeyPoseCues,
   getChoreographyEndTime,
+  KEY_POSE_EXIT_SEC,
+  KEY_POSE_LEAD_IN_SEC,
+  type KeyPose,
+  type KeyPoseCue,
   resolvePlaybackTick,
   resolveTrackDuration,
 } from "@/lib/choreography";
@@ -19,6 +24,7 @@ import {
   useHydratedSetting,
   useSettingsStore,
 } from "@/stores/useSettingsStore";
+import { haveSameActiveCueIndices } from "../_lib/cue-lane";
 import {
   advanceScoringPlayback,
   computeRunningAverageScore,
@@ -33,6 +39,7 @@ import {
 } from "../_lib/play-stage-scoring";
 import {
   INITIAL_PLAY_STAGE_SESSION,
+  isCueLaneVisible,
   musicVolumeToGain,
   PLAY_COUNTDOWN_SECONDS,
   type PlayStageEvent,
@@ -100,6 +107,8 @@ export function usePlayStage(track: PublishedTrack) {
   );
   const [runningScore, setRunningScore] = useState<number | null>(null);
   const [activePopups, setActivePopups] = useState<PoseJudgmentPopup[]>([]);
+  const activeCuesRef = useRef<KeyPoseCue[]>([]);
+  const [activeCues, setActiveCues] = useState<KeyPoseCue[]>([]);
   const [trackSummary, setTrackSummary] = useState<TrackScoreSummary | null>(
     null,
   );
@@ -197,6 +206,36 @@ export function usePlayStage(track: PublishedTrack) {
     }
   }, []);
 
+  const syncActiveCues = useCallback(
+    (time: number, keyPoses: readonly KeyPose[] | undefined) => {
+      const nextCues =
+        keyPoses && keyPoses.length > 0
+          ? getActiveKeyPoseCues(
+              keyPoses,
+              time,
+              KEY_POSE_LEAD_IN_SEC,
+              KEY_POSE_EXIT_SEC,
+            )
+          : [];
+      if (!haveSameActiveCueIndices(activeCuesRef.current, nextCues)) {
+        activeCuesRef.current = nextCues;
+        setActiveCues(nextCues);
+      }
+    },
+    [],
+  );
+
+  const clearActiveCues = useCallback(() => {
+    if (activeCuesRef.current.length > 0) {
+      activeCuesRef.current = [];
+      setActiveCues([]);
+    }
+  }, []);
+
+  const getPlaybackTime = useCallback(() => {
+    return audioRef.current?.currentTime ?? 0;
+  }, []);
+
   const resetScoringSession = useCallback(() => {
     resetPoseDetectionGuards();
     applyScoringState(createInitialScoringState());
@@ -228,12 +267,18 @@ export function usePlayStage(track: PublishedTrack) {
   const resetAudioPlaybackState = useCallback(() => {
     ignoreNextPauseOnFinishRef.current = false;
     resetScoringSession();
+    clearActiveCues();
     syncElapsedSeconds(0);
     setAudioReady(false);
     setAudioPlaybackError(null);
     setCountdownValue(PLAY_COUNTDOWN_SECONDS);
     applySessionEvent("RESET");
-  }, [resetScoringSession, syncElapsedSeconds, applySessionEvent]);
+  }, [
+    resetScoringSession,
+    clearActiveCues,
+    syncElapsedSeconds,
+    applySessionEvent,
+  ]);
 
   const renderAtTime = useCallback(
     (time: number) => {
@@ -440,6 +485,28 @@ export function usePlayStage(track: PublishedTrack) {
     renderAtTime(audioElement ? audioElement.currentTime : 0);
   }, [audioElement, renderAtTime]);
 
+  // Sync active Key Pose Cues whenever Cue Lane visibility or session state changes
+  useEffect(() => {
+    if (
+      !isStageReady ||
+      stageError ||
+      !choreography ||
+      !isCueLaneVisible(session.status)
+    ) {
+      clearActiveCues();
+      return;
+    }
+    syncActiveCues(audioElement?.currentTime ?? 0, choreography.keyPoses);
+  }, [
+    session.status,
+    isStageReady,
+    stageError,
+    choreography,
+    audioElement,
+    clearActiveCues,
+    syncActiveCues,
+  ]);
+
   // Smooth 60fps+ playback loop with burst Evaluation Window MoveNet detection
   useEffect(() => {
     if (session.status !== "playing" || !audioElement || !choreography) return;
@@ -459,6 +526,7 @@ export function usePlayStage(track: PublishedTrack) {
       if (finished) {
         ignoreNextPauseOnFinishRef.current = true;
         finalizeScoringOnComplete(time);
+        clearActiveCues();
         audioElement.pause();
         audioElement.currentTime = time;
         syncElapsedSeconds(time);
@@ -468,6 +536,7 @@ export function usePlayStage(track: PublishedTrack) {
       }
 
       syncElapsedSeconds(time);
+      syncActiveCues(time, choreography.keyPoses);
 
       if (cameraModeRef.current === "ready") {
         applyScoringState(
@@ -523,6 +592,8 @@ export function usePlayStage(track: PublishedTrack) {
     finalizeScoringOnComplete,
     applyScoringState,
     applySessionEvent,
+    clearActiveCues,
+    syncActiveCues,
   ]);
 
   const startAudioPlayback = useCallback(() => {
@@ -585,6 +656,7 @@ export function usePlayStage(track: PublishedTrack) {
         resetScoringSession();
         audioElement.currentTime = 0;
         syncElapsedSeconds(0);
+        syncActiveCues(0, choreographyRef.current?.keyPoses);
         renderAtTime(0);
       }
 
@@ -597,6 +669,7 @@ export function usePlayStage(track: PublishedTrack) {
       effectiveTrackDuration,
       renderAtTime,
       syncElapsedSeconds,
+      syncActiveCues,
       resetScoringSession,
       applySessionEvent,
     ],
@@ -733,6 +806,11 @@ export function usePlayStage(track: PublishedTrack) {
     duration: effectiveTrackDuration ?? track.duration,
     runningScore,
     activePopups,
+    activeCues,
+    showCueLane:
+      isCueLaneVisible(session.status) && isStageReady && !stageError,
+    isCuePlaying: session.status === "playing",
+    getPlaybackTime,
     trackSummary,
     countdownValue,
     showPrePlayOverlay:
