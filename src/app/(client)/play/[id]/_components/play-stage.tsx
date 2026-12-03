@@ -12,16 +12,16 @@ interface PlayStageProps {
 }
 
 /**
- * Full-viewport Play Stage layout composing the overlaid two-row HUD
- * (Back, title/artist, Menu, timestamp, score), full-viewport stage canvas,
- * full-viewport overlays, and Menu dialog.
+ * Full-viewport Play Stage layout composing the single-row top HUD
+ * (Back, title/artist, Menu/Pause), remaining-height stage container with
+ * absolute telemetry and 4:3 Main Stage canvas, overlays, and Menu dialog.
  */
 export function PlayStage({ track }: PlayStageProps) {
   const stage = usePlayStage(track);
   const isCameraScoringActive = stage.cameraMode === "ready";
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden pb-4 sm:pb-6">
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden">
       <video
         ref={stage.videoRef}
         autoPlay
@@ -36,17 +36,16 @@ export function PlayStage({ track }: PlayStageProps) {
         title={track.title}
         artist={track.artist}
         isGameStarted={stage.isGameStarted}
-        currentTime={stage.currentTime}
-        duration={stage.duration}
-        showScore={isCameraScoringActive}
-        runningScore={stage.runningScore}
         onOpenMenu={stage.handleOpenMenu}
       />
 
       <StageCanvas
-        stageContainerRef={stage.stageContainerRef}
         canvasRef={stage.canvasRef}
         title={track.title}
+        currentTime={stage.currentTime}
+        duration={stage.duration}
+        showScore={isCameraScoringActive}
+        runningScore={stage.runningScore}
         showPrePlayOverlay={stage.showPrePlayOverlay}
         cameraMode={stage.cameraMode}
         isRetryingCamera={stage.isRetryingCamera}

@@ -9,9 +9,7 @@ import {
 } from "react";
 import { trimAudioToWav } from "@/lib/audio-trim";
 import {
-  computePlayStageLayout,
   getChoreographyEndTime,
-  type PlayStageLayout,
   resolvePlaybackTick,
   resolveTrackDuration,
 } from "@/lib/choreography";
@@ -51,10 +49,12 @@ import { useTrackAssets } from "./use-track-assets";
  * and persisted volume controls.
  */
 export function usePlayStage(track: PublishedTrack) {
-  const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const stageLayoutRef = useRef<PlayStageLayout>(computePlayStageLayout(0, 0));
+  const canvasSizeRef = useRef<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ignoreNextPauseOnFinishRef = useRef(false);
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(
@@ -203,19 +203,9 @@ export function usePlayStage(track: PublishedTrack) {
   const renderAtTime = useCallback(
     (time: number) => {
       const ctx = ctxRef.current;
-      if (!ctx) return;
-      const popups =
-        cameraModeRef.current === "ready"
-          ? scoringStateRef.current.activePopups
-          : [];
-      renderPlayStageFrame(
-        ctx,
-        stageLayoutRef.current,
-        choreography,
-        time,
-        false,
-        popups,
-      );
+      const { width, height } = canvasSizeRef.current;
+      if (!ctx || width <= 0 || height <= 0) return;
+      renderPlayStageFrame(ctx, width, height, choreography, time, false);
     },
     [choreography],
   );
@@ -223,11 +213,10 @@ export function usePlayStage(track: PublishedTrack) {
   const renderAtTimeRef = useRef(renderAtTime);
   renderAtTimeRef.current = renderAtTime;
 
-  // Dynamically size HiDPI canvas & PlayStageLayout to fill available stage space
+  // Dynamically size HiDPI backing store to the centered 4:3 Main Stage canvas
   useEffect(() => {
-    const container = stageContainerRef.current;
     const canvas = canvasRef.current;
-    if (!container || !canvas) return;
+    if (!canvas) return;
 
     const syncCanvasSize = (width: number, height: number) => {
       const safeW = Math.max(0, Math.floor(width));
@@ -235,19 +224,32 @@ export function usePlayStage(track: PublishedTrack) {
       if (safeW === 0 || safeH === 0) return;
 
       const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.round(safeW * dpr);
-      canvas.height = Math.round(safeH * dpr);
+      const targetWidth = Math.round(safeW * dpr);
+      const targetHeight = Math.round(safeH * dpr);
+
+      if (
+        ctxRef.current &&
+        canvasSizeRef.current.width === safeW &&
+        canvasSizeRef.current.height === safeH &&
+        canvas.width === targetWidth &&
+        canvas.height === targetHeight
+      ) {
+        return;
+      }
+
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
 
       const ctx = canvas.getContext("2d", { desynchronized: true });
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctxRef.current = ctx;
-      stageLayoutRef.current = computePlayStageLayout(safeW, safeH);
+      canvasSizeRef.current = { width: safeW, height: safeH };
 
       renderAtTimeRef.current(audioRef.current?.currentTime ?? 0);
     };
 
-    const initialRect = container.getBoundingClientRect();
+    const initialRect = canvas.getBoundingClientRect();
     syncCanvasSize(initialRect.width, initialRect.height);
 
     const observer = new ResizeObserver((entries) => {
@@ -255,7 +257,7 @@ export function usePlayStage(track: PublishedTrack) {
       if (!entry) return;
       syncCanvasSize(entry.contentRect.width, entry.contentRect.height);
     });
-    observer.observe(container);
+    observer.observe(canvas);
 
     return () => observer.disconnect();
   }, []);
@@ -678,7 +680,6 @@ export function usePlayStage(track: PublishedTrack) {
   }, [handleStart, handlePause, handleResume, handleCancelCountdown]);
 
   return {
-    stageContainerRef,
     canvasRef,
     videoRef,
     isLoading:

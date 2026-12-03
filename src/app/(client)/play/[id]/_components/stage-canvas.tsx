@@ -3,16 +3,22 @@
 import { Camera, CameraOff, Loader2, Play, RefreshCw } from "lucide-react";
 import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, formatDuration } from "@/lib/utils";
 import {
   getCameraStatusLabel,
   type PlayStageCameraMode,
 } from "../_lib/play-stage-session";
 
+const STAGE_TELEMETRY_CLASS =
+  "pointer-events-none absolute top-1 z-10 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
+
 interface StageCanvasProps {
-  stageContainerRef: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   title: string;
+  currentTime: number;
+  duration: number;
+  showScore: boolean;
+  runningScore: number | null;
   showPrePlayOverlay: boolean;
   cameraMode: PlayStageCameraMode;
   isRetryingCamera: boolean;
@@ -21,13 +27,17 @@ interface StageCanvasProps {
 }
 
 /**
- * Full-viewport Play Stage canvas container with floating Pre-Play start button
+ * Remaining-viewport Play Stage container with absolute telemetry readouts,
+ * centered 4:3 skeleton-only Main Stage canvas, floating Pre-Play start button,
  * and compact camera status / Practice Mode retry control.
  */
 export function StageCanvas({
-  stageContainerRef,
   canvasRef,
   title,
+  currentTime,
+  duration,
+  showScore,
+  runningScore,
   showPrePlayOverlay,
   cameraMode,
   isRetryingCamera,
@@ -35,12 +45,30 @@ export function StageCanvas({
   onRetryCamera,
 }: StageCanvasProps) {
   return (
-    <div ref={stageContainerRef} className="relative h-full w-full">
-      <canvas
-        ref={canvasRef}
-        aria-label={`${title} choreography stage`}
-        className="block h-full w-full"
-      />
+    <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-4 [container-type:size] sm:pb-6">
+      <output
+        aria-label="Track timestamp"
+        className={cn(STAGE_TELEMETRY_CLASS, "left-4 sm:left-6")}
+      >
+        {formatDuration(currentTime)} / {formatDuration(duration)}
+      </output>
+
+      {showScore && (
+        <output
+          aria-label="Running Pose Score"
+          className={cn(STAGE_TELEMETRY_CLASS, "right-4 sm:right-6")}
+        >
+          {runningScore !== null ? `${runningScore} / 100` : "0 / 100"}
+        </output>
+      )}
+
+      <div className="relative aspect-[4/3] max-h-full w-[min(100cqw,calc(100cqh*4/3))] max-w-full">
+        <canvas
+          ref={canvasRef}
+          aria-label={`${title} choreography stage`}
+          className="block size-full"
+        />
+      </div>
 
       {showPrePlayOverlay && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-4">
