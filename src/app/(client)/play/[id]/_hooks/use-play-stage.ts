@@ -678,7 +678,7 @@ export function usePlayStage(track: PublishedTrack) {
     applySessionEvent,
   ]);
 
-  // 3-second countdown timer driving Play, Resume, Restart, and Replay
+  // 3-second countdown timer driving Play, Resume, and Restart
   useEffect(() => {
     if (session.status !== "countdown") return;
     const timer = window.setTimeout(() => {
@@ -749,9 +749,23 @@ export function usePlayStage(track: PublishedTrack) {
     beginCountdown("RESUME_REQUEST");
   }, [beginCountdown]);
 
-  const handleReplay = useCallback(() => {
+  const handleRestart = useCallback(() => {
     beginCountdown("RESTART_REQUEST", { forceRestart: true });
   }, [beginCountdown]);
+
+  const handleReplay = useCallback(() => {
+    if (
+      !audioElement ||
+      !isStageReady ||
+      sessionRef.current.status !== "complete"
+    ) {
+      return;
+    }
+    ignoreNextPauseOnFinishRef.current = false;
+    rewindStageToStart(audioElement);
+    setCountdownValue(PLAY_COUNTDOWN_SECONDS);
+    applySessionEvent("REPLAY_REQUEST");
+  }, [audioElement, isStageReady, rewindStageToStart, applySessionEvent]);
 
   const handleCancelCountdown = useCallback(() => {
     applySessionEvent("COUNTDOWN_CANCEL");
@@ -880,6 +894,7 @@ export function usePlayStage(track: PublishedTrack) {
     handleOpenMenu,
     handleCloseMenu,
     handleResume,
+    handleRestart,
     handleReplay,
     handleCancelCountdown,
     handleRetry,
