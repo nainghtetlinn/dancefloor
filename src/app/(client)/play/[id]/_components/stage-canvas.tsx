@@ -192,7 +192,7 @@ export function StageCanvas({
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col-reverse items-center gap-1.5 sm:top-4"
+            className="pointer-events-none absolute top-3 right-3 z-20 flex flex-col-reverse items-end gap-1.5 sm:top-[6%] sm:right-[6%] md:top-[8%] md:right-[8%]"
           >
             {activePopups.map((popup) => (
               <span
