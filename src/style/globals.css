@@ -230,3 +230,32 @@
     scale: 1.035;
   }
 }
+
+@keyframes pose-judgment-popup {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.82);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.06);
+  }
+  45% {
+    opacity: 1;
+    transform: translate3d(0, -10px, 0) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0) scale(1.16);
+  }
+}
+
+@keyframes pose-judgment-popup-reduced {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

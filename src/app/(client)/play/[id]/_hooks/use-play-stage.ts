@@ -27,6 +27,7 @@ import {
   finalizeRemainingOnComplete,
   hasActiveEvaluationWindow,
   type PlayStageScoringState,
+  type PoseJudgmentPopup,
   recordPoseDetectionFrame,
   type TrackScoreSummary,
 } from "../_lib/play-stage-scoring";
@@ -43,6 +44,23 @@ import {
 import { renderPlayStageFrame } from "../_lib/stage-renderer";
 import { usePlayStagePose } from "./use-play-stage-pose";
 import { useTrackAssets } from "./use-track-assets";
+
+function haveSameActivePopups(
+  a: readonly PoseJudgmentPopup[],
+  b: readonly PoseJudgmentPopup[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].keyPoseIndex !== b[i].keyPoseIndex ||
+      a[i].emittedAtTime !== b[i].emittedAtTime
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Orchestrates Play Stage audio trimming, HTMLAudio playback, responsive HiDPI canvas
@@ -80,6 +98,7 @@ export function usePlayStage(track: PublishedTrack) {
     createInitialScoringState(),
   );
   const [runningScore, setRunningScore] = useState<number | null>(null);
+  const [activePopups, setActivePopups] = useState<PoseJudgmentPopup[]>([]);
   const [trackSummary, setTrackSummary] = useState<TrackScoreSummary | null>(
     null,
   );
@@ -146,10 +165,20 @@ export function usePlayStage(track: PublishedTrack) {
 
   const applyScoringState = useCallback(
     (nextScoringState: PlayStageScoringState) => {
-      const prevFinalizedScores = scoringStateRef.current.finalizedScores;
+      const prevScoringState = scoringStateRef.current;
       scoringStateRef.current = nextScoringState;
-      if (nextScoringState.finalizedScores !== prevFinalizedScores) {
+      if (
+        nextScoringState.finalizedScores !== prevScoringState.finalizedScores
+      ) {
         setRunningScore(computeRunningAverageScore(nextScoringState));
+      }
+      if (
+        !haveSameActivePopups(
+          prevScoringState.activePopups,
+          nextScoringState.activePopups,
+        )
+      ) {
+        setActivePopups(nextScoringState.activePopups);
       }
     },
     [],
@@ -696,6 +725,7 @@ export function usePlayStage(track: PublishedTrack) {
     currentTime: elapsedSeconds,
     duration: effectiveTrackDuration ?? track.duration,
     runningScore,
+    activePopups,
     trackSummary,
     countdownValue,
     showPrePlayOverlay:

@@ -46,6 +46,7 @@ export function PlayStage({ track }: PlayStageProps) {
         duration={stage.duration}
         showScore={isCameraScoringActive}
         runningScore={stage.runningScore}
+        activePopups={isCameraScoringActive ? stage.activePopups : []}
         atmosphereMode={stage.atmosphereMode}
         showPrePlayOverlay={stage.showPrePlayOverlay}
         cameraMode={stage.cameraMode}

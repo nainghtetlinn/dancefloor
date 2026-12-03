@@ -5,10 +5,15 @@ import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { cn, formatDuration } from "@/lib/utils";
 import {
+  POSE_JUDGMENT_POPUP_DURATION_SEC,
+  type PoseJudgmentPopup,
+} from "../_lib/play-stage-scoring";
+import {
   getCameraStatusLabel,
   type PlayStageCameraMode,
   type StageAtmosphereMode,
 } from "../_lib/play-stage-session";
+import type { PoseJudgment } from "../_lib/pose-comparison";
 
 const STAGE_TELEMETRY_CLASS =
   "pointer-events-none absolute top-1 z-20 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
@@ -50,6 +55,19 @@ const BEAM_MASK_STYLE = {
     "linear-gradient(90deg, transparent 0%, black 26%, black 74%, transparent 100%)",
 } as const;
 
+const JUDGMENT_POPUP_STYLES: Record<PoseJudgment, string> = {
+  "Perfect!":
+    "border-cyan-400/85 text-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.5)]",
+  "Nice!":
+    "border-fuchsia-300/85 text-fuchsia-200 shadow-[0_0_16px_rgba(217,70,239,0.48)]",
+  "Good!":
+    "border-green-400/85 text-green-300 shadow-[0_0_16px_rgba(74,222,128,0.42)]",
+  "Okay!":
+    "border-amber-400/85 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.4)]",
+  "Miss!":
+    "border-rose-400/85 text-rose-300 shadow-[0_0_16px_rgba(251,113,133,0.4)]",
+};
+
 interface StageCanvasProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   title: string;
@@ -57,6 +75,7 @@ interface StageCanvasProps {
   duration: number;
   showScore: boolean;
   runningScore: number | null;
+  activePopups: readonly PoseJudgmentPopup[];
   atmosphereMode: StageAtmosphereMode;
   showPrePlayOverlay: boolean;
   cameraMode: PlayStageCameraMode;
@@ -77,6 +96,7 @@ export function StageCanvas({
   duration,
   showScore,
   runningScore,
+  activePopups,
   atmosphereMode,
   showPrePlayOverlay,
   cameraMode,
@@ -160,6 +180,30 @@ export function StageCanvas({
           aria-label={`${title} choreography stage`}
           className="relative z-10 block size-full"
         />
+
+        {showScore && activePopups.length > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col-reverse items-center gap-1.5 sm:top-4"
+          >
+            {activePopups.map((popup) => (
+              <span
+                key={`${popup.keyPoseIndex}-${popup.emittedAtTime}`}
+                className={cn(
+                  "select-none border bg-[#111329]/88 px-3 py-1 font-bold font-mono text-xs uppercase tracking-[0.14em] backdrop-blur-sm sm:text-sm",
+                  "animate-[pose-judgment-popup_ease-out_forwards] motion-reduce:animate-[pose-judgment-popup-reduced_ease-out_forwards]",
+                  JUDGMENT_POPUP_STYLES[popup.judgment],
+                )}
+                style={{
+                  animationDuration: `${POSE_JUDGMENT_POPUP_DURATION_SEC}s`,
+                }}
+              >
+                {popup.judgment}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {showPrePlayOverlay && (
