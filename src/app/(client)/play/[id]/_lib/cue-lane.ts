@@ -13,6 +13,7 @@ export const CUE_POSE_THRESHOLD = 0.5;
 export const CUE_TOTAL_DURATION_SEC = KEY_POSE_LEAD_IN_SEC + KEY_POSE_EXIT_SEC;
 export const CUE_TOTAL_DURATION_MS = CUE_TOTAL_DURATION_SEC * 1000;
 export const CUE_ARRIVAL_OFFSET = KEY_POSE_LEAD_IN_SEC / CUE_TOTAL_DURATION_SEC;
+export const CUE_DRIFT_THRESHOLD_MS = 32;
 
 export interface CueSkeletonJoint {
   index: number;
@@ -107,4 +108,49 @@ export function projectCueSkeleton(
     joints,
     segments,
   };
+}
+
+export interface CueAnimationOffsetInput {
+  playbackTimeSec: number;
+  poseAudioTimestampSec: number;
+}
+
+/**
+ * Computes the WAAPI `currentTime` offset (in milliseconds) for a Key Pose Cue
+ * relative to the start of its `[t - 2.5s, t + 0.35s]` window.
+ */
+export function computeCueAnimationOffsetMs({
+  playbackTimeSec,
+  poseAudioTimestampSec,
+}: CueAnimationOffsetInput): number {
+  const elapsedMs =
+    (playbackTimeSec - (poseAudioTimestampSec - KEY_POSE_LEAD_IN_SEC)) * 1000;
+  if (!Number.isFinite(elapsedMs)) return 0;
+  return Math.max(0, Math.min(CUE_TOTAL_DURATION_MS, elapsedMs));
+}
+
+export interface CueDriftInput {
+  animationCurrentTimeMs: number | null | undefined;
+  expectedOffsetMs: number;
+}
+
+/**
+ * Returns `true` when an active WAAPI animation's `currentTime` has drifted
+ * from the audio-clock expected offset by more than `32ms`.
+ */
+export function shouldResyncCueDrift({
+  animationCurrentTimeMs,
+  expectedOffsetMs,
+}: CueDriftInput): boolean {
+  if (
+    animationCurrentTimeMs === null ||
+    animationCurrentTimeMs === undefined ||
+    !Number.isFinite(animationCurrentTimeMs) ||
+    !Number.isFinite(expectedOffsetMs)
+  ) {
+    return false;
+  }
+  return (
+    Math.abs(animationCurrentTimeMs - expectedOffsetMs) > CUE_DRIFT_THRESHOLD_MS
+  );
 }

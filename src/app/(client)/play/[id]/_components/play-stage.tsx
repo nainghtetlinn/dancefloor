@@ -2,6 +2,7 @@
 
 import type { PublishedTrack } from "@/schemas/track";
 import { usePlayStage } from "../_hooks/use-play-stage";
+import { CueLane } from "./cue-lane";
 import { MenuDialog } from "./menu-dialog";
 import { PlayHud } from "./play-hud";
 import { StageCanvas } from "./stage-canvas";
@@ -38,10 +39,17 @@ export function PlayStage({ track }: PlayStageProps) {
         showScore={isCameraScoringActive}
         runningScore={stage.runningScore}
         activePopups={isCameraScoringActive ? stage.activePopups : []}
-        showCueLane={stage.showCueLane}
-        activeCues={stage.activeCues}
-        isCuePlaying={stage.isCuePlaying}
-        getPlaybackTime={stage.getPlaybackTime}
+        cueLane={
+          stage.showCueLane ? (
+            <CueLane
+              activeCues={stage.activeCues}
+              cueRunKey={stage.cueRunKey}
+              isPlaying={stage.isCuePlaying}
+              getPlaybackTime={stage.getPlaybackTime}
+              registerCueSync={stage.registerCueSync}
+            />
+          ) : null
+        }
         atmosphereMode={stage.atmosphereMode}
         showCameraMonitor={stage.showCameraMonitor}
         mirrorCamera={stage.mirrorCamera}

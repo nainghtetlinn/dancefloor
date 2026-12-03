@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { KEY_POSE_LEAD_IN_SEC, type KeyPoseCue } from "@/lib/choreography";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import type { KeyPoseCue } from "@/lib/choreography";
 import {
   CUE_ARRIVAL_OFFSET,
   CUE_TOTAL_DURATION_MS,
+  computeCueAnimationOffsetMs,
   projectCueSkeleton,
+  shouldResyncCueDrift,
 } from "../_lib/cue-lane";
 
 const CUE_TRAVEL_KEYFRAMES: Keyframe[] = [
@@ -27,16 +29,42 @@ const CUE_ANIMATION_OPTIONS: KeyframeAnimationOptions = {
   fill: "forwards",
 };
 
+function syncAnimationListDrift(
+  animations: readonly Animation[],
+  playbackTimeSec: number,
+  poseAudioTimestampSec: number,
+): void {
+  const expectedOffsetMs = computeCueAnimationOffsetMs({
+    playbackTimeSec,
+    poseAudioTimestampSec,
+  });
+
+  for (const anim of animations) {
+    const currentMs =
+      typeof anim.currentTime === "number" ? anim.currentTime : null;
+    if (
+      shouldResyncCueDrift({
+        animationCurrentTimeMs: currentMs,
+        expectedOffsetMs,
+      })
+    ) {
+      anim.currentTime = expectedOffsetMs;
+    }
+  }
+}
+
 interface KeyPoseCueItemProps {
   cue: KeyPoseCue;
   isPlaying: boolean;
   getPlaybackTime: () => number;
+  registerCueSync: (listener: (playbackTimeSec: number) => void) => () => void;
 }
 
 function KeyPoseCueItem({
   cue,
   isPlaying,
   getPlaybackTime,
+  registerCueSync,
 }: KeyPoseCueItemProps) {
   const travelRef = useRef<HTMLDivElement | null>(null);
   const fadeRef = useRef<HTMLDivElement | null>(null);
@@ -47,8 +75,8 @@ function KeyPoseCueItem({
     [cue.pose.keypoints],
   );
 
-  // Create compositor-thread WAAPI animations once on mount and cancel on unmount
-  useEffect(() => {
+  // Create compositor-thread WAAPI animations and cancel synchronously before unmount / <Activity> hide
+  useLayoutEffect(() => {
     const travelEl = travelRef.current;
     const fadeEl = fadeRef.current;
     if (
@@ -60,12 +88,10 @@ function KeyPoseCueItem({
       return;
     }
 
-    const elapsedMs =
-      (getPlaybackTime() - (cue.pose.audioTimestamp - KEY_POSE_LEAD_IN_SEC)) *
-      1000;
-    const initialOffsetMs = Number.isFinite(elapsedMs)
-      ? Math.max(0, Math.min(CUE_TOTAL_DURATION_MS, elapsedMs))
-      : 0;
+    const initialOffsetMs = computeCueAnimationOffsetMs({
+      playbackTimeSec: getPlaybackTime(),
+      poseAudioTimestampSec: cue.pose.audioTimestamp,
+    });
 
     const travelAnim = travelEl.animate(
       CUE_TRAVEL_KEYFRAMES,
@@ -78,23 +104,43 @@ function KeyPoseCueItem({
 
     animationsRef.current = [travelAnim, fadeAnim];
 
+    const unregisterSync = registerCueSync((playbackTimeSec) => {
+      syncAnimationListDrift(
+        animationsRef.current,
+        playbackTimeSec,
+        cue.pose.audioTimestamp,
+      );
+    });
+
     return () => {
+      unregisterSync();
       for (const anim of animationsRef.current) {
         anim.cancel();
       }
       animationsRef.current = [];
     };
-  }, [cue.pose.audioTimestamp, getPlaybackTime]);
+  }, [cue.pose.audioTimestamp, getPlaybackTime, registerCueSync]);
 
-  useEffect(() => {
-    for (const anim of animationsRef.current) {
-      if (isPlaying) {
+  // Pause/resume WAAPI animations synchronously on session transitions without jumps
+  useLayoutEffect(() => {
+    const animations = animationsRef.current;
+    if (animations.length === 0) return;
+
+    if (isPlaying) {
+      syncAnimationListDrift(
+        animations,
+        getPlaybackTime(),
+        cue.pose.audioTimestamp,
+      );
+      for (const anim of animations) {
         anim.play();
-      } else {
+      }
+    } else {
+      for (const anim of animations) {
         anim.pause();
       }
     }
-  }, [isPlaying]);
+  }, [isPlaying, cue.pose.audioTimestamp, getPlaybackTime]);
 
   return (
     <div
@@ -134,8 +180,10 @@ function KeyPoseCueItem({
 
 interface CueLaneProps {
   activeCues: readonly KeyPoseCue[];
+  cueRunKey: number;
   isPlaying: boolean;
   getPlaybackTime: () => number;
+  registerCueSync: (listener: (playbackTimeSec: number) => void) => () => void;
 }
 
 /**
@@ -145,8 +193,10 @@ interface CueLaneProps {
  */
 export function CueLane({
   activeCues,
+  cueRunKey,
   isPlaying,
   getPlaybackTime,
+  registerCueSync,
 }: CueLaneProps) {
   return (
     <div
@@ -167,10 +217,11 @@ export function CueLane({
 
         {activeCues.map((cue) => (
           <KeyPoseCueItem
-            key={cue.index}
+            key={`${cueRunKey}-${cue.index}`}
             cue={cue}
             isPlaying={isPlaying}
             getPlaybackTime={getPlaybackTime}
+            registerCueSync={registerCueSync}
           />
         ))}
       </div>

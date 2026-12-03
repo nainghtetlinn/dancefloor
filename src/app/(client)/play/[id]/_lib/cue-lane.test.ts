@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import { haveSameActiveCueIndices, projectCueSkeleton } from "./cue-lane";
+import {
+  computeCueAnimationOffsetMs,
+  haveSameActiveCueIndices,
+  projectCueSkeleton,
+  shouldResyncCueDrift,
+} from "./cue-lane";
 
 test("haveSameActiveCueIndices returns true only when active cue index sequences match", () => {
   const shared = [{ index: 0 }, { index: 1 }];
@@ -71,4 +76,118 @@ test("projectCueSkeleton emits all 16 canonical SKELETON_EDGES when all 17 keypo
   const projection = projectCueSkeleton(keypoints);
   assert.equal(projection.joints.length, 17);
   assert.equal(projection.segments.length, 16);
+});
+
+test("computeCueAnimationOffsetMs positions early-Track and mid-window cues along the 2850ms timeline", () => {
+  // Early Key Pose at 1.0s when playbackTime is 0s -> (0 - (1.0 - 2.5)) * 1000 = 1500ms
+  assert.equal(
+    computeCueAnimationOffsetMs({
+      playbackTimeSec: 0,
+      poseAudioTimestampSec: 1.0,
+    }),
+    1500,
+  );
+
+  // Cue just entering the 2.5s lead-in window -> 0ms
+  assert.equal(
+    computeCueAnimationOffsetMs({
+      playbackTimeSec: 2.5,
+      poseAudioTimestampSec: 5.0,
+    }),
+    0,
+  );
+
+  // Cue arriving at Hit-Zone -> 2500ms
+  assert.equal(
+    computeCueAnimationOffsetMs({
+      playbackTimeSec: 5.0,
+      poseAudioTimestampSec: 5.0,
+    }),
+    2500,
+  );
+
+  // Cue exiting Hit-Zone -> 2850ms max, clamped at bounds
+  const exitOffset = computeCueAnimationOffsetMs({
+    playbackTimeSec: 5.35,
+    poseAudioTimestampSec: 5.0,
+  });
+  assert.ok(Math.abs(exitOffset - 2850) < 1e-9);
+  assert.equal(
+    computeCueAnimationOffsetMs({
+      playbackTimeSec: 6.0,
+      poseAudioTimestampSec: 5.0,
+    }),
+    2850,
+  );
+  assert.equal(
+    computeCueAnimationOffsetMs({
+      playbackTimeSec: 1.0,
+      poseAudioTimestampSec: 5.0,
+    }),
+    0,
+  );
+  assert.equal(
+    computeCueAnimationOffsetMs({
+      playbackTimeSec: Number.NaN,
+      poseAudioTimestampSec: 1.0,
+    }),
+    0,
+  );
+});
+
+test("shouldResyncCueDrift gates WAAPI re-sync strictly when drift exceeds 32ms", () => {
+  // Within or exactly at 32ms threshold -> leave compositor animation undisturbed
+  assert.equal(
+    shouldResyncCueDrift({
+      animationCurrentTimeMs: 1000,
+      expectedOffsetMs: 1000,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldResyncCueDrift({
+      animationCurrentTimeMs: 1000,
+      expectedOffsetMs: 1032,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldResyncCueDrift({
+      animationCurrentTimeMs: 1032,
+      expectedOffsetMs: 1000,
+    }),
+    false,
+  );
+
+  // Exceeding 32ms in either direction -> re-sync required
+  assert.equal(
+    shouldResyncCueDrift({
+      animationCurrentTimeMs: 1000,
+      expectedOffsetMs: 1032.1,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldResyncCueDrift({
+      animationCurrentTimeMs: 1032.1,
+      expectedOffsetMs: 1000,
+    }),
+    true,
+  );
+
+  // Non-finite or null/undefined values are ignored safely
+  assert.equal(
+    shouldResyncCueDrift({
+      animationCurrentTimeMs: null,
+      expectedOffsetMs: 1000,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldResyncCueDrift({
+      animationCurrentTimeMs: Number.NaN,
+      expectedOffsetMs: 1000,
+    }),
+    false,
+  );
 });

@@ -109,6 +109,10 @@ export function usePlayStage(track: PublishedTrack) {
   const [activePopups, setActivePopups] = useState<PoseJudgmentPopup[]>([]);
   const activeCuesRef = useRef<KeyPoseCue[]>([]);
   const [activeCues, setActiveCues] = useState<KeyPoseCue[]>([]);
+  const [cueRunKey, setCueRunKey] = useState(0);
+  const cueSyncListenersRef = useRef(
+    new Set<(playbackTimeSec: number) => void>(),
+  );
   const [trackSummary, setTrackSummary] = useState<TrackScoreSummary | null>(
     null,
   );
@@ -236,6 +240,21 @@ export function usePlayStage(track: PublishedTrack) {
     return audioRef.current?.currentTime ?? 0;
   }, []);
 
+  const registerCueSync = useCallback(
+    (listener: (playbackTimeSec: number) => void) => {
+      cueSyncListenersRef.current.add(listener);
+      return () => {
+        cueSyncListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
+
+  const resetCueRun = useCallback(() => {
+    clearActiveCues();
+    setCueRunKey((prev) => prev + 1);
+  }, [clearActiveCues]);
+
   const resetScoringSession = useCallback(() => {
     resetPoseDetectionGuards();
     applyScoringState(createInitialScoringState());
@@ -267,18 +286,13 @@ export function usePlayStage(track: PublishedTrack) {
   const resetAudioPlaybackState = useCallback(() => {
     ignoreNextPauseOnFinishRef.current = false;
     resetScoringSession();
-    clearActiveCues();
+    resetCueRun();
     syncElapsedSeconds(0);
     setAudioReady(false);
     setAudioPlaybackError(null);
     setCountdownValue(PLAY_COUNTDOWN_SECONDS);
     applySessionEvent("RESET");
-  }, [
-    resetScoringSession,
-    clearActiveCues,
-    syncElapsedSeconds,
-    applySessionEvent,
-  ]);
+  }, [resetScoringSession, resetCueRun, syncElapsedSeconds, applySessionEvent]);
 
   const renderAtTime = useCallback(
     (time: number) => {
@@ -537,6 +551,9 @@ export function usePlayStage(track: PublishedTrack) {
 
       syncElapsedSeconds(time);
       syncActiveCues(time, choreography.keyPoses);
+      for (const syncCue of cueSyncListenersRef.current) {
+        syncCue(time);
+      }
 
       if (cameraModeRef.current === "ready") {
         applyScoringState(
@@ -596,6 +613,24 @@ export function usePlayStage(track: PublishedTrack) {
     syncActiveCues,
   ]);
 
+  const rewindStageToStart = useCallback(
+    (audio: HTMLAudioElement) => {
+      resetScoringSession();
+      resetCueRun();
+      audio.currentTime = 0;
+      syncElapsedSeconds(0);
+      syncActiveCues(0, choreographyRef.current?.keyPoses);
+      renderAtTime(0);
+    },
+    [
+      resetScoringSession,
+      resetCueRun,
+      syncElapsedSeconds,
+      syncActiveCues,
+      renderAtTime,
+    ],
+  );
+
   const startAudioPlayback = useCallback(() => {
     if (!audioElement || !isStageReady) return;
     const previousSession = sessionRef.current;
@@ -605,10 +640,7 @@ export function usePlayStage(track: PublishedTrack) {
       effectiveTrackDuration !== null &&
       audioElement.currentTime >= effectiveTrackDuration
     ) {
-      resetScoringSession();
-      audioElement.currentTime = 0;
-      syncElapsedSeconds(0);
-      renderAtTime(0);
+      rewindStageToStart(audioElement);
     }
 
     applySessionEvent("COUNTDOWN_COMPLETE");
@@ -621,9 +653,7 @@ export function usePlayStage(track: PublishedTrack) {
     audioElement,
     isStageReady,
     effectiveTrackDuration,
-    renderAtTime,
-    syncElapsedSeconds,
-    resetScoringSession,
+    rewindStageToStart,
     applySessionEvent,
   ]);
 
@@ -653,11 +683,7 @@ export function usePlayStage(track: PublishedTrack) {
         (effectiveTrackDuration !== null &&
           audioElement.currentTime >= effectiveTrackDuration)
       ) {
-        resetScoringSession();
-        audioElement.currentTime = 0;
-        syncElapsedSeconds(0);
-        syncActiveCues(0, choreographyRef.current?.keyPoses);
-        renderAtTime(0);
+        rewindStageToStart(audioElement);
       }
 
       setCountdownValue(PLAY_COUNTDOWN_SECONDS);
@@ -667,10 +693,7 @@ export function usePlayStage(track: PublishedTrack) {
       audioElement,
       isStageReady,
       effectiveTrackDuration,
-      renderAtTime,
-      syncElapsedSeconds,
-      syncActiveCues,
-      resetScoringSession,
+      rewindStageToStart,
       applySessionEvent,
     ],
   );
@@ -807,10 +830,12 @@ export function usePlayStage(track: PublishedTrack) {
     runningScore,
     activePopups,
     activeCues,
+    cueRunKey,
     showCueLane:
       isCueLaneVisible(session.status) && isStageReady && !stageError,
     isCuePlaying: session.status === "playing",
     getPlaybackTime,
+    registerCueSync,
     trackSummary,
     countdownValue,
     showPrePlayOverlay:

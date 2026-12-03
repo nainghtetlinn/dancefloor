@@ -1,9 +1,8 @@
 "use client";
 
 import { Camera, CameraOff, Loader2, Play, RefreshCw } from "lucide-react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
-import type { KeyPoseCue } from "@/lib/choreography";
 import { cn, formatDuration } from "@/lib/utils";
 import {
   POSE_JUDGMENT_POPUP_DURATION_SEC,
@@ -15,7 +14,6 @@ import {
   type StageAtmosphereMode,
 } from "../_lib/play-stage-session";
 import type { PoseJudgment } from "../_lib/pose-comparison";
-import { CueLane } from "./cue-lane";
 
 const STAGE_TELEMETRY_CLASS =
   "pointer-events-none absolute top-1 z-20 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
@@ -79,10 +77,7 @@ interface StageCanvasProps {
   showScore: boolean;
   runningScore: number | null;
   activePopups: readonly PoseJudgmentPopup[];
-  showCueLane: boolean;
-  activeCues: readonly KeyPoseCue[];
-  isCuePlaying: boolean;
-  getPlaybackTime: () => number;
+  cueLane?: ReactNode;
   atmosphereMode: StageAtmosphereMode;
   showCameraMonitor: boolean;
   mirrorCamera: boolean;
@@ -108,10 +103,7 @@ export function StageCanvas({
   showScore,
   runningScore,
   activePopups,
-  showCueLane,
-  activeCues,
-  isCuePlaying,
-  getPlaybackTime,
+  cueLane,
   atmosphereMode,
   showCameraMonitor,
   mirrorCamera,
@@ -247,13 +239,7 @@ export function StageCanvas({
         />
       </div>
 
-      {showCueLane && (
-        <CueLane
-          activeCues={activeCues}
-          isPlaying={isCuePlaying}
-          getPlaybackTime={getPlaybackTime}
-        />
-      )}
+      {cueLane}
 
       {showPrePlayOverlay && (
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-4">
