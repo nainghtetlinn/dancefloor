@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   getCameraStatusLabel,
   INITIAL_PLAY_STAGE_SESSION,
+  isCameraMonitorVisible,
   musicVolumeToGain,
   type PlayStageSession,
   resolveMoveNetVariant,
@@ -304,4 +305,25 @@ test("resolveStageAtmosphereMode maps all PlayStageStatus values to idle, playin
   assert.equal(resolveStageAtmosphereMode("complete"), "idle");
   assert.equal(resolveStageAtmosphereMode("playing"), "playing");
   assert.equal(resolveStageAtmosphereMode("paused"), "paused");
+});
+
+test("isCameraMonitorVisible shows Camera Monitor only when an active webcam stream is enabled", () => {
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: true, isWebcamEnabled: true }),
+    true,
+  );
+
+  // Practice Mode or disabled webcam hides the Camera Monitor container
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: false, isWebcamEnabled: false }),
+    false,
+  );
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: true, isWebcamEnabled: false }),
+    false,
+  );
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: false, isWebcamEnabled: true }),
+    false,
+  );
 });

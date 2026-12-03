@@ -86,6 +86,7 @@ export function usePlayStage(track: PublishedTrack) {
     cameraSetupSettled,
     modelSetupSettled,
     cameraMode,
+    showCameraMonitor,
     isRetryingCamera,
     handleRetryCamera,
     triggerPoseDetection,
@@ -131,6 +132,10 @@ export function usePlayStage(track: PublishedTrack) {
 
   const [countdownValue, setCountdownValue] = useState(PLAY_COUNTDOWN_SECONDS);
 
+  const mirrorCamera = useHydratedSetting(
+    (state) => state.mirrorCamera,
+    DEFAULT_SETTINGS.mirrorCamera,
+  );
   const musicVolume = useHydratedSetting(
     (state) => state.musicVolume,
     DEFAULT_SETTINGS.musicVolume,
@@ -721,6 +726,8 @@ export function usePlayStage(track: PublishedTrack) {
     audioError,
     stageError,
     cameraMode,
+    showCameraMonitor,
+    mirrorCamera,
     isRetryingCamera,
     currentTime: elapsedSeconds,
     duration: effectiveTrackDuration ?? track.duration,

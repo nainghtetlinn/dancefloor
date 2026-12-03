@@ -22,16 +22,6 @@ export function PlayStage({ track }: PlayStageProps) {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden">
-      <video
-        ref={stage.videoRef}
-        autoPlay
-        playsInline
-        muted
-        aria-hidden="true"
-        tabIndex={-1}
-        className="pointer-events-none absolute top-0 left-0 size-px opacity-0"
-      />
-
       <PlayHud
         title={track.title}
         artist={track.artist}
@@ -41,6 +31,7 @@ export function PlayStage({ track }: PlayStageProps) {
 
       <StageCanvas
         canvasRef={stage.canvasRef}
+        videoRef={stage.videoRef}
         title={track.title}
         currentTime={stage.currentTime}
         duration={stage.duration}
@@ -48,6 +39,8 @@ export function PlayStage({ track }: PlayStageProps) {
         runningScore={stage.runningScore}
         activePopups={isCameraScoringActive ? stage.activePopups : []}
         atmosphereMode={stage.atmosphereMode}
+        showCameraMonitor={stage.showCameraMonitor}
+        mirrorCamera={stage.mirrorCamera}
         showPrePlayOverlay={stage.showPrePlayOverlay}
         cameraMode={stage.cameraMode}
         isRetryingCamera={stage.isRetryingCamera}

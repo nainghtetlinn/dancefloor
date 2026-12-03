@@ -70,6 +70,7 @@ const JUDGMENT_POPUP_STYLES: Record<PoseJudgment, string> = {
 
 interface StageCanvasProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
+  videoRef: RefObject<HTMLVideoElement | null>;
   title: string;
   currentTime: number;
   duration: number;
@@ -77,6 +78,8 @@ interface StageCanvasProps {
   runningScore: number | null;
   activePopups: readonly PoseJudgmentPopup[];
   atmosphereMode: StageAtmosphereMode;
+  showCameraMonitor: boolean;
+  mirrorCamera: boolean;
   showPrePlayOverlay: boolean;
   cameraMode: PlayStageCameraMode;
   isRetryingCamera: boolean;
@@ -87,10 +90,12 @@ interface StageCanvasProps {
 /**
  * Remaining-viewport Play Stage container with pure-CSS Stage Lighting beams,
  * perspective neon Stage Floor anchored beneath the centered 4:3 Main Stage
- * skeleton canvas, absolute telemetry readouts, and Pre-Play controls.
+ * skeleton canvas, text-only Pose Judgment pop-ups, bottom-left Camera Monitor,
+ * absolute telemetry readouts, and Pre-Play controls.
  */
 export function StageCanvas({
   canvasRef,
+  videoRef,
   title,
   currentTime,
   duration,
@@ -98,6 +103,8 @@ export function StageCanvas({
   runningScore,
   activePopups,
   atmosphereMode,
+  showCameraMonitor,
+  mirrorCamera,
   showPrePlayOverlay,
   cameraMode,
   isRetryingCamera,
@@ -204,6 +211,30 @@ export function StageCanvas({
             ))}
           </div>
         )}
+      </div>
+
+      {/* Bottom-left 4:3 Camera Monitor (hidden cleanly in Practice Mode while keeping videoRef mounted) */}
+      <div
+        aria-hidden={!showCameraMonitor}
+        className={cn(
+          "pointer-events-none absolute",
+          showCameraMonitor
+            ? "bottom-3 left-4 z-20 aspect-[4/3] w-28 overflow-hidden border border-white/20 bg-[#0b0d1e]/90 shadow-[0_0_20px_rgba(34,211,238,0.18)] backdrop-blur-sm sm:bottom-4 sm:left-6 sm:w-40 md:w-44"
+            : "top-0 left-0 size-px opacity-0",
+        )}
+      >
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          aria-label={showCameraMonitor ? "Camera Monitor" : undefined}
+          tabIndex={-1}
+          className={cn(
+            "size-full object-cover",
+            mirrorCamera && "scale-x-[-1]",
+          )}
+        />
       </div>
 
       {showPrePlayOverlay && (

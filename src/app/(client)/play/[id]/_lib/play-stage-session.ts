@@ -174,7 +174,9 @@ export function resolvePlayStageCameraMode({
   isModelReady,
 }: StageCameraInputs): PlayStageCameraMode {
   if (!setupSettled) return "preparing";
-  if (hasStream && isWebcamEnabled && isModelReady) return "ready";
+  if (isCameraMonitorVisible({ hasStream, isWebcamEnabled }) && isModelReady) {
+    return "ready";
+  }
   return "practice";
 }
 
@@ -185,6 +187,22 @@ export function getCameraStatusLabel(
   mode: Exclude<PlayStageCameraMode, "preparing">,
 ): string {
   return mode === "ready" ? "Camera Ready" : "Practice Mode — No Score";
+}
+
+export interface CameraMonitorVisibilityInputs {
+  hasStream: boolean;
+  isWebcamEnabled: boolean;
+}
+
+/**
+ * Returns `true` when the bottom-left Camera Monitor should be visible
+ * on the Play Stage (`hasStream && isWebcamEnabled`), hiding it in Practice Mode.
+ */
+export function isCameraMonitorVisible({
+  hasStream,
+  isWebcamEnabled,
+}: CameraMonitorVisibilityInputs): boolean {
+  return hasStream && isWebcamEnabled;
 }
 
 export type StageAtmosphereMode = "idle" | "playing" | "paused";
