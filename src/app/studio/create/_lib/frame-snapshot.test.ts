@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   captureFrameSnapshot,
+  decodeSnapshotBlob,
   drawEditorBackdrop,
   EDITOR_CANVAS_BACKGROUND,
   FRAME_SNAPSHOT_HEIGHT,
   FRAME_SNAPSHOT_WIDTH,
+  revokeSnapshotUrls,
   SNAPSHOT_BACKDROP_ALPHA,
   type SnapshotScratchCanvas,
 } from "./frame-snapshot";
@@ -231,4 +233,53 @@ test("drawEditorBackdrop restores context and keeps dark background if drawImage
     { method: "scale", args: [-1, 1] },
     { method: "restore", args: [] },
   ]);
+});
+
+test("revokeSnapshotUrls revokes any pending fallback object URLs created for decoded snapshots", async () => {
+  const originalCreateImageBitmap = globalThis.createImageBitmap;
+  const originalImage = globalThis.Image;
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+
+  const createdUrls: string[] = [];
+  const revokedUrls: string[] = [];
+
+  try {
+    (
+      globalThis as unknown as { createImageBitmap: unknown }
+    ).createImageBitmap = undefined;
+    (globalThis as unknown as { Image: unknown }).Image = class MockImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      src = "";
+    };
+    URL.createObjectURL = () => {
+      const url = `blob:mock-${createdUrls.length + 1}`;
+      createdUrls.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = (url: string) => {
+      revokedUrls.push(url);
+    };
+
+    const blob = new Blob(["snap"], { type: "image/jpeg" });
+    void decodeSnapshotBlob(blob);
+
+    assert.deepEqual(createdUrls, ["blob:mock-1"]);
+    assert.deepEqual(revokedUrls, []);
+
+    revokeSnapshotUrls([blob, null]);
+    assert.deepEqual(revokedUrls, ["blob:mock-1"]);
+
+    // Subsequent release or empty/null inputs are no-ops
+    revokeSnapshotUrls([blob]);
+    revokeSnapshotUrls(null);
+    revokeSnapshotUrls(undefined);
+    assert.deepEqual(revokedUrls, ["blob:mock-1"]);
+  } finally {
+    globalThis.createImageBitmap = originalCreateImageBitmap;
+    globalThis.Image = originalImage;
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+  }
 });

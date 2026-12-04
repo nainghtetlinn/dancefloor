@@ -122,6 +122,31 @@ export function drawEditorBackdrop(
   }
 }
 
+const activeSnapshotUrls = new Map<Blob, Set<string>>();
+
+function registerSnapshotUrl(blob: Blob, url: string): void {
+  let urls = activeSnapshotUrls.get(blob);
+  if (!urls) {
+    urls = new Set();
+    activeSnapshotUrls.set(blob, urls);
+  }
+  urls.add(url);
+}
+
+function unregisterAndRevokeSnapshotUrl(blob: Blob, url: string): boolean {
+  const urls = activeSnapshotUrls.get(blob);
+  if (!urls || !urls.delete(url)) {
+    return false;
+  }
+  if (urls.size === 0) {
+    activeSnapshotUrls.delete(blob);
+  }
+  if (typeof URL !== "undefined") {
+    URL.revokeObjectURL(url);
+  }
+  return true;
+}
+
 /**
  * Decodes a Frame Snapshot Blob into a CanvasImageSource, returning `null` on failure.
  */
@@ -142,17 +167,38 @@ export async function decodeSnapshotBlob(
 
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
+    registerSnapshotUrl(blob, url);
     const img = new Image();
     img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
+      const wasActive = unregisterAndRevokeSnapshotUrl(blob, url);
+      resolve(wasActive ? img : null);
     };
     img.onerror = () => {
-      URL.revokeObjectURL(url);
+      unregisterAndRevokeSnapshotUrl(blob, url);
       resolve(null);
     };
     img.src = url;
   });
+}
+
+/**
+ * Revokes any active object URLs associated with the given Frame Snapshots.
+ */
+export function revokeSnapshotUrls(
+  snapshots: readonly (Blob | null)[] | null | undefined,
+): void {
+  if (!snapshots) return;
+  for (const blob of snapshots) {
+    if (!blob) continue;
+    const urls = activeSnapshotUrls.get(blob);
+    if (!urls) continue;
+    activeSnapshotUrls.delete(blob);
+    if (typeof URL !== "undefined") {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+    }
+  }
 }
 
 /**

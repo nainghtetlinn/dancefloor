@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { KeyPose, RecordedFrame } from "@/lib/choreography";
+import { revokeSnapshotUrls } from "./frame-snapshot";
 
 export interface RecordedTake {
   id: string;
@@ -51,15 +52,26 @@ const DEFAULT_VALUES: RecordingData = {
   stage: "editor",
 };
 
+function revokeAllRecordingUrls(
+  state: Pick<RecordingData, "pendingSnapshots" | "take" | "trash">,
+): void {
+  revokeSnapshotUrls(state.pendingSnapshots);
+  revokeSnapshotUrls(state.take?.snapshots);
+  revokeSnapshotUrls(state.trash?.snapshots);
+}
+
 export const useRecordingStore = create<RecordingStore>((set, get) => ({
   ...DEFAULT_VALUES,
 
   startCountdown: () => {
+    revokeAllRecordingUrls(get());
     set({
       status: "countdown",
       countdown: 5,
       pendingFrames: [],
       pendingSnapshots: [],
+      take: null,
+      trash: null,
     });
   },
 
@@ -81,11 +93,13 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   },
 
   stopRecording: () => {
-    const { pendingFrames, pendingSnapshots } = get();
+    const { pendingFrames, pendingSnapshots, take: existingTake } = get();
     if (pendingFrames.length === 0) {
+      revokeSnapshotUrls(pendingSnapshots);
       set({ status: "idle", pendingFrames: [], pendingSnapshots: [] });
       return;
     }
+    revokeSnapshotUrls(existingTake?.snapshots);
     const take: RecordedTake = {
       id: crypto.randomUUID(),
       frames: pendingFrames,
@@ -102,6 +116,7 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   },
 
   cancelRecording: () => {
+    revokeSnapshotUrls(get().pendingSnapshots);
     set({
       status: "idle",
       countdown: 5,
@@ -111,8 +126,9 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   },
 
   deleteTake: () => {
-    const oldTake = get().take;
+    const { take: oldTake, trash: oldTrash } = get();
     if (!oldTake) return;
+    revokeSnapshotUrls(oldTrash?.snapshots);
     set({ take: null, trash: oldTake, stage: "editor" });
   },
 
@@ -127,6 +143,7 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   },
 
   reset: () => {
+    revokeAllRecordingUrls(get());
     set({ ...DEFAULT_VALUES });
   },
 
