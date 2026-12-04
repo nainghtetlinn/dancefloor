@@ -31,12 +31,13 @@ test("useRecordingStore pairs Frame Snapshots 1:1 with recorded frames and prese
   useRecordingStore.getState().pushFrame(makeFrame(0.3));
   useRecordingStore.getState().pushFrame(makeFrame(0.4), snap2);
 
-  useRecordingStore.getState().stopRecording();
+  useRecordingStore.getState().stopRecording(false);
 
   const { status, pendingFrames, take } = useRecordingStore.getState();
   assert.equal(status, "idle");
   assert.equal(pendingFrames.length, 0);
   assert.ok(take);
+  assert.equal(take.recordedMirror, false);
   assert.equal(take.frames.length, 4);
   assert.deepEqual(take.snapshots, [snap0, null, null, snap2]);
 

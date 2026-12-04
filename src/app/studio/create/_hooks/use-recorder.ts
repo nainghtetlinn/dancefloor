@@ -146,7 +146,9 @@ export const useRecorder = ({
   }, [isWebcamEnabled, enableWebcam, startDetection]);
 
   const stopRecording = useCallback(() => {
-    useRecordingStore.getState().stopRecording();
+    useRecordingStore
+      .getState()
+      .stopRecording(useSettingsStore.getState().mirrorCamera);
     useAudioStore.getState().pause();
   }, []);
 

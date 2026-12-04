@@ -6,6 +6,7 @@ import { CardFooter } from "@/components/ui/card";
 import type { KeyPose } from "@/lib/choreography";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { useRecordingStore } from "../../_lib/useRecordingStore";
 import { PoseThumbnail } from "./pose-thumbnail";
 
 interface KeyposesFooterProps {
@@ -22,7 +23,9 @@ export const KeyposesFooter = ({
   onRemoveKeyPose,
 }: KeyposesFooterProps) => {
   const threshold = useSettingsStore((s) => s.threshold);
-  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const storeMirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const recordedMirror = useRecordingStore((s) => s.take?.recordedMirror);
+  const mirrorCamera = recordedMirror ?? storeMirrorCamera;
 
   return (
     <CardFooter className="flex-col items-start gap-2">

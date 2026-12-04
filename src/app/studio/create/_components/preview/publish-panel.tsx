@@ -40,6 +40,7 @@ import {
 } from "@/schemas/track";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useAudioStore } from "../../_lib/useAudioStore";
+import { useRecordingStore } from "../../_lib/useRecordingStore";
 
 type UploadStage =
   | "idle"
@@ -82,7 +83,9 @@ export const PublishPanel = ({
   const pause = useAudioStore((s) => s.pause);
 
   const threshold = useSettingsStore((s) => s.threshold);
-  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const storeMirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const recordedMirror = useRecordingStore((s) => s.take?.recordedMirror);
+  const mirrorCamera = recordedMirror ?? storeMirrorCamera;
   const queryClient = useQueryClient();
 
   const [uploadStage, setUploadStage] = useState<UploadStage>("idle");

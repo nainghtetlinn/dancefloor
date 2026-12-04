@@ -121,15 +121,25 @@ test("getActiveKeyPoseCues retains cues during exitSec for scale-and-fade effect
   assert.equal(getActiveKeyPoseCues(keyPoses, 5.4, 2.5, 0.4).length, 0);
 });
 
-test("prepareChoreographyExport binarizes scores to 0/1, bakes mirror, and syncs keyPoses", () => {
+test("prepareChoreographyExport binarizes scores to 0/1, bakes mirror with Left/Right swap, and syncs keyPoses", () => {
   const frames: RecordedFrame[] = [
     {
       audioTimestamp: 1.0,
-      keypoints: makeKeypoints({ 0: [0.25, 0.2, 0.3], 1: [0.5, 0.8, 0.29] }),
+      keypoints: makeKeypoints({
+        0: [0.25, 0.2, 0.3],
+        1: [0.5, 0.8, 0.29], // Left Eye (below threshold)
+        2: [0.5, 0.35, 0.9], // Right Eye (valid)
+        9: [0.1, 0.3, 0.95], // Left Wrist (raised on screen-left raw)
+        10: [0.7, 0.65, 0.95], // Right Wrist (down on screen-right raw)
+      }),
     },
     {
       audioTimestamp: 2.0,
-      keypoints: makeKeypoints({ 0: [0.4, 0.1, 0.95], 1: [0.6, 0.7, 0.05] }),
+      keypoints: makeKeypoints({
+        0: [0.4, 0.1, 0.95],
+        1: [0.6, 0.7, 0.05], // Left Eye (below threshold)
+        2: [0.6, 0.3, 0.9], // Right Eye (valid)
+      }),
     },
   ];
 
@@ -151,18 +161,28 @@ test("prepareChoreographyExport binarizes scores to 0/1, bakes mirror, and syncs
   assert.equal(exported.frames.length, 2);
   assert.equal(exported.keyPoses.length, 1);
 
-  // Frame 0: keypoint 0 score 0.3 >= 0.3 -> 1, x = 1 - 0.2 = 0.8
+  // Frame 0: Nose (0) stays at index 0, score 0.3 >= 0.3 -> 1, x = 1 - 0.2 = 0.8
   assert.equal(exported.frames[0].keypoints[0][2], 1);
   assert.ok(Math.abs(exported.frames[0].keypoints[0][1] - 0.8) < 1e-6);
 
-  // Frame 0: keypoint 1 score 0.29 < 0.3 -> 0
-  assert.equal(exported.frames[0].keypoints[1][2], 0);
+  // Frame 0: Left Eye (1) and Right Eye (2) swap while mirroring x
+  assert.equal(exported.frames[0].keypoints[2][2], 0);
+  assert.ok(Math.abs(exported.frames[0].keypoints[2][1] - 0.2) < 1e-6);
+  assert.equal(exported.frames[0].keypoints[1][2], 1);
+  assert.ok(Math.abs(exported.frames[0].keypoints[1][1] - 0.65) < 1e-6);
 
-  // KeyPose synced from Frame 1 & mirrored
+  // Frame 0: Left Wrist (9) and Right Wrist (10) swap so raised arm moves to index 10 at x = 0.7
+  assert.equal(exported.frames[0].keypoints[10][0], 0.1);
+  assert.ok(Math.abs(exported.frames[0].keypoints[10][1] - 0.7) < 1e-6);
+  assert.equal(exported.frames[0].keypoints[9][0], 0.7);
+  assert.ok(Math.abs(exported.frames[0].keypoints[9][1] - 0.35) < 1e-6);
+
+  // KeyPose synced from Frame 1 & mirrored with Left/Right swap
   assert.equal(exported.keyPoses[0].audioTimestamp, 2.0);
   assert.equal(exported.keyPoses[0].keypoints[0][2], 1);
   assert.ok(Math.abs(exported.keyPoses[0].keypoints[0][1] - 0.9) < 1e-6);
-  assert.equal(exported.keyPoses[0].keypoints[1][2], 0);
+  assert.equal(exported.keyPoses[0].keypoints[2][2], 0);
+  assert.equal(exported.keyPoses[0].keypoints[1][2], 1);
 });
 
 test("prepareChoreographyExport excludes any snapshot metadata and keeps serialized export strictly skeleton-only", () => {

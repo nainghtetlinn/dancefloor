@@ -14,6 +14,7 @@ import {
   releaseDecodedSnapshot,
 } from "../../_lib/frame-snapshot";
 import { useEditingStore } from "../../_lib/useEditingStore";
+import { useRecordingStore } from "../../_lib/useRecordingStore";
 
 const CANVAS_W = 640;
 const CANVAS_H = 480;
@@ -43,7 +44,9 @@ export const PoseCanvas = ({
   onToggleKeyPose,
 }: PoseCanvasProps) => {
   const threshold = useSettingsStore((s) => s.threshold);
-  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const storeMirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const recordedMirror = useRecordingStore((s) => s.take?.recordedMirror);
+  const mirrorCamera = recordedMirror ?? storeMirrorCamera;
 
   const tool = useEditingStore((s) => s.tool);
   const activeIndex = useEditingStore((s) => s.activeIndex);

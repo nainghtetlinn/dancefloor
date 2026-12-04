@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  getMirroredKeypointIndex,
+  mirrorKeypoints,
+} from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import { comparePoses, scoreToPoseJudgment } from "./pose-comparison";
 
@@ -45,7 +49,9 @@ function transformPose(
   },
 ): Keypoints {
   const { scale, offsetX, offsetY, mirror = false } = options;
-  return keypoints.map(([y, x, score]) => {
+  return keypoints.map((_, index) => {
+    const srcIdx = mirror ? getMirroredKeypointIndex(index) : index;
+    const [y, x, score] = keypoints[srcIdx] ?? keypoints[index];
     const scaledY = 0.5 + (y - 0.5) * scale + offsetY;
     const scaledX = 0.5 + (x - 0.5) * scale + offsetX;
     return [scaledY, mirror ? 1 - scaledX : scaledX, score];
@@ -167,6 +173,17 @@ test("comparePoses aligns horizontal coordinates according to mirrorCamera", () 
   });
   assert.equal(
     comparePoses(unmirroredPlayer, asymmetricTarget, { mirrorCamera: false }),
+    100,
+  );
+
+  // Visually identical pose captured with mirrorCamera=true matches unmirrored live mirrorCamera=false
+  const mirroredTarget = mirrorKeypoints(asymmetricTarget);
+  assert.equal(
+    comparePoses(asymmetricTarget, mirroredTarget, { mirrorCamera: true }),
+    100,
+  );
+  assert.equal(
+    comparePoses(mirroredTarget, mirroredTarget, { mirrorCamera: false }),
     100,
   );
 });

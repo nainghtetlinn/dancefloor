@@ -9,6 +9,7 @@ export interface RecordedTake {
   frames: RecordedFrame[];
   keyPoses: KeyPose[];
   snapshots: (Blob | null)[];
+  recordedMirror: boolean;
 }
 
 export type RecordingStatus = "idle" | "countdown" | "recording";
@@ -28,7 +29,7 @@ export interface RecordingActions {
   startCountdown: () => void;
   tickCountdown: () => void;
   pushFrame: (frame: RecordedFrame, snapshot?: Blob | null) => void;
-  stopRecording: () => void;
+  stopRecording: (recordedMirror?: boolean) => void;
   cancelRecording: () => void;
   deleteTake: () => void;
   recoverTake: () => void;
@@ -92,7 +93,7 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
     }));
   },
 
-  stopRecording: () => {
+  stopRecording: (recordedMirror = true) => {
     const { pendingFrames, pendingSnapshots, take: existingTake } = get();
     if (pendingFrames.length === 0) {
       revokeSnapshotUrls(pendingSnapshots);
@@ -105,6 +106,7 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
       frames: pendingFrames,
       keyPoses: [],
       snapshots: pendingSnapshots,
+      recordedMirror,
     };
     set({
       status: "idle",

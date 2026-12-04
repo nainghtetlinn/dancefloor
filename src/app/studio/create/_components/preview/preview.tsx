@@ -27,7 +27,8 @@ export const Preview = () => {
   const pause = useAudioStore((s) => s.pause);
 
   const threshold = useSettingsStore((s) => s.threshold);
-  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const storeMirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const mirrorCamera = take?.recordedMirror ?? storeMirrorCamera;
 
   const [displayTime, setDisplayTime] = useState(0);
   const reachedEndRef = useRef(false);
