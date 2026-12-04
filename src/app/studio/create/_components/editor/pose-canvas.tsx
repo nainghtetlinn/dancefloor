@@ -48,6 +48,7 @@ export const PoseCanvas = ({
   const tool = useEditingStore((s) => s.tool);
   const activeIndex = useEditingStore((s) => s.activeIndex);
   const showGhost = useEditingStore((s) => s.showGhost);
+  const showSnapshot = useEditingStore((s) => s.showSnapshot);
   const setActiveIndex = useEditingStore((s) => s.setActiveIndex);
   const moveKeypointLive = useEditingStore((s) => s.moveKeypointLive);
   const commitDrag = useEditingStore((s) => s.commitDrag);
@@ -85,6 +86,7 @@ export const PoseCanvas = ({
 
   useEffect(() => {
     activeSnapshotRef.current = snapshot;
+    if (!showSnapshot) return;
 
     const ensureDecoded = (blob: Blob | null) => {
       if (!blob) return;
@@ -114,7 +116,7 @@ export const PoseCanvas = ({
 
     ensureDecoded(snapshot);
     ensureDecoded(nextSnapshot);
-  }, [snapshot, nextSnapshot]);
+  }, [snapshot, nextSnapshot, showSnapshot]);
 
   const isPlacingMissing =
     tool === "drag" &&
@@ -190,12 +192,11 @@ export const PoseCanvas = ({
       (mirrorCamera ? 1 - normX : normX) * CANVAS_W;
     const projectY = (normY: number) => normY * CANVAS_H;
 
-    const cachedSnapshot = snapshot
-      ? getCachedSnapshot(snapshotCacheRef.current, snapshot)
-      : null;
     const snapshotImage =
-      cachedSnapshot ??
-      (snapshot && decodedEntry?.blob === snapshot ? decodedEntry.image : null);
+      showSnapshot && snapshot
+        ? (getCachedSnapshot(snapshotCacheRef.current, snapshot) ??
+          (decodedEntry?.blob === snapshot ? decodedEntry.image : null))
+        : null;
 
     // 1. Clear, Dark Background & Frame Snapshot Backdrop
     drawEditorBackdrop(ctx, CANVAS_W, CANVAS_H, snapshotImage, {
@@ -355,6 +356,7 @@ export const PoseCanvas = ({
     snapshot,
     decodedEntry,
     showGhost,
+    showSnapshot,
     threshold,
     mirrorCamera,
     tool,
