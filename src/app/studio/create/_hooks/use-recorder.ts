@@ -6,6 +6,7 @@ import { useDraw } from "@/hooks/use-draw";
 import { useMoveNetStore } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useWebcamStore } from "@/stores/useWebcamStore";
+import { captureFrameSnapshot } from "../_lib/frame-snapshot";
 import { useAudioStore } from "../_lib/useAudioStore";
 import { useRecordingStore } from "../_lib/useRecordingStore";
 
@@ -32,6 +33,7 @@ export const useRecorder = ({
   const disableWebcam = useWebcamStore((s) => s.disableWebcam);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const snapshotCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const elapsedRef = useRef(0); // frame-rate limiter
   const lastVideoTimeRef = useRef(-1); // to ensure detectFrame only runs when a new video frame is actually available
   const isRunningRef = useRef(false); // avoids stale closures inside the animation loop, and acts as an async cancellation flag for in-flight detections.
@@ -63,6 +65,17 @@ export const useRecorder = ({
     lastVideoTimeRef.current = video.currentTime;
 
     try {
+      let snapshotPromise: Promise<Blob | null> = Promise.resolve(null);
+      if (useRecordingStore.getState().status === "recording") {
+        if (!snapshotCanvasRef.current) {
+          snapshotCanvasRef.current = document.createElement("canvas");
+        }
+        snapshotPromise = captureFrameSnapshot(
+          video,
+          snapshotCanvasRef.current,
+        );
+      }
+
       const keypoints = await detectFrame(video);
 
       if (!isRunningRef.current) {
@@ -74,10 +87,16 @@ export const useRecorder = ({
         draw(keypoints);
 
         if (useRecordingStore.getState().status === "recording") {
-          useRecordingStore.getState().pushFrame({
-            audioTimestamp: useAudioStore.getState().currentTime,
-            keypoints,
-          });
+          const audioTimestamp = useAudioStore.getState().currentTime;
+          const snapshot = await snapshotPromise;
+          if (
+            isRunningRef.current &&
+            useRecordingStore.getState().status === "recording"
+          ) {
+            useRecordingStore
+              .getState()
+              .pushFrame({ audioTimestamp, keypoints }, snapshot);
+          }
         }
       }
     } finally {

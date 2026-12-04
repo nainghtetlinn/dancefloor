@@ -47,8 +47,14 @@ function makeEmptyKeypoints(): Keypoints {
   return Array.from({ length: 17 }, () => [0, 0, 0]) as Keypoints;
 }
 
-test("projectCueSkeleton projects 4:3 viewBox coordinates without mirroring and filters by 0.5 threshold", () => {
+test("projectCueSkeleton projects 4:3 viewBox coordinates without mirroring, extracts nose as head, and excludes eyes/ears", () => {
   const keypoints = makeEmptyKeypoints();
+  // Nose [0] becomes head; eyes/ears [1..4] are excluded even at confidence 1
+  keypoints[0] = [0.25, 0.5, 0.9]; // x=0.5 -> 40, y=0.25 -> 15
+  keypoints[1] = [0.2, 0.45, 1];
+  keypoints[2] = [0.2, 0.55, 1];
+  keypoints[3] = [0.22, 0.4, 1];
+  keypoints[4] = [0.22, 0.6, 1];
   // Shoulders [5, 6] are connected by SKELETON_EDGES; left elbow [7] connects to [5]
   keypoints[5] = [0.5, 0.25, 0.8]; // x=0.25 -> 20, y=0.5 -> 30 (non-mirrored)
   keypoints[6] = [0.5, 0.75, 0.5]; // boundary score 0.5 included -> x=60, y=30
@@ -57,6 +63,7 @@ test("projectCueSkeleton projects 4:3 viewBox coordinates without mirroring and 
   const projection = projectCueSkeleton(keypoints);
 
   assert.equal(projection.viewBox, "0 0 80 60");
+  assert.deepEqual(projection.head, { cx: 40, cy: 15 });
 
   assert.deepEqual(projection.joints, [
     { index: 5, cx: 20, cy: 30 },
@@ -68,7 +75,7 @@ test("projectCueSkeleton projects 4:3 viewBox coordinates without mirroring and 
   ]);
 });
 
-test("projectCueSkeleton emits all 16 canonical SKELETON_EDGES when all 17 keypoints meet threshold", () => {
+test("projectCueSkeleton emits head and all 12 body joints/edges when all 17 keypoints meet threshold", () => {
   const keypoints = Array.from({ length: 17 }, (_, i) => [
     0.1 + i * 0.04,
     0.2 + i * 0.03,
@@ -76,8 +83,25 @@ test("projectCueSkeleton emits all 16 canonical SKELETON_EDGES when all 17 keypo
   ]) as Keypoints;
 
   const projection = projectCueSkeleton(keypoints);
-  assert.equal(projection.joints.length, 17);
-  assert.equal(projection.segments.length, 16);
+  assert.deepEqual(projection.head, { cx: 0.2 * 80, cy: 0.1 * 60 });
+  assert.equal(projection.joints.length, 12);
+  assert.ok(projection.joints.every((joint) => joint.index >= 5));
+  assert.equal(projection.segments.length, 12);
+  assert.ok(
+    projection.segments.every(
+      (segment) => segment.from >= 5 && segment.to >= 5,
+    ),
+  );
+});
+
+test("projectCueSkeleton sets head to null when nose is below confidence threshold", () => {
+  const keypoints = makeEmptyKeypoints();
+  keypoints[0] = [0.25, 0.5, 0.49];
+
+  const projection = projectCueSkeleton(keypoints);
+  assert.equal(projection.head, null);
+  assert.deepEqual(projection.joints, []);
+  assert.deepEqual(projection.segments, []);
 });
 
 test("computeCueAnimationOffsetMs positions early-Track and mid-window cues along the 2850ms timeline", () => {

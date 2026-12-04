@@ -20,6 +20,10 @@ _Avoid_: Keyframe, checkpoint, move
 The approaching right-to-left visual prompt on the stage that previews an upcoming Key Pose and triggers as its timestamp arrives.
 _Avoid_: Cue card, prompt, marker
 
+**Frame Snapshot**:
+An ephemeral, client-only webcam still image captured alongside a recorded pose frame so a Creator can align keypoints in the studio Editor, never persisted or uploaded.
+_Avoid_: Video frame, reference photo, frame capture, screenshot
+
 **Player**:
 A guest or signed-in person using the player-facing routes (`/`, `/tracks`, `/play/[id]`) to browse and dance to published tracks.
 _Avoid_: User, dancer, client

@@ -8,11 +8,17 @@ import { KEYPOINT_CONNECTIONS } from "@/lib/skeleton-topology";
 import { cn } from "@/lib/utils";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import {
+  decodeSnapshotBlob,
+  drawEditorBackdrop,
+  releaseDecodedSnapshot,
+} from "../../_lib/frame-snapshot";
 import { useEditingStore } from "../../_lib/useEditingStore";
 
 const CANVAS_W = 640;
 const CANVAS_H = 480;
 const HIT_RADIUS = 14;
+const MAX_CACHED_SNAPSHOTS = 64;
 
 interface DragSession {
   index: number;
@@ -22,6 +28,8 @@ interface DragSession {
 interface PoseCanvasProps {
   keypoints: Keypoints | null;
   prevKeypoints: Keypoints | null;
+  snapshot: Blob | null;
+  nextSnapshot?: Blob | null;
   isKeyPose: boolean;
   onToggleKeyPose: () => void;
 }
@@ -29,6 +37,8 @@ interface PoseCanvasProps {
 export const PoseCanvas = ({
   keypoints,
   prevKeypoints,
+  snapshot,
+  nextSnapshot = null,
   isKeyPose,
   onToggleKeyPose,
 }: PoseCanvasProps) => {
@@ -38,6 +48,7 @@ export const PoseCanvas = ({
   const tool = useEditingStore((s) => s.tool);
   const activeIndex = useEditingStore((s) => s.activeIndex);
   const showGhost = useEditingStore((s) => s.showGhost);
+  const showSnapshot = useEditingStore((s) => s.showSnapshot);
   const setActiveIndex = useEditingStore((s) => s.setActiveIndex);
   const moveKeypointLive = useEditingStore((s) => s.moveKeypointLive);
   const commitDrag = useEditingStore((s) => s.commitDrag);
@@ -46,10 +57,66 @@ export const PoseCanvas = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<DragSession | null>(null);
+  const snapshotCacheRef = useRef<Map<Blob, CanvasImageSource>>(new Map());
+  const pendingDecodesRef = useRef<Set<Blob>>(new Set());
+  const activeSnapshotRef = useRef<Blob | null>(null);
+  const mountedRef = useRef(true);
 
   const [dragVisual, setDragVisual] = useState<DragSession | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [cursorNorm, setCursorNorm] = useState<[number, number] | null>(null);
+  const [decodedEntry, setDecodedEntry] = useState<{
+    blob: Blob;
+    image: CanvasImageSource;
+  } | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const cache = snapshotCacheRef.current;
+    const pending = pendingDecodesRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const image of cache.values()) {
+        releaseDecodedSnapshot(image);
+      }
+      cache.clear();
+      pending.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    activeSnapshotRef.current = snapshot;
+    if (!showSnapshot) return;
+
+    const ensureDecoded = (blob: Blob | null) => {
+      if (!blob) return;
+      if (
+        snapshotCacheRef.current.has(blob) ||
+        pendingDecodesRef.current.has(blob)
+      ) {
+        return;
+      }
+
+      pendingDecodesRef.current.add(blob);
+      void decodeSnapshotBlob(blob).then((image) => {
+        pendingDecodesRef.current.delete(blob);
+        if (!image) return;
+        if (!mountedRef.current) {
+          releaseDecodedSnapshot(image);
+          return;
+        }
+
+        putCachedSnapshot(snapshotCacheRef.current, blob, image);
+
+        if (activeSnapshotRef.current === blob) {
+          setDecodedEntry({ blob, image });
+        }
+      });
+    };
+
+    ensureDecoded(snapshot);
+    ensureDecoded(nextSnapshot);
+  }, [snapshot, nextSnapshot, showSnapshot]);
 
   const isPlacingMissing =
     tool === "drag" &&
@@ -125,10 +192,16 @@ export const PoseCanvas = ({
       (mirrorCamera ? 1 - normX : normX) * CANVAS_W;
     const projectY = (normY: number) => normY * CANVAS_H;
 
-    // 1. Clear & Background
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.fillStyle = "#0a0a0a";
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    const snapshotImage =
+      showSnapshot && snapshot
+        ? (getCachedSnapshot(snapshotCacheRef.current, snapshot) ??
+          (decodedEntry?.blob === snapshot ? decodedEntry.image : null))
+        : null;
+
+    // 1. Clear, Dark Background & Frame Snapshot Backdrop
+    drawEditorBackdrop(ctx, CANVAS_W, CANVAS_H, snapshotImage, {
+      mirror: mirrorCamera,
+    });
 
     if (!keypoints) return;
 
@@ -280,7 +353,10 @@ export const PoseCanvas = ({
   }, [
     keypoints,
     prevKeypoints,
+    snapshot,
+    decodedEntry,
     showGhost,
+    showSnapshot,
     threshold,
     mirrorCamera,
     tool,
@@ -458,4 +534,30 @@ export const PoseCanvas = ({
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
+}
+
+function getCachedSnapshot(
+  cache: Map<Blob, CanvasImageSource>,
+  blob: Blob,
+): CanvasImageSource | null {
+  const image = cache.get(blob);
+  if (!image) return null;
+  cache.delete(blob);
+  cache.set(blob, image);
+  return image;
+}
+
+function putCachedSnapshot(
+  cache: Map<Blob, CanvasImageSource>,
+  blob: Blob,
+  image: CanvasImageSource,
+): void {
+  cache.delete(blob);
+  cache.set(blob, image);
+  while (cache.size > MAX_CACHED_SNAPSHOTS) {
+    const oldest = cache.entries().next().value;
+    if (!oldest) break;
+    cache.delete(oldest[0]);
+    releaseDecodedSnapshot(oldest[1]);
+  }
 }

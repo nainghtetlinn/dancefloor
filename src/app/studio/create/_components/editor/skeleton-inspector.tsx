@@ -1,6 +1,12 @@
 "use client";
 
-import { CheckCircle2, Layers, Move, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  Image as ImageIcon,
+  Layers,
+  Move,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -43,9 +49,11 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
   const tool = useEditingStore((s) => s.tool);
   const activeIndex = useEditingStore((s) => s.activeIndex);
   const showGhost = useEditingStore((s) => s.showGhost);
+  const showSnapshot = useEditingStore((s) => s.showSnapshot);
   const setTool = useEditingStore((s) => s.setTool);
   const setActiveIndex = useEditingStore((s) => s.setActiveIndex);
   const setShowGhost = useEditingStore((s) => s.toggleGhost);
+  const toggleSnapshot = useEditingStore((s) => s.toggleSnapshot);
   const removeKeypoint = useEditingStore((s) => s.removeKeypoint);
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -55,9 +63,28 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
     ? keypoints.filter((kp) => kp[2] < threshold).length
     : 17;
 
+  const backdropToggles = [
+    {
+      id: "show-snapshot-toggle",
+      label: "Snapshot",
+      title: "Show recorded Frame Snapshot backdrop behind skeleton",
+      icon: ImageIcon,
+      checked: showSnapshot,
+      onToggle: toggleSnapshot,
+    },
+    {
+      id: "show-prev-frame-toggle",
+      label: "Prev pose",
+      title: "Show previous frame ghost pose and movement vectors",
+      icon: Layers,
+      checked: showGhost,
+      onToggle: setShowGhost,
+    },
+  ];
+
   return (
     <aside className="flex w-full max-w-sm flex-col gap-3 border border-border p-3 lg:min-w-0 lg:flex-1">
-      {/* Tool Mode & Prev Pose Header */}
+      {/* Tool Mode & Backdrop Toggles Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-border border-b pb-2">
         <ToggleGroup
           variant="outline"
@@ -78,23 +105,26 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
           </ToggleGroupItem>
         </ToggleGroup>
 
-        <div
-          className="flex items-center gap-1.5"
-          title="Show previous frame ghost pose and movement vectors"
-        >
-          <Label
-            htmlFor="show-prev-frame-toggle"
-            className="flex cursor-pointer items-center gap-1 font-medium text-[11px] text-muted-foreground"
-          >
-            <Layers className="size-3.5" />
-            Prev pose
-          </Label>
-          <Switch
-            id="show-prev-frame-toggle"
-            checked={showGhost}
-            onCheckedChange={() => setShowGhost()}
-            className="origin-right scale-75 cursor-pointer"
-          />
+        <div className="flex flex-wrap items-center gap-3">
+          {backdropToggles.map(
+            ({ id, label, title, icon: Icon, checked, onToggle }) => (
+              <div key={id} className="flex items-center gap-1.5" title={title}>
+                <Label
+                  htmlFor={id}
+                  className="flex cursor-pointer items-center gap-1 font-medium text-[11px] text-muted-foreground"
+                >
+                  <Icon className="size-3.5" />
+                  {label}
+                </Label>
+                <Switch
+                  id={id}
+                  checked={checked}
+                  onCheckedChange={onToggle}
+                  className="origin-right scale-75 cursor-pointer"
+                />
+              </div>
+            ),
+          )}
         </div>
       </div>
 

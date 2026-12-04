@@ -165,6 +165,44 @@ test("prepareChoreographyExport binarizes scores to 0/1, bakes mirror, and syncs
   assert.equal(exported.keyPoses[0].keypoints[1][2], 0);
 });
 
+test("prepareChoreographyExport excludes any snapshot metadata and keeps serialized export strictly skeleton-only", () => {
+  const snapshot = new Blob(["webcam-pixels"], { type: "image/jpeg" });
+  const framesWithExtras = [
+    {
+      audioTimestamp: 1.0,
+      keypoints: makeKeypoints({ 0: [0.25, 0.2, 0.9] }),
+      snapshot,
+    },
+  ] as unknown as RecordedFrame[];
+
+  const keyPosesWithExtras = [
+    {
+      frameIndex: 0,
+      audioTimestamp: 1.0,
+      keypoints: makeKeypoints({ 0: [0.25, 0.2, 0.9] }),
+      snapshot,
+    },
+  ] as unknown as KeyPose[];
+
+  const exported = prepareChoreographyExport(
+    framesWithExtras,
+    keyPosesWithExtras,
+    { threshold: 0.3, mirrorCamera: false },
+  );
+
+  assert.deepEqual(Object.keys(exported), ["version", "frames", "keyPoses"]);
+  assert.deepEqual(Object.keys(exported.frames[0]), [
+    "audioTimestamp",
+    "keypoints",
+  ]);
+  assert.deepEqual(Object.keys(exported.keyPoses[0]), [
+    "frameIndex",
+    "audioTimestamp",
+    "keypoints",
+  ]);
+  assert.equal(JSON.stringify(exported).includes("snapshot"), false);
+});
+
 test("parseChoreographyExport accepts valid v1 payloads", () => {
   const validPayload = {
     version: 1,

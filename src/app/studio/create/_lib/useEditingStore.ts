@@ -14,6 +14,7 @@ export interface EditingData {
   activeIndex: number | null;
   tool: EditorTool;
   showGhost: boolean;
+  showSnapshot: boolean;
 }
 
 export interface EditingActions {
@@ -24,6 +25,7 @@ export interface EditingActions {
   setActiveIndex: (index: number | null) => void;
   setTool: (tool: EditorTool) => void;
   toggleGhost: () => void;
+  toggleSnapshot: () => void;
   moveKeypointLive: (keypointIndex: number, y: number, x: number) => void;
   commitDrag: (
     keypointIndex: number,
@@ -45,6 +47,7 @@ const DEFAULT_VALUES: EditingData = {
   activeIndex: null,
   tool: "drag",
   showGhost: false,
+  showSnapshot: true,
 };
 
 export const useEditingStore = create<EditingStore>()(
@@ -56,12 +59,9 @@ export const useEditingStore = create<EditingStore>()(
         const { resume, clear } = useEditingStore.temporal.getState();
         resume();
         set({
+          ...DEFAULT_VALUES,
           committedFrames: cloneFrames(initialFrames),
           frames: cloneFrames(initialFrames),
-          frameIndex: 0,
-          activeIndex: null,
-          tool: "drag",
-          showGhost: false,
         });
         clear();
       },
@@ -96,6 +96,10 @@ export const useEditingStore = create<EditingStore>()(
 
       toggleGhost: () => {
         set((state) => ({ showGhost: !state.showGhost }));
+      },
+
+      toggleSnapshot: () => {
+        set((state) => ({ showSnapshot: !state.showSnapshot }));
       },
 
       moveKeypointLive: (keypointIndex, y, x) => {

@@ -2,11 +2,13 @@
 
 import { create } from "zustand";
 import type { KeyPose, RecordedFrame } from "@/lib/choreography";
+import { revokeSnapshotUrls } from "./frame-snapshot";
 
 export interface RecordedTake {
   id: string;
   frames: RecordedFrame[];
   keyPoses: KeyPose[];
+  snapshots: (Blob | null)[];
 }
 
 export type RecordingStatus = "idle" | "countdown" | "recording";
@@ -16,6 +18,7 @@ export interface RecordingData {
   status: RecordingStatus;
   countdown: number;
   pendingFrames: RecordedFrame[];
+  pendingSnapshots: (Blob | null)[];
   take: RecordedTake | null;
   trash: RecordedTake | null;
   stage: TakeStage;
@@ -24,7 +27,7 @@ export interface RecordingData {
 export interface RecordingActions {
   startCountdown: () => void;
   tickCountdown: () => void;
-  pushFrame: (frame: RecordedFrame) => void;
+  pushFrame: (frame: RecordedFrame, snapshot?: Blob | null) => void;
   stopRecording: () => void;
   cancelRecording: () => void;
   deleteTake: () => void;
@@ -43,16 +46,33 @@ const DEFAULT_VALUES: RecordingData = {
   status: "idle",
   countdown: 5,
   pendingFrames: [],
+  pendingSnapshots: [],
   take: null,
   trash: null,
   stage: "editor",
 };
 
+function revokeAllRecordingUrls(
+  state: Pick<RecordingData, "pendingSnapshots" | "take" | "trash">,
+): void {
+  revokeSnapshotUrls(state.pendingSnapshots);
+  revokeSnapshotUrls(state.take?.snapshots);
+  revokeSnapshotUrls(state.trash?.snapshots);
+}
+
 export const useRecordingStore = create<RecordingStore>((set, get) => ({
   ...DEFAULT_VALUES,
 
   startCountdown: () => {
-    set({ status: "countdown", countdown: 5, pendingFrames: [] });
+    revokeAllRecordingUrls(get());
+    set({
+      status: "countdown",
+      countdown: 5,
+      pendingFrames: [],
+      pendingSnapshots: [],
+      take: null,
+      trash: null,
+    });
   },
 
   tickCountdown: () => {
@@ -65,36 +85,50 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
     }
   },
 
-  pushFrame: (frame) => {
-    set((state) => ({ pendingFrames: [...state.pendingFrames, frame] }));
+  pushFrame: (frame, snapshot = null) => {
+    set((state) => ({
+      pendingFrames: [...state.pendingFrames, frame],
+      pendingSnapshots: [...state.pendingSnapshots, snapshot],
+    }));
   },
 
   stopRecording: () => {
-    const { pendingFrames } = get();
+    const { pendingFrames, pendingSnapshots, take: existingTake } = get();
     if (pendingFrames.length === 0) {
-      set({ status: "idle", pendingFrames: [] });
+      revokeSnapshotUrls(pendingSnapshots);
+      set({ status: "idle", pendingFrames: [], pendingSnapshots: [] });
       return;
     }
+    revokeSnapshotUrls(existingTake?.snapshots);
     const take: RecordedTake = {
       id: crypto.randomUUID(),
       frames: pendingFrames,
       keyPoses: [],
+      snapshots: pendingSnapshots,
     };
     set({
       status: "idle",
       pendingFrames: [],
+      pendingSnapshots: [],
       take,
       stage: "editor",
     });
   },
 
   cancelRecording: () => {
-    set({ status: "idle", countdown: 5, pendingFrames: [] });
+    revokeSnapshotUrls(get().pendingSnapshots);
+    set({
+      status: "idle",
+      countdown: 5,
+      pendingFrames: [],
+      pendingSnapshots: [],
+    });
   },
 
   deleteTake: () => {
-    const oldTake = get().take;
+    const { take: oldTake, trash: oldTrash } = get();
     if (!oldTake) return;
+    revokeSnapshotUrls(oldTrash?.snapshots);
     set({ take: null, trash: oldTake, stage: "editor" });
   },
 
@@ -109,6 +143,7 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   },
 
   reset: () => {
+    revokeAllRecordingUrls(get());
     set({ ...DEFAULT_VALUES });
   },
 
