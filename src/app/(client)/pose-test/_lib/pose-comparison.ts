@@ -19,6 +19,47 @@ const RIGHT_SHOULDER = 6;
 const LEFT_HIP = 11;
 const RIGHT_HIP = 12;
 
+/**
+ * Maps each MoveNet COCO keypoint index to its horizontally mirrored partner
+ * (`Left` ↔ `Right`) so `x -> 1 - x` preserves visual screen-space correspondence.
+ */
+const MIRROR_KEYPOINT_INDEX_MAP: readonly number[] = [
+  0, // 0: Nose
+  2, // 1: Left Eye -> Right Eye
+  1, // 2: Right Eye -> Left Eye
+  4, // 3: Left Ear -> Right Ear
+  3, // 4: Right Ear -> Left Ear
+  6, // 5: Left Shoulder -> Right Shoulder
+  5, // 6: Right Shoulder -> Left Shoulder
+  8, // 7: Left Elbow -> Right Elbow
+  7, // 8: Right Elbow -> Left Elbow
+  10, // 9: Left Wrist -> Right Wrist
+  9, // 10: Right Wrist -> Left Wrist
+  12, // 11: Left Hip -> Right Hip
+  11, // 12: Right Hip -> Left Hip
+  14, // 13: Left Knee -> Right Knee
+  13, // 14: Right Knee -> Left Knee
+  16, // 15: Left Ankle -> Right Ankle
+  15, // 16: Right Ankle -> Left Ankle
+];
+
+export function getMirroredKeypointIndex(index: number): number {
+  return MIRROR_KEYPOINT_INDEX_MAP[index] ?? index;
+}
+
+/**
+ * Mirrors `[y, x, score]` keypoints horizontally (`x -> 1 - x`) and swaps
+ * paired `Left` ↔ `Right` MoveNet indices so keypoints stay aligned with a
+ * horizontally flipped image.
+ */
+export function mirrorKeypoints(keypoints: Keypoints): Keypoints {
+  return keypoints.map((_, index) => {
+    const srcIdx = getMirroredKeypointIndex(index);
+    const kp = keypoints[srcIdx] ?? keypoints[index];
+    return [kp[0], 1 - kp[1], kp[2]];
+  });
+}
+
 const MIN_SCALE = 1e-4;
 const FALLBACK_SCALE = 0.25;
 const POSITION_SIGMA = 0.42;
@@ -294,7 +335,9 @@ export function comparePoses(
     recordedIndices.push(i);
     targetPoints[i] = { x: tKp[1], y: tKp[0] };
 
-    const pKp = playerKeypoints[i];
+    const pSrcIdx = options.mirrorCamera ? getMirroredKeypointIndex(i) : i;
+    const pKp =
+      pSrcIdx < playerKeypoints.length ? playerKeypoints[pSrcIdx] : undefined;
     if (isValidKeypoint(pKp, playerThreshold)) {
       playerPoints[i] = {
         x: options.mirrorCamera ? 1 - pKp[1] : pKp[1],

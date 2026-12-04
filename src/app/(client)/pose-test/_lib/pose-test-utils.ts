@@ -1,5 +1,9 @@
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import { DEFAULT_POSE_THRESHOLD, type PoseJudgment } from "./pose-comparison";
+import {
+  DEFAULT_POSE_THRESHOLD,
+  mirrorKeypoints,
+  type PoseJudgment,
+} from "./pose-comparison";
 
 export const POSE_CAPTURE_COUNTDOWN_SECONDS = 3;
 
@@ -13,13 +17,16 @@ export const POSE_JUDGMENT_STYLES: Record<PoseJudgment, string> = {
 
 /**
  * Converts raw webcam `[y, x, score]` keypoints into canonical screen space at
- * capture time so `comparePoses(..., { mirrorCamera })` mirrors `/play/[id]`.
+ * capture time, flipping `x` and swapping Left/Right indices when mirrored so
+ * stored keypoints match the captured photo regardless of live mirror state.
  */
 export function canonicalizeCapturedKeypoints(
   keypoints: Keypoints,
   mirrorCamera: boolean,
 ): Keypoints {
-  return keypoints.map(([y, x, score]) => [y, mirrorCamera ? 1 - x : x, score]);
+  return mirrorCamera
+    ? mirrorKeypoints(keypoints)
+    : keypoints.map(([y, x, score]) => [y, x, score]);
 }
 
 /**

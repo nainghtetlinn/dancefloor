@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import { comparePoses, scoreToPoseJudgment } from "./pose-comparison";
+import {
+  comparePoses,
+  getMirroredKeypointIndex,
+  scoreToPoseJudgment,
+} from "./pose-comparison";
 
 /**
  * Generates an upright canonical 17-keypoint pose in `[y, x, score]` screen coordinates.
@@ -45,7 +49,9 @@ function transformPose(
   },
 ): Keypoints {
   const { scale, offsetX, offsetY, mirror = false } = options;
-  return keypoints.map(([y, x, score]) => {
+  return keypoints.map((_, index) => {
+    const srcIdx = mirror ? getMirroredKeypointIndex(index) : index;
+    const [y, x, score] = keypoints[srcIdx] ?? keypoints[index];
     const scaledY = 0.5 + (y - 0.5) * scale + offsetY;
     const scaledX = 0.5 + (x - 0.5) * scale + offsetX;
     return [scaledY, mirror ? 1 - scaledX : scaledX, score];

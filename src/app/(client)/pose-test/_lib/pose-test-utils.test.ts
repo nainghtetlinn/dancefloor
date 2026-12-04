@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import { comparePoses } from "./pose-comparison";
+import { comparePoses, mirrorKeypoints } from "./pose-comparison";
 import {
   canonicalizeCapturedKeypoints,
   countValidKeypoints,
@@ -27,24 +27,55 @@ const SAMPLE_RAW_POSE: Keypoints = [
   [0.88, 0.58, 0.9], // 16: Right Ankle
 ];
 
-test("canonicalizeCapturedKeypoints flips horizontal coordinate only when mirrored", () => {
+test("canonicalizeCapturedKeypoints flips horizontal coordinate and swaps Left/Right indices when mirrored", () => {
   const unmirrored = canonicalizeCapturedKeypoints(SAMPLE_RAW_POSE, false);
   assert.deepEqual(unmirrored, SAMPLE_RAW_POSE);
 
   const mirrored = canonicalizeCapturedKeypoints(SAMPLE_RAW_POSE, true);
-  assert.equal(mirrored[9][0], SAMPLE_RAW_POSE[9][0]);
-  assert.ok(Math.abs(mirrored[9][1] - 0.7) < 1e-6);
-  assert.equal(mirrored[9][2], SAMPLE_RAW_POSE[9][2]);
+  // Raw Left Wrist (9) at x=0.30 raised -> mirrored Right Wrist (10) at x=0.70 raised
+  assert.equal(mirrored[10][0], SAMPLE_RAW_POSE[9][0]);
+  assert.ok(Math.abs(mirrored[10][1] - 0.7) < 1e-6);
+  assert.equal(mirrored[10][2], SAMPLE_RAW_POSE[9][2]);
 
-  // Same raw webcam pose captured with mirrorCamera=true scores 100 against itself
+  // Raw Right Wrist (10) at x=0.64 lowered -> mirrored Left Wrist (9) at x=0.36 lowered
+  assert.equal(mirrored[9][0], SAMPLE_RAW_POSE[10][0]);
+  assert.ok(Math.abs(mirrored[9][1] - 0.36) < 1e-6);
+  assert.equal(mirrored[9][2], SAMPLE_RAW_POSE[10][2]);
+
+  // Same raw webcam pose captured with mirrorCamera=true scores 100 against itself when live mirrorCamera=true
   assert.equal(
     comparePoses(SAMPLE_RAW_POSE, mirrored, { mirrorCamera: true }),
     100,
   );
-  // Same raw webcam pose captured with mirrorCamera=false scores 100 against itself
+  // Same raw webcam pose captured with mirrorCamera=false scores 100 against itself when live mirrorCamera=false
   assert.equal(
     comparePoses(SAMPLE_RAW_POSE, unmirrored, { mirrorCamera: false }),
     100,
+  );
+
+  // Visually matching live pose with opposite mirrorCamera setting also scores 100
+  // (e.g., captured mirrored with physical left-up, then live unmirrored with physical right-up matching the photo)
+  const visuallyMatchingUnmirroredLive = mirrorKeypoints(SAMPLE_RAW_POSE);
+  assert.equal(
+    comparePoses(visuallyMatchingUnmirroredLive, mirrored, {
+      mirrorCamera: false,
+    }),
+    100,
+  );
+  // Conversely, captured unmirrored then live mirrored with visually matching pose scores 100
+  assert.equal(
+    comparePoses(visuallyMatchingUnmirroredLive, unmirrored, {
+      mirrorCamera: true,
+    }),
+    100,
+  );
+
+  // Visually opposite pose when mirror setting flips scores low (not a false match)
+  assert.ok(
+    comparePoses(SAMPLE_RAW_POSE, mirrored, { mirrorCamera: false }) < 70,
+  );
+  assert.ok(
+    comparePoses(SAMPLE_RAW_POSE, unmirrored, { mirrorCamera: true }) < 70,
   );
 });
 
