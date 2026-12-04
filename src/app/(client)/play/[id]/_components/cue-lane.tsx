@@ -42,6 +42,8 @@ const HIT_ZONE_PULSE_OPTIONS: KeyframeAnimationOptions = {
 };
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const CUE_JOINT_RADIUS = 1.5;
+const CUE_HEAD_RADIUS = 4.5;
 
 function subscribeReducedMotion(onStoreChange: () => void): () => void {
   if (
@@ -234,8 +236,20 @@ function KeyPoseCueItem({
             </g>
             <g fill="#22d3ee">
               {projection.joints.map((joint) => (
-                <circle key={joint.index} cx={joint.cx} cy={joint.cy} r={2.5} />
+                <circle
+                  key={joint.index}
+                  cx={joint.cx}
+                  cy={joint.cy}
+                  r={CUE_JOINT_RADIUS}
+                />
               ))}
+              {projection.head ? (
+                <circle
+                  cx={projection.head.cx}
+                  cy={projection.head.cy}
+                  r={CUE_HEAD_RADIUS}
+                />
+              ) : null}
             </g>
           </svg>
         </div>

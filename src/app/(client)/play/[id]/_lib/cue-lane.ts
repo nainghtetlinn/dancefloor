@@ -9,12 +9,19 @@ import type { Keypoints } from "@/stores/useMoveNetStore";
 export const CUE_SVG_WIDTH = 80;
 export const CUE_SVG_HEIGHT = 60;
 export const CUE_POSE_THRESHOLD = 0.5;
+const NOSE_KEYPOINT_INDEX = 0;
+const FIRST_BODY_KEYPOINT_INDEX = 5;
 
 export const CUE_TOTAL_DURATION_SEC = KEY_POSE_LEAD_IN_SEC + KEY_POSE_EXIT_SEC;
 export const CUE_TOTAL_DURATION_MS = CUE_TOTAL_DURATION_SEC * 1000;
 export const CUE_ARRIVAL_OFFSET = KEY_POSE_LEAD_IN_SEC / CUE_TOTAL_DURATION_SEC;
 export const CUE_ENTER_END_OFFSET = 0.22 * CUE_ARRIVAL_OFFSET;
 export const CUE_DRIFT_THRESHOLD_MS = 32;
+
+export interface CueSkeletonHead {
+  cx: number;
+  cy: number;
+}
 
 export interface CueSkeletonJoint {
   index: number;
@@ -33,6 +40,7 @@ export interface CueSkeletonSegment {
 
 export interface CueSkeletonProjection {
   viewBox: string;
+  head: CueSkeletonHead | null;
   joints: CueSkeletonJoint[];
   segments: CueSkeletonSegment[];
 }
@@ -69,14 +77,24 @@ export function haveSameActiveCueIndices(
 
 /**
  * Projects normalized `[y, x, score]` MoveNet keypoints into a `4:3` SVG
- * coordinate space using `SKELETON_EDGES` and `0.5` confidence thresholding
- * without extra horizontal mirroring.
+ * coordinate space using `0.5` confidence thresholding without extra horizontal
+ * mirroring. Nose (`0`) is projected separately as `head`, eyes/ears (`1..4`)
+ * and facial edges are omitted, and body joints/segments (`5..16`) follow
+ * `SKELETON_EDGES`.
  */
 export function projectCueSkeleton(
   keypoints: Keypoints,
 ): CueSkeletonProjection {
+  const nose = keypoints[NOSE_KEYPOINT_INDEX];
+  const head: CueSkeletonHead | null = isVisibleKeypoint(nose)
+    ? {
+        cx: nose[1] * CUE_SVG_WIDTH,
+        cy: nose[0] * CUE_SVG_HEIGHT,
+      }
+    : null;
+
   const joints: CueSkeletonJoint[] = [];
-  for (let i = 0; i < keypoints.length; i++) {
+  for (let i = FIRST_BODY_KEYPOINT_INDEX; i < keypoints.length; i++) {
     const point = keypoints[i];
     if (isVisibleKeypoint(point)) {
       joints.push({
@@ -90,6 +108,9 @@ export function projectCueSkeleton(
   const segments: CueSkeletonSegment[] = [];
   for (let i = 0; i < SKELETON_EDGES.length; i++) {
     const [from, to] = SKELETON_EDGES[i];
+    if (from < FIRST_BODY_KEYPOINT_INDEX || to < FIRST_BODY_KEYPOINT_INDEX) {
+      continue;
+    }
     const kp1 = keypoints[from];
     const kp2 = keypoints[to];
     if (isVisibleKeypoint(kp1) && isVisibleKeypoint(kp2)) {
@@ -106,6 +127,7 @@ export function projectCueSkeleton(
 
   return {
     viewBox: `0 0 ${CUE_SVG_WIDTH} ${CUE_SVG_HEIGHT}`,
+    head,
     joints,
     segments,
   };
