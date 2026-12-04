@@ -7,6 +7,7 @@ export interface RecordedTake {
   id: string;
   frames: RecordedFrame[];
   keyPoses: KeyPose[];
+  snapshots: (Blob | null)[];
 }
 
 export type RecordingStatus = "idle" | "countdown" | "recording";
@@ -16,6 +17,7 @@ export interface RecordingData {
   status: RecordingStatus;
   countdown: number;
   pendingFrames: RecordedFrame[];
+  pendingSnapshots: (Blob | null)[];
   take: RecordedTake | null;
   trash: RecordedTake | null;
   stage: TakeStage;
@@ -24,7 +26,7 @@ export interface RecordingData {
 export interface RecordingActions {
   startCountdown: () => void;
   tickCountdown: () => void;
-  pushFrame: (frame: RecordedFrame) => void;
+  pushFrame: (frame: RecordedFrame, snapshot?: Blob | null) => void;
   stopRecording: () => void;
   cancelRecording: () => void;
   deleteTake: () => void;
@@ -43,6 +45,7 @@ const DEFAULT_VALUES: RecordingData = {
   status: "idle",
   countdown: 5,
   pendingFrames: [],
+  pendingSnapshots: [],
   take: null,
   trash: null,
   stage: "editor",
@@ -52,7 +55,12 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
   ...DEFAULT_VALUES,
 
   startCountdown: () => {
-    set({ status: "countdown", countdown: 5, pendingFrames: [] });
+    set({
+      status: "countdown",
+      countdown: 5,
+      pendingFrames: [],
+      pendingSnapshots: [],
+    });
   },
 
   tickCountdown: () => {
@@ -65,31 +73,41 @@ export const useRecordingStore = create<RecordingStore>((set, get) => ({
     }
   },
 
-  pushFrame: (frame) => {
-    set((state) => ({ pendingFrames: [...state.pendingFrames, frame] }));
+  pushFrame: (frame, snapshot = null) => {
+    set((state) => ({
+      pendingFrames: [...state.pendingFrames, frame],
+      pendingSnapshots: [...state.pendingSnapshots, snapshot],
+    }));
   },
 
   stopRecording: () => {
-    const { pendingFrames } = get();
+    const { pendingFrames, pendingSnapshots } = get();
     if (pendingFrames.length === 0) {
-      set({ status: "idle", pendingFrames: [] });
+      set({ status: "idle", pendingFrames: [], pendingSnapshots: [] });
       return;
     }
     const take: RecordedTake = {
       id: crypto.randomUUID(),
       frames: pendingFrames,
       keyPoses: [],
+      snapshots: pendingSnapshots,
     };
     set({
       status: "idle",
       pendingFrames: [],
+      pendingSnapshots: [],
       take,
       stage: "editor",
     });
   },
 
   cancelRecording: () => {
-    set({ status: "idle", countdown: 5, pendingFrames: [] });
+    set({
+      status: "idle",
+      countdown: 5,
+      pendingFrames: [],
+      pendingSnapshots: [],
+    });
   },
 
   deleteTake: () => {

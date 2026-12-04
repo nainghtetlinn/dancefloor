@@ -265,6 +265,8 @@ export const Editor = () => {
 
   const activeFrame = frames[frameIndex] ?? null;
   const prevFrame = frameIndex > 0 ? (frames[frameIndex - 1] ?? null) : null;
+  const activeSnapshot = take.snapshots[frameIndex] ?? null;
+  const nextSnapshot = take.snapshots[frameIndex + 1] ?? null;
   const keyPoses = take.keyPoses ?? [];
   const isCurrentKeyPose = keyPoses.some((kp) => kp.frameIndex === frameIndex);
 
@@ -320,6 +322,8 @@ export const Editor = () => {
             <PoseCanvas
               keypoints={activeFrame?.keypoints ?? null}
               prevKeypoints={prevFrame?.keypoints ?? null}
+              snapshot={activeSnapshot}
+              nextSnapshot={nextSnapshot}
               isKeyPose={isCurrentKeyPose}
               onToggleKeyPose={handleToggleCurrentKeyPose}
             />
