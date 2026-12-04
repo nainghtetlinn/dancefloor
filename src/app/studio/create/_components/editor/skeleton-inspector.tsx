@@ -11,11 +11,16 @@ import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { KEYPOINT_NAMES, SKELETON_EDGES } from "@/lib/skeleton-topology";
+import {
+  getMirroredKeypointIndex,
+  KEYPOINT_NAMES,
+  SKELETON_EDGES,
+} from "@/lib/skeleton-topology";
 import { cn } from "@/lib/utils";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { type EditorTool, useEditingStore } from "../../_lib/useEditingStore";
+import { useRecordingStore } from "../../_lib/useRecordingStore";
 
 // Normalized (0-100, 0-130) anatomical schematic coordinates (Left on physical left, Right on physical right)
 const SCHEMATIC_COORDS: readonly [number, number][] = [
@@ -44,6 +49,9 @@ interface SkeletonInspectorProps {
 
 export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
   const threshold = useSettingsStore((s) => s.threshold);
+  const storeMirrorCamera = useSettingsStore((s) => s.mirrorCamera);
+  const recordedMirror = useRecordingStore((s) => s.take?.recordedMirror);
+  const mirrorCamera = recordedMirror ?? storeMirrorCamera;
 
   const tool = useEditingStore((s) => s.tool);
   const activeIndex = useEditingStore((s) => s.activeIndex);
@@ -56,6 +64,9 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
   const removeKeypoint = useEditingStore((s) => s.removeKeypoint);
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const resolveTargetIndex = (slotIdx: number) =>
+    mirrorCamera ? slotIdx : getMirroredKeypointIndex(slotIdx);
 
   const missingCount = keypoints
     ? keypoints.filter((kp) => kp[2] < threshold).length
@@ -172,8 +183,10 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
             {SKELETON_EDGES.map(([a, b]) => {
               const [ax, ay] = SCHEMATIC_COORDS[a];
               const [bx, by] = SCHEMATIC_COORDS[b];
-              const validA = (keypoints?.[a]?.[2] ?? 0) >= threshold;
-              const validB = (keypoints?.[b]?.[2] ?? 0) >= threshold;
+              const targetA = resolveTargetIndex(a);
+              const targetB = resolveTargetIndex(b);
+              const validA = (keypoints?.[targetA]?.[2] ?? 0) >= threshold;
+              const validB = (keypoints?.[targetB]?.[2] ?? 0) >= threshold;
               const bothValid = validA && validB;
 
               return (
@@ -194,19 +207,21 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
             })}
 
             {/* Keypoint Nodes */}
-            {SCHEMATIC_COORDS.map(([sx, sy], i) => {
-              const score = keypoints?.[i]?.[2] ?? 0;
+            {SCHEMATIC_COORDS.map(([sx, sy], slotIdx) => {
+              const targetIdx = resolveTargetIndex(slotIdx);
+              const targetName = KEYPOINT_NAMES[targetIdx];
+              const score = keypoints?.[targetIdx]?.[2] ?? 0;
               const isValid = score >= threshold;
-              const isActive = activeIndex === i;
-              const isHovered = hoveredIdx === i;
+              const isActive = activeIndex === targetIdx;
+              const isHovered = hoveredIdx === targetIdx;
               const disabled = !keypoints || (tool === "remove" && !isValid);
 
               return (
                 <g
-                  key={KEYPOINT_NAMES[i]}
+                  key={KEYPOINT_NAMES[slotIdx]}
                   role="button"
                   tabIndex={disabled ? -1 : 0}
-                  aria-label={`${KEYPOINT_NAMES[i]} (${isValid ? "valid" : "missing"})`}
+                  aria-label={`${targetName} (${isValid ? "valid" : "missing"})`}
                   aria-disabled={disabled}
                   className={cn(
                     "outline-none",
@@ -214,23 +229,23 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
                       ? "cursor-not-allowed opacity-50"
                       : "cursor-pointer",
                   )}
-                  onMouseEnter={() => setHoveredIdx(i)}
+                  onMouseEnter={() => setHoveredIdx(targetIdx)}
                   onMouseLeave={() => setHoveredIdx(null)}
                   onClick={() => {
                     if (disabled) return;
                     if (tool === "remove") {
-                      removeKeypoint(i, threshold);
+                      removeKeypoint(targetIdx, threshold);
                     } else {
-                      setActiveIndex(isActive ? null : i);
+                      setActiveIndex(isActive ? null : targetIdx);
                     }
                   }}
                   onKeyDown={(e) => {
                     if (!disabled && (e.key === "Enter" || e.key === " ")) {
                       e.preventDefault();
                       if (tool === "remove") {
-                        removeKeypoint(i, threshold);
+                        removeKeypoint(targetIdx, threshold);
                       } else {
-                        setActiveIndex(isActive ? null : i);
+                        setActiveIndex(isActive ? null : targetIdx);
                       }
                     }
                   }}
