@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { KeyPose } from "@/lib/choreography";
+import { mirrorKeypoints } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   advanceScoringPlayback,
@@ -36,7 +37,7 @@ function makePose(armOffsetY = 0, mirror = false): Keypoints {
     [0.88, 0.42, 1],
     [0.88, 0.58, 1],
   ];
-  return mirror ? base.map(([y, x, s]) => [y, 1 - x, s]) : base;
+  return mirror ? mirrorKeypoints(base) : base;
 }
 
 test("Evaluation Window [t - 100ms, t + 100ms] gates MoveNet activation, retains peak Pose Score, and emits pop-up past t + 100ms", () => {

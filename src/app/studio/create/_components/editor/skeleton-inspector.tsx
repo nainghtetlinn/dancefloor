@@ -17,25 +17,25 @@ import type { Keypoints } from "@/stores/useMoveNetStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { type EditorTool, useEditingStore } from "../../_lib/useEditingStore";
 
-// Normalized (0-100, 0-130) anatomical schematic coordinates (unmirrored camera view)
+// Normalized (0-100, 0-130) anatomical schematic coordinates (Left on physical left, Right on physical right)
 const SCHEMATIC_COORDS: readonly [number, number][] = [
   [50, 18], // 0: Nose
-  [56, 13], // 1: Left Eye
-  [44, 13], // 2: Right Eye
-  [64, 16], // 3: Left Ear
-  [36, 16], // 4: Right Ear
-  [67, 36], // 5: Left Shoulder
-  [33, 36], // 6: Right Shoulder
-  [79, 56], // 7: Left Elbow
-  [21, 56], // 8: Right Elbow
-  [86, 76], // 9: Left Wrist
-  [14, 76], // 10: Right Wrist
-  [60, 72], // 11: Left Hip
-  [40, 72], // 12: Right Hip
-  [62, 97], // 13: Left Knee
-  [38, 97], // 14: Right Knee
-  [63, 120], // 15: Left Ankle
-  [37, 120], // 16: Right Ankle
+  [44, 13], // 1: Left Eye
+  [56, 13], // 2: Right Eye
+  [36, 16], // 3: Left Ear
+  [64, 16], // 4: Right Ear
+  [33, 36], // 5: Left Shoulder
+  [67, 36], // 6: Right Shoulder
+  [21, 56], // 7: Left Elbow
+  [79, 56], // 8: Right Elbow
+  [14, 76], // 9: Left Wrist
+  [86, 76], // 10: Right Wrist
+  [40, 72], // 11: Left Hip
+  [60, 72], // 12: Right Hip
+  [38, 97], // 13: Left Knee
+  [62, 97], // 14: Right Knee
+  [37, 120], // 15: Left Ankle
+  [63, 120], // 16: Right Ankle
 ];
 
 interface SkeletonInspectorProps {
@@ -44,7 +44,6 @@ interface SkeletonInspectorProps {
 
 export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
   const threshold = useSettingsStore((s) => s.threshold);
-  const mirrorCamera = useSettingsStore((s) => s.mirrorCamera);
 
   const tool = useEditingStore((s) => s.tool);
   const activeIndex = useEditingStore((s) => s.activeIndex);
@@ -58,7 +57,6 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
 
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const projectX = (x: number) => (mirrorCamera ? 100 - x : x);
   const missingCount = keypoints
     ? keypoints.filter((kp) => kp[2] < threshold).length
     : 17;
@@ -153,8 +151,8 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
         <div className="relative flex flex-col items-center justify-center rounded-md border border-border/60 bg-background p-2">
           {/* Orientation Side Labels */}
           <div className="pointer-events-none absolute top-2 right-3 left-3 flex justify-between font-mono text-[10px] text-muted-foreground/60 uppercase">
-            <span>{mirrorCamera ? "Left (L)" : "Right (R)"}</span>
-            <span>{mirrorCamera ? "Right (R)" : "Left (L)"}</span>
+            <span>Left (L)</span>
+            <span>Right (R)</span>
           </div>
 
           <svg
@@ -181,9 +179,9 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
               return (
                 <line
                   key={`${a}-${b}`}
-                  x1={projectX(ax)}
+                  x1={ax}
                   y1={ay}
-                  x2={projectX(bx)}
+                  x2={bx}
                   y2={by}
                   strokeWidth={bothValid ? 1.6 : 1.1}
                   strokeDasharray={bothValid ? undefined : "2 2"}
@@ -238,17 +236,12 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
                   }}
                 >
                   {/* Generous invisible touch target */}
-                  <circle
-                    cx={projectX(sx)}
-                    cy={sy}
-                    r={6.5}
-                    fill="transparent"
-                  />
+                  <circle cx={sx} cy={sy} r={6.5} fill="transparent" />
 
                   {/* Outer halo on active/hover */}
                   {(isActive || (isHovered && !disabled)) && (
                     <circle
-                      cx={projectX(sx)}
+                      cx={sx}
                       cy={sy}
                       r={5.5}
                       className={cn(
@@ -264,7 +257,7 @@ export const SkeletonInspector = ({ keypoints }: SkeletonInspectorProps) => {
 
                   {/* Main Node Point */}
                   <circle
-                    cx={projectX(sx)}
+                    cx={sx}
                     cy={sy}
                     r={isActive ? 3.6 : 2.8}
                     className={cn(

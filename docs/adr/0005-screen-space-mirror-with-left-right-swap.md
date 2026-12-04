@@ -1,6 +1,6 @@
 # Screen-Space Mirror Alignment With Left/Right Keypoint Swap
 
-Status: accepted (applied to `src/app/(client)/pose-test`; `/studio` and `/play/[id]` remain unchanged pending sandbox verification)
+Status: accepted
 
 MoveNet detects poses on the unflipped raw `<video>` element and outputs coordinates with anatomical labels (`Left Wrist`, `Right Wrist`, etc.) in unmirrored camera space. Previously, horizontal mirroring (`mirrorCamera: true`) only transformed `x → 1 - x` without swapping paired Left/Right MoveNet keypoint indices (`1↔2`, `3↔4`, `5↔6`, `7↔8`, `9↔10`, `11↔12`, `13↔14`, `15↔16`), which broke visual pose matching whenever capture and live comparison used opposite `mirrorCamera` settings. We decided to define horizontal mirroring in screen space as **both** `x → 1 - x` and swapping paired Left/Right keypoint indices so stored canonical keypoints always match the horizontally flipped image and screen silhouette.
 
@@ -12,5 +12,5 @@ MoveNet detects poses on the unflipped raw `<video>` element and outputs coordin
 
 ## Consequences
 
-- Capturing with `mirrorCamera` ON or OFF produces a self-consistent screen-space pose aligned with its captured photo, and live comparison matches whenever the player's live camera view visually matches that reference regardless of whether live `mirrorCamera` matches the capture setting.
-- `src/lib/choreography.ts` (`prepareChoreographyExport`) and `src/app/(client)/play/[id]/_lib/pose-comparison.ts` still use the `1 - x`-only convention until this fix is validated in `/pose-test` and promoted to `/studio` and `/play/[id]`.
+- Capturing or exporting choreography (`canonicalizeCapturedKeypoints` in `/pose-test` and `prepareChoreographyExport` in `src/lib/choreography.ts` used by `/studio` publish) with `mirrorCamera` ON or OFF produces a self-consistent screen-space pose, and live comparison (`comparePoses` in `/pose-test` and `/play/[id]`) matches whenever the player's live view visually matches that reference regardless of whether live `mirrorCamera` matches the capture setting.
+- Previously published Tracks whose choreography JSON was exported with `mirrorCamera: true` before this change have `x` mirrored without `Left`/`Right` index swapping; re-publishing them in `/studio` fixes their stored orientation.

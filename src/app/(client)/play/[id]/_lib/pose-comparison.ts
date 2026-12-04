@@ -1,4 +1,7 @@
-import { SKELETON_EDGES } from "@/lib/skeleton-topology";
+import {
+  getMirroredKeypointIndex,
+  SKELETON_EDGES,
+} from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 
 export type PoseJudgment = "Perfect!" | "Nice!" | "Good!" | "Okay!" | "Miss!";
@@ -294,7 +297,9 @@ export function comparePoses(
     recordedIndices.push(i);
     targetPoints[i] = { x: tKp[1], y: tKp[0] };
 
-    const pKp = playerKeypoints[i];
+    const pSrcIdx = options.mirrorCamera ? getMirroredKeypointIndex(i) : i;
+    const pKp =
+      pSrcIdx < playerKeypoints.length ? playerKeypoints[pSrcIdx] : undefined;
     if (isValidKeypoint(pKp, playerThreshold)) {
       playerPoints[i] = {
         x: options.mirrorCamera ? 1 - pKp[1] : pKp[1],

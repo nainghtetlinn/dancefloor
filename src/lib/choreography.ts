@@ -1,4 +1,7 @@
-import { KEYPOINT_NAMES } from "@/lib/skeleton-topology";
+import {
+  getMirroredKeypointIndex,
+  KEYPOINT_NAMES,
+} from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 
 export interface RecordedFrame {
@@ -154,19 +157,24 @@ export function getActiveKeyPoseCues(
 }
 
 /**
- * Binarizes confidence scores to `0 | 1` and bakes horizontal mirroring into
- * canonical screen coordinates before uploading choreography JSON.
+ * Binarizes confidence scores to `0 | 1` and bakes horizontal mirroring
+ * (`x -> 1 - x` plus `Left` ↔ `Right` index swap) into canonical screen
+ * coordinates before uploading choreography JSON.
  */
 function normalizeKeypointsForExport(
   keypoints: Keypoints,
   threshold: number,
   mirrorCamera: boolean,
 ): Keypoints {
-  return keypoints.map(([y, x, score]) => [
-    clamp01(y),
-    clamp01(mirrorCamera ? 1 - x : x),
-    score >= threshold ? 1 : 0,
-  ]) as Keypoints;
+  return keypoints.map((_, index) => {
+    const srcIdx = mirrorCamera ? getMirroredKeypointIndex(index) : index;
+    const [y, x, score] = keypoints[srcIdx] ?? keypoints[index];
+    return [
+      clamp01(y),
+      clamp01(mirrorCamera ? 1 - x : x),
+      score >= threshold ? 1 : 0,
+    ];
+  }) as Keypoints;
 }
 
 /**
