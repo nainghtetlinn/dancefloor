@@ -360,17 +360,16 @@ export function getStageSetupRetryLabel(
 
 /**
  * Returns `true` when the lower-right Cue Lane should be visible on the Play Stage
- * (`countdown`, `playing`, `paused`), including in Practice Mode without a camera.
+ * across every `PlayStageStatus`, including in Practice Mode without a camera.
  */
 export function isCueLaneVisible(status: PlayStageStatus): boolean {
   switch (status) {
+    case "pre-play":
     case "countdown":
     case "playing":
     case "paused":
-      return true;
-    case "pre-play":
     case "complete":
-      return false;
+      return true;
   }
 }
 

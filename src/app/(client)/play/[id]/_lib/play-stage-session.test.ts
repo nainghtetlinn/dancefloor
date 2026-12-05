@@ -462,13 +462,12 @@ test("Camera and MoveNet readiness helpers derive statuses and targeted retry ac
   assert.equal(getStageSetupRetryLabel("retry-setup"), "Retry Setup");
 });
 
-test("isCueLaneVisible shows Cue Lane during countdown, playing, and paused (including Practice Mode) and hides it otherwise", () => {
+test("isCueLaneVisible shows Cue Lane across every stage (including Practice Mode)", () => {
+  assert.equal(isCueLaneVisible("pre-play"), true);
   assert.equal(isCueLaneVisible("countdown"), true);
   assert.equal(isCueLaneVisible("playing"), true);
   assert.equal(isCueLaneVisible("paused"), true);
-
-  assert.equal(isCueLaneVisible("pre-play"), false);
-  assert.equal(isCueLaneVisible("complete"), false);
+  assert.equal(isCueLaneVisible("complete"), true);
 
   // Practice Mode fallback keeps Cue Lane visible while Camera Monitor stays hidden
   const practiceMode = resolvePlayStageCameraMode({

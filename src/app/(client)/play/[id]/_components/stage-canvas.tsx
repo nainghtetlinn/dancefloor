@@ -31,42 +31,12 @@ import type { PoseJudgment } from "../_lib/pose-comparison";
 const STAGE_TELEMETRY_CLASS =
   "pointer-events-none absolute top-1 z-20 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
 
-const BEAM_ANIMATION_BY_MODE: Record<StageAtmosphereMode, string> = {
-  idle: "animate-[stage-beam-idle_5.5s_ease-in-out_infinite] motion-reduce:animate-none",
-  playing:
-    "animate-[stage-beam-playing_1.6s_ease-in-out_infinite] motion-reduce:animate-none",
-  paused: "opacity-40",
-};
-
 const FLOOR_ANIMATION_BY_MODE: Record<StageAtmosphereMode, string> = {
   idle: "animate-[stage-floor-idle_5s_ease-in-out_infinite] motion-reduce:animate-none",
   playing:
     "animate-[stage-floor-playing_1.6s_ease-in-out_infinite] motion-reduce:animate-none",
   paused: "opacity-55",
 };
-
-const STAGE_LIGHTING_BEAMS = [
-  {
-    side: "cyan",
-    positionClass: "-left-[8%] -rotate-[18deg] sm:left-[2%] sm:-rotate-[24deg]",
-    rgb: "34, 211, 238",
-    delay: undefined,
-  },
-  {
-    side: "magenta",
-    positionClass: "-right-[8%] rotate-[18deg] sm:right-[2%] sm:rotate-[24deg]",
-    rgb: "217, 70, 239",
-    delay: "0.4s",
-  },
-] as const;
-
-const BEAM_MASK_STYLE = {
-  clipPath: "polygon(38% 0%, 62% 0%, 100% 100%, 0% 100%)",
-  maskImage:
-    "linear-gradient(90deg, transparent 0%, black 26%, black 74%, transparent 100%)",
-  WebkitMaskImage:
-    "linear-gradient(90deg, transparent 0%, black 26%, black 74%, transparent 100%)",
-} as const;
 
 const JUDGMENT_POPUP_STYLES: Record<PoseJudgment, string> = {
   "Perfect!":
@@ -105,10 +75,10 @@ interface StageCanvasProps {
 }
 
 /**
- * Remaining-viewport Play Stage container with pure-CSS Stage Lighting beams,
- * perspective neon Stage Floor anchored beneath the centered 4:3 Main Stage
- * skeleton canvas, text-only Pose Judgment pop-ups, bottom-left Camera Monitor,
- * absolute telemetry readouts, and Pre-Play controls.
+ * Remaining-viewport Play Stage container with perspective neon Stage Floor
+ * anchored beneath the centered 4:3 Main Stage skeleton canvas, text-only
+ * Pose Judgment pop-ups, top-left Camera Monitor, absolute telemetry readouts,
+ * and Pre-Play controls.
  */
 export function StageCanvas({
   canvasRef,
@@ -132,7 +102,6 @@ export function StageCanvas({
   onStart,
   onRetrySetup,
 }: StageCanvasProps) {
-  const beamAnimationClass = BEAM_ANIMATION_BY_MODE[atmosphereMode];
   const floorAnimationClass = FLOOR_ANIMATION_BY_MODE[atmosphereMode];
 
   return (
@@ -140,47 +109,22 @@ export function StageCanvas({
       data-stage-atmosphere={atmosphereMode}
       className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 [container-type:size] sm:pb-9"
     >
-      {/* Pure-CSS Stage Lighting beams framing the Main Stage */}
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        className={cn(
+          STAGE_TELEMETRY_CLASS,
+          "right-4 flex flex-col gap-2 sm:right-6",
+        )}
       >
-        {STAGE_LIGHTING_BEAMS.map((beam) => (
-          <div
-            key={beam.side}
-            className={cn(
-              "absolute -top-[8%] h-[108%] w-[62%] origin-top sm:w-[46%]",
-              beam.positionClass,
-            )}
-          >
-            <div
-              className={cn("size-full", beamAnimationClass)}
-              style={{
-                ...BEAM_MASK_STYLE,
-                animationDelay:
-                  atmosphereMode === "paused" ? undefined : beam.delay,
-                background: `linear-gradient(180deg, rgba(${beam.rgb}, 0.22) 0%, rgba(${beam.rgb}, 0.08) 54%, transparent 92%)`,
-              }}
-            />
-          </div>
-        ))}
-      </div>
-
-      <output
-        aria-label="Track timestamp"
-        className={cn(STAGE_TELEMETRY_CLASS, "left-4 sm:left-6")}
-      >
-        {formatDuration(currentTime)} / {formatDuration(duration)}
-      </output>
-
-      {showScore && (
-        <output
-          aria-label="Running Pose Score"
-          className={cn(STAGE_TELEMETRY_CLASS, "right-4 sm:right-6")}
-        >
-          {runningScore !== null ? `${runningScore} / 100` : "0 / 100"}
+        <output aria-label="Track timestamp">
+          {formatDuration(currentTime)} / {formatDuration(duration)}
         </output>
-      )}
+
+        {showScore && (
+          <output aria-label="Running Pose Score">
+            {runningScore !== null ? `${runningScore} / 100` : "0 / 100"}
+          </output>
+        )}
+      </div>
 
       {/* Centered 4:3 Main Stage + anchored perspective neon Stage Floor */}
       <div className="relative z-10 aspect-[4/3] max-h-full w-[min(100cqw,calc(100cqh*4/3))] max-w-full">
@@ -198,9 +142,7 @@ export function StageCanvas({
               transform: "rotateX(58deg)",
               transformOrigin: "top center",
             }}
-          >
-            <div className="absolute inset-x-[14%] inset-y-[18%] border border-cyan-300/25" />
-          </div>
+          />
         </div>
 
         <canvas
@@ -234,13 +176,13 @@ export function StageCanvas({
         )}
       </div>
 
-      {/* Bottom-left 4:3 Camera Monitor (hidden cleanly in Practice Mode while keeping videoRef mounted) */}
+      {/* Top-left 4:3 Camera Monitor (hidden cleanly in Practice Mode while keeping videoRef mounted) */}
       <div
         aria-hidden={!showCameraMonitor}
         className={cn(
           "pointer-events-none absolute",
           showCameraMonitor
-            ? "bottom-3 left-4 z-20 aspect-[4/3] w-28 overflow-hidden border border-white/20 bg-[#0b0d1e]/90 shadow-[0_0_20px_rgba(34,211,238,0.18)] backdrop-blur-sm sm:bottom-4 sm:left-6 sm:w-40 md:w-44"
+            ? "top-0 left-4 z-20 aspect-[4/3] w-28 overflow-hidden border border-white/20 bg-[#0b0d1e]/90 shadow-[0_0_20px_rgba(34,211,238,0.18)] backdrop-blur-sm sm:left-6 sm:w-40 md:w-44"
             : "top-0 left-0 size-px opacity-0",
         )}
       >
@@ -273,7 +215,7 @@ export function StageCanvas({
           </Button>
 
           {cameraMode !== "preparing" && (
-            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-3 border border-white/15 bg-[#141633]/80 px-3 py-1.5 backdrop-blur-md">
+            <div className="pointer-events-auto flex flex-col items-center justify-center gap-3 border border-white/15 bg-[#141633]/80 px-3 py-1.5 backdrop-blur-md">
               <span
                 role="status"
                 aria-live="polite"
@@ -291,8 +233,6 @@ export function StageCanvas({
                 )}
                 <span>{getCameraReadinessLabel(cameraReadiness)}</span>
               </span>
-
-              <span className="h-3 w-px bg-white/15" aria-hidden="true" />
 
               <span
                 role="status"
