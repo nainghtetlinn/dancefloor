@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 interface PlayHudProps {
   title: string;
   artist: string;
-  isGameStarted: boolean;
+  isPlaying: boolean;
+  isMenuDisabled: boolean;
   onOpenMenu: () => void;
 }
 
@@ -19,7 +20,8 @@ interface PlayHudProps {
 export function PlayHud({
   title,
   artist,
-  isGameStarted,
+  isPlaying,
+  isMenuDisabled,
   onOpenMenu,
 }: PlayHudProps) {
   return (
@@ -29,7 +31,7 @@ export function PlayHud({
           href="/tracks"
           aria-label="Back to Tracks"
           className={cn(
-            buttonVariants({ variant: "outline", size: "icon" }),
+            buttonVariants({ variant: "ghost", size: "icon" }),
             "shrink-0",
           )}
         >
@@ -47,16 +49,18 @@ export function PlayHud({
         </div>
       </div>
 
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        onClick={onOpenMenu}
-        aria-label={isGameStarted ? "Pause" : "Open menu"}
-        className="shrink-0 rounded-none border-white/15 bg-[#141633]/60 font-mono text-xs uppercase tracking-wider backdrop-blur-sm hover:border-accent/60 hover:bg-accent/10"
-      >
-        {isGameStarted ? <Pause /> : <Menu />}
-      </Button>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={isMenuDisabled}
+          onClick={onOpenMenu}
+          aria-label={isPlaying ? "Pause" : "Menu"}
+        >
+          {isPlaying ? <Pause /> : <Menu />}
+        </Button>
+      </div>
     </header>
   );
 }

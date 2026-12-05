@@ -15,10 +15,16 @@ import {
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useWebcamStore } from "@/stores/useWebcamStore";
 import {
+  type CameraReadiness,
   isCameraMonitorVisible,
+  type MoveNetReadiness,
   type PlayStageCameraMode,
+  resolveCameraReadiness,
+  resolveMoveNetReadiness,
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
+  resolveStageSetupRetryAction,
+  type StageSetupRetryAction,
 } from "../_lib/play-stage-session";
 import {
   createPoseDetectionGate,
@@ -51,7 +57,7 @@ export function usePlayStagePose() {
   const [cameraSetupSettled, setCameraSetupSettled] = useState(false);
   const [modelSetupSettled, setModelSetupSettled] = useState(false);
   const poseSetupSettled = cameraSetupSettled && modelSetupSettled;
-  const [isRetryingCamera, setIsRetryingCamera] = useState(false);
+  const [isRetryingSetup, setIsRetryingSetup] = useState(false);
   const [settingsHydrated, setSettingsHydrated] = useState(() =>
     useSettingsStore.persist.hasHydrated(),
   );
@@ -60,6 +66,7 @@ export function usePlayStagePose() {
   const moveNetModel = useSettingsStore((state) => state.moveNetModel);
   const webcamStream = useWebcamStore((state) => state.stream);
   const isWebcamEnabled = useWebcamStore((state) => state.isEnabled);
+  const isModelLoading = useMoveNetStore((state) => state.isLoading);
   const isModelReady = useMoveNetStore((state) => state.isReady);
   const loadedModelType = useMoveNetStore((state) => state.modelType);
 
@@ -138,7 +145,7 @@ export function usePlayStagePose() {
     return () => {
       setCameraSetupSettled(false);
       setModelSetupSettled(false);
-      setIsRetryingCamera(false);
+      setIsRetryingSetup(false);
     };
   }, []);
 
@@ -154,31 +161,23 @@ export function usePlayStagePose() {
     };
   }, []);
 
-  const handleRetryCamera = useCallback(async () => {
-    if (isRetryingCamera) return;
-    setIsRetryingCamera(true);
-    try {
-      const {
-        cameraDeviceId: persistedCameraId,
-        moveNetModel: persistedModel,
-      } = useSettingsStore.getState();
-      await prepareCameraAndModel(persistedCameraId, persistedModel);
-      if (isMountedRef.current) {
-        setCameraSetupSettled(true);
-        setModelSetupSettled(true);
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setIsRetryingCamera(false);
-      }
-    }
-  }, [isRetryingCamera]);
-
   const targetModelVariant = resolveMoveNetVariant(moveNetModel);
   const showCameraMonitor = isCameraMonitorVisible({
     hasStream: webcamStream !== null,
     isWebcamEnabled,
   });
+  const cameraReadiness: CameraReadiness = resolveCameraReadiness({
+    hasStream: webcamStream !== null,
+    isWebcamEnabled,
+  });
+  const moveNetReadiness: MoveNetReadiness = resolveMoveNetReadiness({
+    isModelLoading: isModelLoading || !modelSetupSettled,
+    isModelReady: isModelReady && loadedModelType === targetModelVariant,
+  });
+  const retryAction: StageSetupRetryAction = resolveStageSetupRetryAction(
+    cameraReadiness,
+    moveNetReadiness,
+  );
   const cameraMode = resolvePlayStageCameraMode({
     setupSettled: poseSetupSettled,
     hasStream: webcamStream !== null,
@@ -186,6 +185,47 @@ export function usePlayStagePose() {
     isModelReady: isModelReady && loadedModelType === targetModelVariant,
   });
   cameraModeRef.current = cameraMode;
+
+  const handleRetrySetup = useCallback(async () => {
+    if (isRetryingSetup || !retryAction) return;
+    setIsRetryingSetup(true);
+    try {
+      const {
+        cameraDeviceId: persistedCameraId,
+        moveNetModel: persistedModel,
+      } = useSettingsStore.getState();
+
+      if (retryAction === "enable-camera") {
+        await useWebcamStore
+          .getState()
+          .enableWebcam(persistedCameraId ?? undefined, {
+            useSelectedFallback: false,
+          })
+          .catch(() => {});
+        if (isMountedRef.current) {
+          setCameraSetupSettled(true);
+        }
+      } else if (retryAction === "retry-model") {
+        await useMoveNetStore
+          .getState()
+          .loadModel(resolveMoveNetVariant(persistedModel))
+          .catch(() => {});
+        if (isMountedRef.current) {
+          setModelSetupSettled(true);
+        }
+      } else {
+        await prepareCameraAndModel(persistedCameraId, persistedModel);
+        if (isMountedRef.current) {
+          setCameraSetupSettled(true);
+          setModelSetupSettled(true);
+        }
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsRetryingSetup(false);
+      }
+    }
+  }, [isRetryingSetup, retryAction]);
 
   const resetPoseDetectionGuards = useCallback(() => {
     detectionGateRef.current.halt();
@@ -224,9 +264,12 @@ export function usePlayStagePose() {
     cameraSetupSettled,
     modelSetupSettled,
     cameraMode,
+    cameraReadiness,
+    moveNetReadiness,
+    retryAction,
     showCameraMonitor,
-    isRetryingCamera,
-    handleRetryCamera,
+    isRetryingSetup,
+    handleRetrySetup,
     triggerPoseDetection,
     resetPoseDetectionGuards,
     getPendingDetectionSampleTime,

@@ -62,7 +62,7 @@ export const useSettingsStore = create<SettingsStore>()(
       storage: createJSONStorage(() => localStorage),
 
       // Persist only settings values, stripping out action methods
-      partialize: (state) => {
+      partialize: (state): SettingsData => {
         return {
           cameraDeviceId: state.cameraDeviceId,
           mirrorCamera: state.mirrorCamera,
@@ -70,7 +70,9 @@ export const useSettingsStore = create<SettingsStore>()(
           sfxVolume: state.sfxVolume,
           muted: state.muted,
           moveNetModel: state.moveNetModel,
-        } as Partial<SettingsData>;
+          threshold: state.threshold,
+          targetFps: state.targetFps,
+        };
       },
     },
   ),

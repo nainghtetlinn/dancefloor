@@ -1,14 +1,15 @@
-import { Music, Volume2 } from "lucide-react";
+import { Music, Volume2, VolumeX } from "lucide-react";
 import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
-
-import { click8bitSound } from "@/lib/sound/click-8bit";
+import { Switch } from "@/components/ui/switch";
 import { playSound } from "@/lib/sound/sound-engine";
+import { toggle002Sound } from "@/lib/sound/toggle-002";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 
 export function AudioTab() {
   const musicVolume = useSettingsStore((state) => state.musicVolume);
   const sfxVolume = useSettingsStore((state) => state.sfxVolume);
+  const muted = useSettingsStore((state) => state.muted);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
   return (
@@ -26,7 +27,7 @@ export function AudioTab() {
             }
             onValueCommitted={async (v) => {
               const val = typeof v === "number" ? v : v[0];
-              await playSound(click8bitSound.dataUri, { volume: val / 100 });
+              await playSound(toggle002Sound.dataUri, { volume: val / 100 });
             }}
             max={100}
             step={1}
@@ -51,7 +52,7 @@ export function AudioTab() {
             }
             onValueCommitted={async (v) => {
               const val = typeof v === "number" ? v : v[0];
-              await playSound(click8bitSound.dataUri, { volume: val / 100 });
+              await playSound(toggle002Sound.dataUri, { volume: val / 100 });
             }}
             max={100}
             step={1}
@@ -61,6 +62,18 @@ export function AudioTab() {
             {sfxVolume}
           </span>
         </div>
+      </Field>
+
+      <Field orientation="horizontal">
+        <FieldTitle id="mute-label">
+          <VolumeX data-icon="inline-start" />
+          Mute
+        </FieldTitle>
+        <Switch
+          checked={muted}
+          onCheckedChange={(checked: boolean) => setSetting("muted", checked)}
+          aria-labelledby="mute-label"
+        />
       </Field>
     </FieldGroup>
   );

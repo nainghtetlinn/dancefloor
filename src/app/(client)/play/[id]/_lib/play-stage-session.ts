@@ -2,7 +2,6 @@ import type { ModelVariant } from "@/stores/useMoveNetStore";
 
 export type PlayStageStatus =
   | "pre-play"
-  | "pre-play-menu"
   | "countdown"
   | "playing"
   | "paused"
@@ -13,11 +12,13 @@ export type CountdownReturnStatus = "pre-play" | "paused";
 export interface PlayStageSession {
   status: PlayStageStatus;
   countdownReturnTo: CountdownReturnStatus;
+  isMenuOpen: boolean;
 }
 
 export const INITIAL_PLAY_STAGE_SESSION: PlayStageSession = {
   status: "pre-play",
   countdownReturnTo: "pre-play",
+  isMenuOpen: false,
 };
 
 export const PLAY_COUNTDOWN_SECONDS = 3;
@@ -47,11 +48,19 @@ export function transitionPlayStageSession(
   switch (event) {
     case "PLAY_REQUEST":
       return session.status === "pre-play"
-        ? { status: "countdown", countdownReturnTo: "pre-play" }
+        ? {
+            status: "countdown",
+            countdownReturnTo: "pre-play",
+            isMenuOpen: false,
+          }
         : session;
     case "RESUME_REQUEST":
       return session.status === "paused"
-        ? { status: "countdown", countdownReturnTo: "paused" }
+        ? {
+            status: "countdown",
+            countdownReturnTo: "paused",
+            isMenuOpen: false,
+          }
         : session;
     case "RESTART_REQUEST":
       if (
@@ -60,62 +69,104 @@ export function transitionPlayStageSession(
         session.status === "playing"
       ) {
         return {
-          status: "countdown",
+          status: "pre-play",
           countdownReturnTo: "pre-play",
+          isMenuOpen: false,
         };
       }
       return session;
     case "REPLAY_REQUEST":
       return session.status === "complete"
-        ? { status: "pre-play", countdownReturnTo: "pre-play" }
+        ? {
+            status: "pre-play",
+            countdownReturnTo: "pre-play",
+            isMenuOpen: false,
+          }
         : session;
     case "COUNTDOWN_COMPLETE":
       return session.status === "countdown"
-        ? { status: "playing", countdownReturnTo: "pre-play" }
+        ? {
+            status: "playing",
+            countdownReturnTo: "pre-play",
+            isMenuOpen: false,
+          }
         : session;
     case "COUNTDOWN_CANCEL":
       return session.status === "countdown"
-        ? { status: session.countdownReturnTo, countdownReturnTo: "pre-play" }
+        ? {
+            status: session.countdownReturnTo,
+            countdownReturnTo: "pre-play",
+            isMenuOpen: session.countdownReturnTo === "paused",
+          }
         : session;
     case "PLAY_START":
-      return { status: "playing", countdownReturnTo: "pre-play" };
+      return {
+        status: "playing",
+        countdownReturnTo: "pre-play",
+        isMenuOpen: false,
+      };
     case "PAUSE_REQUEST":
       if (session.status === "playing") {
-        return { status: "paused", countdownReturnTo: "pre-play" };
+        return {
+          status: "paused",
+          countdownReturnTo: "pre-play",
+          isMenuOpen: true,
+        };
       }
       if (session.status === "countdown") {
         return {
           status: session.countdownReturnTo,
           countdownReturnTo: "pre-play",
+          isMenuOpen: session.countdownReturnTo === "paused",
         };
       }
       return session;
     case "MENU_OPEN":
-      if (session.status === "pre-play") {
-        return { status: "pre-play-menu", countdownReturnTo: "pre-play" };
-      }
       if (session.status === "playing") {
-        return { status: "paused", countdownReturnTo: "pre-play" };
+        return {
+          status: "paused",
+          countdownReturnTo: "pre-play",
+          isMenuOpen: true,
+        };
+      }
+      if (session.status === "pre-play" || session.status === "paused") {
+        return {
+          ...session,
+          isMenuOpen: true,
+        };
       }
       return session;
     case "MENU_CLOSE":
-      return session.status === "pre-play-menu"
-        ? { status: "pre-play", countdownReturnTo: "pre-play" }
-        : session;
+      if (!session.isMenuOpen) {
+        return session;
+      }
+      return {
+        ...session,
+        isMenuOpen: false,
+      };
     case "SCRUB":
       if (session.status === "complete") {
-        return { status: "pre-play", countdownReturnTo: "pre-play" };
+        return {
+          status: "pre-play",
+          countdownReturnTo: "pre-play",
+          isMenuOpen: false,
+        };
       }
       if (session.status === "countdown") {
         return {
           status: session.countdownReturnTo,
           countdownReturnTo: "pre-play",
+          isMenuOpen: session.countdownReturnTo === "paused",
         };
       }
       return session;
     case "TRACK_COMPLETE":
       return session.status === "playing"
-        ? { status: "complete", countdownReturnTo: "pre-play" }
+        ? {
+            status: "complete",
+            countdownReturnTo: "pre-play",
+            isMenuOpen: false,
+          }
         : session;
     case "RESET":
       return INITIAL_PLAY_STAGE_SESSION;
@@ -201,7 +252,7 @@ export interface CameraMonitorVisibilityInputs {
 
 /**
  * Returns `true` when the bottom-left Camera Monitor should be visible
- * on the Play Stage (`hasStream && isWebcamEnabled`), hiding it in Practice Mode.
+ * on the Play Stage (`hasStream && isWebcamEnabled`), hiding it only when no webcam is active.
  */
 export function isCameraMonitorVisible({
   hasStream,
@@ -210,20 +261,115 @@ export function isCameraMonitorVisible({
   return hasStream && isWebcamEnabled;
 }
 
+export type CameraReadiness = "ready" | "unavailable";
+
+export type MoveNetReadiness = "loading" | "ready" | "unavailable";
+
+export interface MoveNetReadinessInputs {
+  isModelLoading: boolean;
+  isModelReady: boolean;
+}
+
+export type StageSetupRetryAction =
+  | "enable-camera"
+  | "retry-model"
+  | "retry-setup"
+  | null;
+
+const CAMERA_READINESS_LABELS: Record<CameraReadiness, string> = {
+  ready: "Camera Ready",
+  unavailable: "Camera Unavailable",
+};
+
+const MOVENET_READINESS_LABELS: Record<MoveNetReadiness, string> = {
+  loading: "Loading Model...",
+  ready: "MoveNet Ready",
+  unavailable: "MoveNet Unavailable",
+};
+
+const STAGE_SETUP_RETRY_LABELS: Record<
+  Exclude<StageSetupRetryAction, null>,
+  string
+> = {
+  "enable-camera": "Enable Camera",
+  "retry-model": "Retry Model",
+  "retry-setup": "Retry Setup",
+};
+
+/**
+ * Derives independent Camera readiness (`ready` vs `unavailable`) for Pre-Play status UI.
+ */
+export function resolveCameraReadiness(
+  inputs: CameraMonitorVisibilityInputs,
+): CameraReadiness {
+  return isCameraMonitorVisible(inputs) ? "ready" : "unavailable";
+}
+
+/**
+ * Returns the Pre-Play status label for the resolved Camera readiness state.
+ */
+export function getCameraReadinessLabel(status: CameraReadiness): string {
+  return CAMERA_READINESS_LABELS[status];
+}
+
+/**
+ * Derives independent MoveNet readiness (`loading`, `ready`, or `unavailable`).
+ */
+export function resolveMoveNetReadiness({
+  isModelLoading,
+  isModelReady,
+}: MoveNetReadinessInputs): MoveNetReadiness {
+  if (isModelLoading) return "loading";
+  return isModelReady ? "ready" : "unavailable";
+}
+
+/**
+ * Returns the Pre-Play status label for the resolved MoveNet readiness state.
+ */
+export function getMoveNetReadinessLabel(status: MoveNetReadiness): string {
+  return MOVENET_READINESS_LABELS[status];
+}
+
+/**
+ * Selects the targeted retry action based on which Play Stage setup dependency failed.
+ */
+export function resolveStageSetupRetryAction(
+  camera: CameraReadiness,
+  moveNet: MoveNetReadiness,
+): StageSetupRetryAction {
+  if (camera === "unavailable" && moveNet === "unavailable") {
+    return "retry-setup";
+  }
+  if (camera === "unavailable") {
+    return "enable-camera";
+  }
+  if (moveNet === "unavailable") {
+    return "retry-model";
+  }
+  return null;
+}
+
+/**
+ * Returns the button label for a targeted Play Stage setup retry action.
+ */
+export function getStageSetupRetryLabel(
+  action: Exclude<StageSetupRetryAction, null>,
+): string {
+  return STAGE_SETUP_RETRY_LABELS[action];
+}
+
 /**
  * Returns `true` when the lower-right Cue Lane should be visible on the Play Stage
- * (`countdown`, `playing`, `paused`), including in Practice Mode without a camera.
+ * across every `PlayStageStatus`, including in Practice Mode without a camera.
  */
 export function isCueLaneVisible(status: PlayStageStatus): boolean {
   switch (status) {
+    case "pre-play":
     case "countdown":
     case "playing":
     case "paused":
-      return true;
-    case "pre-play":
-    case "pre-play-menu":
     case "complete":
-      return false;
+      return true;
   }
 }
 
@@ -242,7 +388,6 @@ export function resolveStageAtmosphereMode(
     case "paused":
       return "paused";
     case "pre-play":
-    case "pre-play-menu":
     case "countdown":
     case "complete":
       return "idle";

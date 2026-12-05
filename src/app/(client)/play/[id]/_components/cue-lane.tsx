@@ -25,18 +25,18 @@ const CUE_ANIMATION_OPTIONS: KeyframeAnimationOptions = {
 };
 
 const HIT_ZONE_PULSE_KEYFRAMES: Keyframe[] = [
-  { opacity: 0.9, transform: "scale(1)", offset: 0 },
+  { opacity: 0, transform: "scaleY(0.25)", offset: 0 },
   {
     opacity: 1,
-    transform: "scale(1.28)",
-    offset: 0.35,
+    transform: "scaleY(1)",
+    offset: 0.3,
     easing: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
-  { opacity: 0, transform: "scale(1.42)", offset: 1 },
+  { opacity: 0, transform: "scaleY(1.12)", offset: 1 },
 ];
 
 const HIT_ZONE_PULSE_OPTIONS: KeyframeAnimationOptions = {
-  duration: 320,
+  duration: 380,
   easing: "ease-out",
   fill: "none",
 };
@@ -221,9 +221,9 @@ function KeyPoseCueItem({
           <svg
             viewBox={projection.viewBox}
             aria-hidden="true"
-            className="block aspect-[4/3] w-18 overflow-visible sm:w-20 md:w-24 lg:w-32 xl:w-36"
+            className="block aspect-[4/3] w-24 overflow-visible sm:w-28 md:w-34 lg:w-40 xl:w-46"
           >
-            <g stroke="#d946ef" strokeWidth={2.5} strokeLinecap="round">
+            <g stroke="#d946ef" strokeWidth={2} strokeLinecap="round">
               {projection.segments.map((segment) => (
                 <line
                   key={`${segment.from}-${segment.to}`}
@@ -319,19 +319,19 @@ export function CueLane({
       className="pointer-events-none absolute inset-x-0 bottom-3 z-20 h-24 select-none sm:bottom-4 sm:h-26 md:h-28 lg:h-36 xl:h-40"
     >
       {/* Runway span: left edge aligns with Hit-Zone center (0%), right edge with cue spawn (100%) */}
-      <div className="absolute inset-y-0 right-11 left-[max(47%,11rem)] sm:right-14 sm:left-[max(45%,14.5rem)] md:right-16 md:left-[75%] lg:right-20 xl:right-24">
-        <div className="absolute top-1/2 right-[-1.5rem] left-0 h-px -translate-y-1/2 bg-gradient-to-r from-cyan-400/50 via-fuchsia-400/25 to-transparent" />
+      <div className="absolute inset-y-0 right-11 left-[max(47%,11rem)] sm:right-14 sm:left-1/2 md:right-16 md:left-[65%] lg:right-20 xl:right-24">
+        <div className="absolute right-[-1.5rem] bottom-0 left-0 h-px bg-gradient-to-r from-cyan-400/60 via-fuchsia-400/30 to-transparent" />
+
+        <div
+          ref={hitZonePulseRef}
+          data-cue-hit-zone-pulse="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-22 origin-bottom -translate-x-1/2 bg-gradient-to-t from-cyan-400/55 via-fuchsia-500/25 to-transparent opacity-0 will-change-[transform,opacity] sm:w-24 md:w-28 lg:w-36 xl:w-42"
+        />
 
         <div
           data-cue-hit-zone="true"
-          className="absolute top-1/2 left-0 size-8 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-300/65 bg-cyan-400/[0.04] shadow-[0_0_16px_rgba(34,211,238,0.28),inset_0_0_10px_rgba(217,70,239,0.18)] sm:size-9 md:size-10 lg:size-14 xl:size-16"
-        >
-          <div
-            ref={hitZonePulseRef}
-            data-cue-hit-zone-pulse="true"
-            className="pointer-events-none absolute inset-0 rounded-full border border-cyan-300/80 opacity-0 shadow-[0_0_22px_rgba(34,211,238,0.72),0_0_14px_rgba(217,70,239,0.55)] will-change-[transform,opacity]"
-          />
-        </div>
+          className="absolute bottom-0 left-0 h-1 w-22 -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-300/60 via-cyan-300 to-fuchsia-400/70 shadow-[0_0_16px_rgba(34,211,238,0.6),0_0_8px_rgba(217,70,239,0.4)] sm:h-1.5 sm:w-24 md:w-28 lg:w-36 xl:w-42"
+        />
 
         {activeCues.map((cue) => (
           <KeyPoseCueItem

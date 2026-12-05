@@ -61,7 +61,7 @@ The compact live webcam preview on the Play Stage where a Player verifies their 
 _Avoid_: Webcam pip, self-view, camera box
 
 **Practice Mode**:
-Playing a Track on the Play Stage without an active webcam or MoveNet scoring—keeping the Main Stage choreography and Cue Lane visible while hiding the Camera Monitor, Pose Score, and Pose Judgment pop-ups.
+Playing a Track on the Play Stage without MoveNet scoring (due to no active webcam or an unavailable MoveNet model)—keeping the Main Stage choreography and Cue Lane visible while hiding Pose Score and Pose Judgment pop-ups, and hiding the Camera Monitor when no webcam is active.
 _Avoid_: No-camera mode, fallback mode, preview mode
 
 **Cue Lane**:

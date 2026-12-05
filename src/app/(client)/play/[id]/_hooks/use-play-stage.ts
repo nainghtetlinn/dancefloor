@@ -48,7 +48,6 @@ import {
   type PlayStageEvent,
   type PlayStageSession,
   resolveStageAtmosphereMode,
-  resolveVolumeChange,
   transitionPlayStageSession,
 } from "../_lib/play-stage-session";
 import { renderPlayStageFrame } from "../_lib/stage-renderer";
@@ -96,9 +95,12 @@ export function usePlayStage(track: PublishedTrack) {
     cameraSetupSettled,
     modelSetupSettled,
     cameraMode,
+    cameraReadiness,
+    moveNetReadiness,
+    retryAction,
     showCameraMonitor,
-    isRetryingCamera,
-    handleRetryCamera,
+    isRetryingSetup,
+    handleRetrySetup,
     triggerPoseDetection,
     resetPoseDetectionGuards,
     getPendingDetectionSampleTime,
@@ -162,8 +164,6 @@ export function usePlayStage(track: PublishedTrack) {
     (state) => state.muted,
     DEFAULT_SETTINGS.muted,
   );
-  const setSetting = useSettingsStore((state) => state.setSetting);
-  const updateSettings = useSettingsStore((state) => state.updateSettings);
 
   const audioError = audioFetchError ?? audioPlaybackError;
   const stageError = choreographyError ?? audioError;
@@ -692,17 +692,13 @@ export function usePlayStage(track: PublishedTrack) {
   }, [session.status, countdownValue, startAudioPlayback]);
 
   const beginCountdown = useCallback(
-    (
-      event: "PLAY_REQUEST" | "RESUME_REQUEST" | "RESTART_REQUEST",
-      options?: { forceRestart?: boolean },
-    ) => {
+    (event: "PLAY_REQUEST" | "RESUME_REQUEST") => {
       if (!audioElement || !isStageReady) return;
       ignoreNextPauseOnFinishRef.current = false;
 
       if (
-        options?.forceRestart ||
-        (effectiveTrackDuration !== null &&
-          audioElement.currentTime >= effectiveTrackDuration)
+        effectiveTrackDuration !== null &&
+        audioElement.currentTime >= effectiveTrackDuration
       ) {
         rewindStageToStart(audioElement);
       }
@@ -750,8 +746,21 @@ export function usePlayStage(track: PublishedTrack) {
   }, [beginCountdown]);
 
   const handleRestart = useCallback(() => {
-    beginCountdown("RESTART_REQUEST", { forceRestart: true });
-  }, [beginCountdown]);
+    if (!audioElement || !isStageReady) return;
+    ignoreNextPauseOnFinishRef.current = false;
+    resetPoseDetectionGuards();
+    if (!audioElement.paused) {
+      audioElement.pause();
+    }
+    rewindStageToStart(audioElement);
+    applySessionEvent("RESTART_REQUEST");
+  }, [
+    audioElement,
+    isStageReady,
+    resetPoseDetectionGuards,
+    rewindStageToStart,
+    applySessionEvent,
+  ]);
 
   const handleReplay = useCallback(() => {
     if (
@@ -787,21 +796,11 @@ export function usePlayStage(track: PublishedTrack) {
     resetAudioPlaybackState,
   ]);
 
-  const handleToggleMuted = useCallback(() => {
-    setSetting("muted", !muted);
-  }, [setSetting, muted]);
-
-  const handleVolumeChange = useCallback(
-    (nextVolume: number) => {
-      updateSettings(resolveVolumeChange(nextVolume, muted));
-    },
-    [updateSettings, muted],
-  );
-
   // Spacebar Play/Pause/Resume & Escape Pause/Cancel Countdown shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
+      if (sessionRef.current.isMenuOpen) return;
 
       if (event.code === "Escape") {
         const status = sessionRef.current.status;
@@ -857,9 +856,12 @@ export function usePlayStage(track: PublishedTrack) {
     audioError,
     stageError,
     cameraMode,
+    cameraReadiness,
+    moveNetReadiness,
+    retryAction,
     showCameraMonitor,
     mirrorCamera,
-    isRetryingCamera,
+    isRetryingSetup,
     currentTime: elapsedSeconds,
     duration: effectiveTrackDuration ?? track.duration,
     runningScore,
@@ -878,17 +880,17 @@ export function usePlayStage(track: PublishedTrack) {
       session.status === "pre-play" && isStageReady && !stageError,
     showCountdownOverlay:
       session.status === "countdown" && isStageReady && !stageError,
-    showMenuDialog:
-      (session.status === "pre-play-menu" || session.status === "paused") &&
-      isStageReady &&
-      !stageError,
-    isGamePaused: session.status === "paused",
-    isGameStarted: session.status === "playing" || session.status === "paused",
+    showMenuDialog: session.isMenuOpen && isStageReady && !stageError,
+    isMenuPaused: session.status === "paused",
+    isMenuDisabled:
+      !isStageReady ||
+      Boolean(stageError) ||
+      session.status === "countdown" ||
+      session.status === "complete",
+    isPlaying: session.status === "playing",
     atmosphereMode: resolveStageAtmosphereMode(session.status),
     showCompleteOverlay:
       session.status === "complete" && isStageReady && !stageError,
-    musicVolume,
-    muted,
     handleStart,
     handlePause,
     handleOpenMenu,
@@ -898,8 +900,6 @@ export function usePlayStage(track: PublishedTrack) {
     handleReplay,
     handleCancelCountdown,
     handleRetry,
-    handleRetryCamera,
-    handleToggleMuted,
-    handleVolumeChange,
+    handleRetrySetup,
   };
 }

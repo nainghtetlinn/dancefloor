@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import type { PublishedTrack } from "@/schemas/track";
 import { usePlayStage } from "../_hooks/use-play-stage";
 import { CueLane } from "./cue-lane";
@@ -7,6 +8,29 @@ import { MenuDialog } from "./menu-dialog";
 import { PlayHud } from "./play-hud";
 import { StageCanvas } from "./stage-canvas";
 import { StageOverlays } from "./stage-overlays";
+
+const STAGE_LIGHTING_BEAMS = [
+  {
+    side: "cyan",
+    positionClass: "-left-[8%] -rotate-[18deg] sm:left-[2%] sm:-rotate-[24deg]",
+    rgb: "34, 211, 238",
+    delay: undefined,
+  },
+  {
+    side: "magenta",
+    positionClass: "-right-[8%] rotate-[18deg] sm:right-[2%] sm:rotate-[24deg]",
+    rgb: "217, 70, 239",
+    delay: "0.4s",
+  },
+] as const;
+
+const BEAM_MASK_STYLE = {
+  clipPath: "polygon(38% 0%, 62% 0%, 100% 100%, 0% 100%)",
+  maskImage:
+    "linear-gradient(90deg, transparent 0%, black 26%, black 74%, transparent 100%)",
+  WebkitMaskImage:
+    "linear-gradient(90deg, transparent 0%, black 26%, black 74%, transparent 100%)",
+} as const;
 
 interface PlayStageProps {
   track: PublishedTrack;
@@ -23,10 +47,41 @@ export function PlayStage({ track }: PlayStageProps) {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden">
+      {/* Pure-CSS Stage Lighting beams originating from the top of the viewport */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+      >
+        {STAGE_LIGHTING_BEAMS.map((beam) => (
+          <div
+            key={beam.side}
+            className={cn(
+              "absolute -top-[8%] h-[108%] w-[62%] origin-top sm:w-[46%]",
+              beam.positionClass,
+            )}
+          >
+            <div
+              className={cn(
+                "size-full motion-reduce:animate-none",
+                stage.atmosphereMode === "playing"
+                  ? "animate-[stage-beam-playing_1.6s_ease-in-out_infinite]"
+                  : "animate-[stage-beam-idle_5.5s_ease-in-out_infinite]",
+              )}
+              style={{
+                ...BEAM_MASK_STYLE,
+                animationDelay: beam.delay,
+                background: `linear-gradient(180deg, rgba(${beam.rgb}, 0.22) 0%, rgba(${beam.rgb}, 0.08) 54%, transparent 92%)`,
+              }}
+            />
+          </div>
+        ))}
+      </div>
+
       <PlayHud
         title={track.title}
         artist={track.artist}
-        isGameStarted={stage.isGameStarted}
+        isPlaying={stage.isPlaying}
+        isMenuDisabled={stage.isMenuDisabled}
         onOpenMenu={stage.handleOpenMenu}
       />
 
@@ -56,9 +111,12 @@ export function PlayStage({ track }: PlayStageProps) {
         mirrorCamera={stage.mirrorCamera}
         showPrePlayOverlay={stage.showPrePlayOverlay}
         cameraMode={stage.cameraMode}
-        isRetryingCamera={stage.isRetryingCamera}
+        cameraReadiness={stage.cameraReadiness}
+        moveNetReadiness={stage.moveNetReadiness}
+        retryAction={stage.retryAction}
+        isRetryingSetup={stage.isRetryingSetup}
         onStart={stage.handleStart}
-        onRetryCamera={stage.handleRetryCamera}
+        onRetrySetup={stage.handleRetrySetup}
       />
 
       <StageOverlays
@@ -82,16 +140,12 @@ export function PlayStage({ track }: PlayStageProps) {
       {!stage.isLoading && (
         <MenuDialog
           open={stage.showMenuDialog}
-          isPaused={stage.isGamePaused}
+          isPaused={stage.isMenuPaused}
           title={track.title}
           artist={track.artist}
-          musicVolume={stage.musicVolume}
-          muted={stage.muted}
           onClose={stage.handleCloseMenu}
           onResume={stage.handleResume}
           onRestart={stage.handleRestart}
-          onToggleMuted={stage.handleToggleMuted}
-          onVolumeChange={stage.handleVolumeChange}
         />
       )}
     </div>

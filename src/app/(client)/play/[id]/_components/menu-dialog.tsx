@@ -1,6 +1,14 @@
 "use client";
 
-import { ArrowLeft, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  FlipHorizontal,
+  Music,
+  Play,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,40 +18,42 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { click8bitSound } from "@/lib/sound/click-8bit";
+import { playSound } from "@/lib/sound/sound-engine";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 
 interface MenuDialogProps {
   open: boolean;
   isPaused: boolean;
   title: string;
   artist: string;
-  musicVolume: number;
-  muted: boolean;
   onClose: () => void;
   onResume: () => void;
   onRestart: () => void;
-  onToggleMuted: () => void;
-  onVolumeChange: (nextVolume: number) => void;
 }
 
 /**
- * Modal Menu dialog for Play Stage with a top-right close icon button in both states.
- * Before the Track starts, exposes Back to Tracks and Music Volume/Mute controls;
- * once playback has started, pauses the Track and also exposes Resume and Restart.
+ * Play Stage menu dialog. Exposes Resume and Restart while paused,
+ * plus instant Audio and Mirror Camera controls and Back to Tracks.
  */
 export function MenuDialog({
   open,
   isPaused,
   title,
   artist,
-  musicVolume,
-  muted,
   onClose,
   onResume,
   onRestart,
-  onToggleMuted,
-  onVolumeChange,
 }: MenuDialogProps) {
+  const musicVolume = useSettingsStore((state) => state.musicVolume);
+  const sfxVolume = useSettingsStore((state) => state.sfxVolume);
+  const muted = useSettingsStore((state) => state.muted);
+  const mirrorCamera = useSettingsStore((state) => state.mirrorCamera);
+  const setSetting = useSettingsStore((state) => state.setSetting);
+
   return (
     <Dialog
       open={open}
@@ -57,7 +67,7 @@ export function MenuDialog({
         }
       }}
     >
-      <DialogContent className="dark gap-5 rounded-none border border-accent/25 bg-[#111329]/95 p-6 text-foreground shadow-[0_0_40px_rgba(9,9,13,0.9),0_0_24px_rgba(34,211,238,0.12)] ring-0 backdrop-blur-md sm:max-w-sm">
+      <DialogContent className="dark max-h-[90vh] gap-5 overflow-y-auto rounded-none border border-accent/25 bg-[#111329]/95 p-6 text-foreground shadow-[0_0_40px_rgba(9,9,13,0.9),0_0_24px_rgba(34,211,238,0.12)] ring-0 backdrop-blur-md sm:max-w-sm">
         <DialogHeader className="gap-1.5 text-center">
           <DialogTitle className="font-extrabold text-2xl text-white uppercase tracking-[0.14em]">
             {isPaused ? "Paused" : "Menu"}
@@ -67,9 +77,9 @@ export function MenuDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-5">
           {isPaused && (
-            <>
+            <div className="flex flex-col gap-2.5">
               <Button
                 type="button"
                 onClick={onResume}
@@ -88,8 +98,92 @@ export function MenuDialog({
                 <RotateCcw className="size-3.5" />
                 <span>Restart</span>
               </Button>
-            </>
+            </div>
           )}
+
+          <FieldGroup className="gap-4 border-white/10 border-y py-4">
+            <Field>
+              <FieldTitle id="menu-music-vol-label" className="text-white/90">
+                <Music data-icon="inline-start" />
+                Music Volume
+              </FieldTitle>
+              <div className="flex items-center gap-3">
+                <Slider
+                  value={musicVolume}
+                  onValueChange={(v: number | readonly number[]) =>
+                    setSetting("musicVolume", typeof v === "number" ? v : v[0])
+                  }
+                  onValueCommitted={async (v) => {
+                    const val = typeof v === "number" ? v : v[0];
+                    await playSound(click8bitSound.dataUri, {
+                      volume: val / 100,
+                    });
+                  }}
+                  max={100}
+                  step={1}
+                  aria-labelledby="menu-music-vol-label"
+                />
+                <span className="w-8 text-right text-white/70 text-xs tabular-nums">
+                  {musicVolume}
+                </span>
+              </div>
+            </Field>
+
+            <Field>
+              <FieldTitle id="menu-sfx-vol-label" className="text-white/90">
+                <Volume2 data-icon="inline-start" />
+                UI Sound Effects
+              </FieldTitle>
+              <div className="flex items-center gap-3">
+                <Slider
+                  value={sfxVolume}
+                  onValueChange={(v: number | readonly number[]) =>
+                    setSetting("sfxVolume", typeof v === "number" ? v : v[0])
+                  }
+                  onValueCommitted={async (v) => {
+                    const val = typeof v === "number" ? v : v[0];
+                    await playSound(click8bitSound.dataUri, {
+                      volume: val / 100,
+                    });
+                  }}
+                  max={100}
+                  step={1}
+                  aria-labelledby="menu-sfx-vol-label"
+                />
+                <span className="w-8 text-right text-white/70 text-xs tabular-nums">
+                  {sfxVolume}
+                </span>
+              </div>
+            </Field>
+
+            <Field orientation="horizontal">
+              <FieldTitle id="menu-mute-label" className="text-white/90">
+                <VolumeX data-icon="inline-start" />
+                Mute
+              </FieldTitle>
+              <Switch
+                checked={muted}
+                onCheckedChange={(checked: boolean) =>
+                  setSetting("muted", checked)
+                }
+                aria-labelledby="menu-mute-label"
+              />
+            </Field>
+
+            <Field orientation="horizontal">
+              <FieldTitle id="menu-mirror-label" className="text-white/90">
+                <FlipHorizontal data-icon="inline-start" />
+                Mirror Camera
+              </FieldTitle>
+              <Switch
+                checked={mirrorCamera}
+                onCheckedChange={(checked: boolean) =>
+                  setSetting("mirrorCamera", checked)
+                }
+                aria-labelledby="menu-mirror-label"
+              />
+            </Field>
+          </FieldGroup>
 
           <Link
             href="/tracks"
@@ -98,46 +192,6 @@ export function MenuDialog({
             <ArrowLeft className="size-3.5" />
             <span>Back to Tracks</span>
           </Link>
-        </div>
-
-        <div className="border-white/10 border-t pt-4">
-          <div className="flex flex-col gap-2.5 border border-white/10 bg-white/[0.03] p-3">
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-white/75 text-xs uppercase tracking-wider">
-                Music Volume
-              </span>
-              <span className="font-mono text-white text-xs tabular-nums">
-                {muted ? 0 : musicVolume}%
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                onClick={onToggleMuted}
-                aria-label={muted ? "Unmute" : "Mute"}
-                className="shrink-0 rounded-none text-white/80 hover:bg-white/10 hover:text-white"
-              >
-                {muted || musicVolume === 0 ? (
-                  <VolumeX className="size-4 text-white/55" />
-                ) : (
-                  <Volume2 className="size-4 text-accent" />
-                )}
-              </Button>
-              <Slider
-                value={[muted ? 0 : musicVolume]}
-                min={0}
-                max={100}
-                step={1}
-                aria-label="Music Volume"
-                onValueChange={(value) => {
-                  const next = typeof value === "number" ? value : value[0];
-                  onVolumeChange(next);
-                }}
-              />
-            </div>
-          </div>
         </div>
       </DialogContent>
     </Dialog>
