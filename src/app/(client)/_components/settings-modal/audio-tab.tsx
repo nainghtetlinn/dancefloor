@@ -1,6 +1,7 @@
-import { Music, Volume2 } from "lucide-react";
+import { Music, Volume2, VolumeX } from "lucide-react";
 import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 
 import { click8bitSound } from "@/lib/sound/click-8bit";
 import { playSound } from "@/lib/sound/sound-engine";
@@ -9,6 +10,7 @@ import { useSettingsStore } from "@/stores/useSettingsStore";
 export function AudioTab() {
   const musicVolume = useSettingsStore((state) => state.musicVolume);
   const sfxVolume = useSettingsStore((state) => state.sfxVolume);
+  const muted = useSettingsStore((state) => state.muted);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
   return (
@@ -61,6 +63,18 @@ export function AudioTab() {
             {sfxVolume}
           </span>
         </div>
+      </Field>
+
+      <Field orientation="horizontal">
+        <FieldTitle id="mute-label">
+          <VolumeX data-icon="inline-start" />
+          Mute
+        </FieldTitle>
+        <Switch
+          checked={muted}
+          onCheckedChange={(checked: boolean) => setSetting("muted", checked)}
+          aria-labelledby="mute-label"
+        />
       </Field>
     </FieldGroup>
   );

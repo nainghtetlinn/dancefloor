@@ -5,6 +5,7 @@ import {
   FieldGroup,
   FieldTitle,
 } from "@/components/ui/field";
+import { Slider } from "@/components/ui/slider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 
@@ -12,6 +13,7 @@ const FPS_OPTIONS = [30, 60] as const;
 
 export function PerformanceTab() {
   const moveNetModel = useSettingsStore((state) => state.moveNetModel);
+  const threshold = useSettingsStore((state) => state.threshold);
   const targetFps = useSettingsStore((state) => state.targetFps);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
@@ -39,6 +41,29 @@ export function PerformanceTab() {
             <CloudLightning /> Thunder
           </ToggleGroupItem>
         </ToggleGroup>
+      </Field>
+
+      <Field>
+        <FieldTitle id="threshold-label">Threshold</FieldTitle>
+        <FieldDescription>
+          Minimum confidence required for MoveNet keypoints to count during pose
+          comparison.
+        </FieldDescription>
+        <div className="flex items-center gap-3">
+          <Slider
+            value={threshold}
+            onValueChange={(v: number | readonly number[]) =>
+              setSetting("threshold", typeof v === "number" ? v : v[0])
+            }
+            min={0}
+            max={1}
+            step={0.01}
+            aria-labelledby="threshold-label"
+          />
+          <span className="w-10 text-right text-muted-foreground text-xs tabular-nums">
+            {threshold.toFixed(2)}
+          </span>
+        </div>
       </Field>
 
       <Field>
