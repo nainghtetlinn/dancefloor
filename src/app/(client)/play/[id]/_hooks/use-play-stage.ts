@@ -48,7 +48,6 @@ import {
   type PlayStageEvent,
   type PlayStageSession,
   resolveStageAtmosphereMode,
-  resolveVolumeChange,
   transitionPlayStageSession,
 } from "../_lib/play-stage-session";
 import { renderPlayStageFrame } from "../_lib/stage-renderer";
@@ -162,8 +161,6 @@ export function usePlayStage(track: PublishedTrack) {
     (state) => state.muted,
     DEFAULT_SETTINGS.muted,
   );
-  const setSetting = useSettingsStore((state) => state.setSetting);
-  const updateSettings = useSettingsStore((state) => state.updateSettings);
 
   const audioError = audioFetchError ?? audioPlaybackError;
   const stageError = choreographyError ?? audioError;
@@ -732,17 +729,17 @@ export function usePlayStage(track: PublishedTrack) {
     }
   }, [audioElement, isStageReady, resetPoseDetectionGuards, applySessionEvent]);
 
-  const handleOpenMenu = useCallback(() => {
+  const handleOpenSettings = useCallback(() => {
     if (!audioElement || !isStageReady) return;
     resetPoseDetectionGuards();
-    applySessionEvent("MENU_OPEN");
+    applySessionEvent("SETTINGS_OPEN");
     if (!audioElement.paused) {
       audioElement.pause();
     }
   }, [audioElement, isStageReady, resetPoseDetectionGuards, applySessionEvent]);
 
-  const handleCloseMenu = useCallback(() => {
-    applySessionEvent("MENU_CLOSE");
+  const handleCloseSettings = useCallback(() => {
+    applySessionEvent("SETTINGS_CLOSE");
   }, [applySessionEvent]);
 
   const handleResume = useCallback(() => {
@@ -787,21 +784,11 @@ export function usePlayStage(track: PublishedTrack) {
     resetAudioPlaybackState,
   ]);
 
-  const handleToggleMuted = useCallback(() => {
-    setSetting("muted", !muted);
-  }, [setSetting, muted]);
-
-  const handleVolumeChange = useCallback(
-    (nextVolume: number) => {
-      updateSettings(resolveVolumeChange(nextVolume, muted));
-    },
-    [updateSettings, muted],
-  );
-
   // Spacebar Play/Pause/Resume & Escape Pause/Cancel Countdown shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
+      if (sessionRef.current.isSettingsOpen) return;
 
       if (event.code === "Escape") {
         const status = sessionRef.current.status;
@@ -879,27 +866,24 @@ export function usePlayStage(track: PublishedTrack) {
     showCountdownOverlay:
       session.status === "countdown" && isStageReady && !stageError,
     showMenuDialog:
-      (session.status === "pre-play-menu" || session.status === "paused") &&
+      session.status === "paused" &&
+      !session.isSettingsOpen &&
       isStageReady &&
       !stageError,
-    isGamePaused: session.status === "paused",
+    showSettingsModal: session.isSettingsOpen && isStageReady && !stageError,
     isGameStarted: session.status === "playing" || session.status === "paused",
     atmosphereMode: resolveStageAtmosphereMode(session.status),
     showCompleteOverlay:
       session.status === "complete" && isStageReady && !stageError,
-    musicVolume,
-    muted,
     handleStart,
     handlePause,
-    handleOpenMenu,
-    handleCloseMenu,
+    handleOpenSettings,
+    handleCloseSettings,
     handleResume,
     handleRestart,
     handleReplay,
     handleCancelCountdown,
     handleRetry,
     handleRetryCamera,
-    handleToggleMuted,
-    handleVolumeChange,
   };
 }

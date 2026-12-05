@@ -2,7 +2,6 @@ import type { ModelVariant } from "@/stores/useMoveNetStore";
 
 export type PlayStageStatus =
   | "pre-play"
-  | "pre-play-menu"
   | "countdown"
   | "playing"
   | "paused"
@@ -13,11 +12,13 @@ export type CountdownReturnStatus = "pre-play" | "paused";
 export interface PlayStageSession {
   status: PlayStageStatus;
   countdownReturnTo: CountdownReturnStatus;
+  isSettingsOpen: boolean;
 }
 
 export const INITIAL_PLAY_STAGE_SESSION: PlayStageSession = {
   status: "pre-play",
   countdownReturnTo: "pre-play",
+  isSettingsOpen: false,
 };
 
 export const PLAY_COUNTDOWN_SECONDS = 3;
@@ -26,8 +27,8 @@ export type PlayStageEvent =
   | "PLAY_REQUEST"
   | "PLAY_START"
   | "PAUSE_REQUEST"
-  | "MENU_OPEN"
-  | "MENU_CLOSE"
+  | "SETTINGS_OPEN"
+  | "SETTINGS_CLOSE"
   | "RESUME_REQUEST"
   | "RESTART_REQUEST"
   | "REPLAY_REQUEST"
@@ -47,11 +48,19 @@ export function transitionPlayStageSession(
   switch (event) {
     case "PLAY_REQUEST":
       return session.status === "pre-play"
-        ? { status: "countdown", countdownReturnTo: "pre-play" }
+        ? {
+            status: "countdown",
+            countdownReturnTo: "pre-play",
+            isSettingsOpen: false,
+          }
         : session;
     case "RESUME_REQUEST":
       return session.status === "paused"
-        ? { status: "countdown", countdownReturnTo: "paused" }
+        ? {
+            status: "countdown",
+            countdownReturnTo: "paused",
+            isSettingsOpen: false,
+          }
         : session;
     case "RESTART_REQUEST":
       if (
@@ -62,60 +71,99 @@ export function transitionPlayStageSession(
         return {
           status: "countdown",
           countdownReturnTo: "pre-play",
+          isSettingsOpen: false,
         };
       }
       return session;
     case "REPLAY_REQUEST":
       return session.status === "complete"
-        ? { status: "pre-play", countdownReturnTo: "pre-play" }
+        ? {
+            status: "pre-play",
+            countdownReturnTo: "pre-play",
+            isSettingsOpen: false,
+          }
         : session;
     case "COUNTDOWN_COMPLETE":
       return session.status === "countdown"
-        ? { status: "playing", countdownReturnTo: "pre-play" }
+        ? {
+            status: "playing",
+            countdownReturnTo: "pre-play",
+            isSettingsOpen: false,
+          }
         : session;
     case "COUNTDOWN_CANCEL":
       return session.status === "countdown"
-        ? { status: session.countdownReturnTo, countdownReturnTo: "pre-play" }
+        ? {
+            status: session.countdownReturnTo,
+            countdownReturnTo: "pre-play",
+            isSettingsOpen: session.isSettingsOpen,
+          }
         : session;
     case "PLAY_START":
-      return { status: "playing", countdownReturnTo: "pre-play" };
+      return {
+        status: "playing",
+        countdownReturnTo: "pre-play",
+        isSettingsOpen: false,
+      };
     case "PAUSE_REQUEST":
       if (session.status === "playing") {
-        return { status: "paused", countdownReturnTo: "pre-play" };
+        return {
+          status: "paused",
+          countdownReturnTo: "pre-play",
+          isSettingsOpen: false,
+        };
       }
       if (session.status === "countdown") {
         return {
           status: session.countdownReturnTo,
           countdownReturnTo: "pre-play",
+          isSettingsOpen: false,
         };
       }
       return session;
-    case "MENU_OPEN":
-      if (session.status === "pre-play") {
-        return { status: "pre-play-menu", countdownReturnTo: "pre-play" };
-      }
+    case "SETTINGS_OPEN":
       if (session.status === "playing") {
-        return { status: "paused", countdownReturnTo: "pre-play" };
-      }
-      return session;
-    case "MENU_CLOSE":
-      return session.status === "pre-play-menu"
-        ? { status: "pre-play", countdownReturnTo: "pre-play" }
-        : session;
-    case "SCRUB":
-      if (session.status === "complete") {
-        return { status: "pre-play", countdownReturnTo: "pre-play" };
+        return {
+          status: "paused",
+          countdownReturnTo: "pre-play",
+          isSettingsOpen: true,
+        };
       }
       if (session.status === "countdown") {
         return {
           status: session.countdownReturnTo,
           countdownReturnTo: "pre-play",
+          isSettingsOpen: true,
+        };
+      }
+      return { ...session, isSettingsOpen: true };
+    case "SETTINGS_CLOSE":
+      return session.isSettingsOpen
+        ? { ...session, isSettingsOpen: false }
+        : session;
+    case "SCRUB":
+      if (session.status === "complete") {
+        return {
+          status: "pre-play",
+          countdownReturnTo: "pre-play",
+          isSettingsOpen: false,
+        };
+      }
+      if (session.status === "countdown") {
+        return {
+          status: session.countdownReturnTo,
+          countdownReturnTo: "pre-play",
+          isSettingsOpen: session.isSettingsOpen,
         };
       }
       return session;
     case "TRACK_COMPLETE":
       return session.status === "playing"
-        ? { status: "complete", countdownReturnTo: "pre-play" }
+        ? {
+            status: "complete",
+            countdownReturnTo: "pre-play",
+            isSettingsOpen: false,
+          }
         : session;
     case "RESET":
       return INITIAL_PLAY_STAGE_SESSION;
@@ -221,7 +269,6 @@ export function isCueLaneVisible(status: PlayStageStatus): boolean {
     case "paused":
       return true;
     case "pre-play":
-    case "pre-play-menu":
     case "complete":
       return false;
   }
@@ -242,7 +289,6 @@ export function resolveStageAtmosphereMode(
     case "paused":
       return "paused";
     case "pre-play":
-    case "pre-play-menu":
     case "countdown":
     case "complete":
       return "idle";

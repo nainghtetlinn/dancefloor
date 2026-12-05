@@ -22,34 +22,30 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   // Pausing while still in pre-play is a no-op so the Pause dialog does not open on load
   session = transitionPlayStageSession(session, "PAUSE_REQUEST");
   assert.equal(session.status, "pre-play");
+  assert.equal(session.isSettingsOpen, false);
 
-  // Explicitly opening the menu in pre-play enters pre-play-menu without starting/pausing
-  session = transitionPlayStageSession(session, "MENU_OPEN");
-  assert.equal(session.status, "pre-play-menu");
+  // Opening Settings Modal in pre-play keeps status in pre-play without starting/pausing
+  session = transitionPlayStageSession(session, "SETTINGS_OPEN");
+  assert.deepEqual(session, {
+    status: "pre-play",
+    countdownReturnTo: "pre-play",
+    isSettingsOpen: true,
+  });
 
-  // Resume, restart, pause, and play requests do not start playback while pre-play menu is open
-  assert.equal(
-    transitionPlayStageSession(session, "RESUME_REQUEST").status,
-    "pre-play-menu",
-  );
-  assert.equal(
-    transitionPlayStageSession(session, "RESTART_REQUEST").status,
-    "pre-play-menu",
-  );
-  assert.equal(
-    transitionPlayStageSession(session, "PLAY_REQUEST").status,
-    "pre-play-menu",
-  );
-
-  // Closing the pre-play menu returns to pre-play
-  session = transitionPlayStageSession(session, "MENU_CLOSE");
-  assert.equal(session.status, "pre-play");
+  // Closing Settings Modal in pre-play keeps status in pre-play
+  session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
+  assert.deepEqual(session, {
+    status: "pre-play",
+    countdownReturnTo: "pre-play",
+    isSettingsOpen: false,
+  });
 
   // Starting playback enters countdown with return target pre-play
   session = transitionPlayStageSession(session, "PLAY_REQUEST");
   assert.deepEqual(session, {
     status: "countdown",
     countdownReturnTo: "pre-play",
+    isSettingsOpen: false,
   });
 
   // Canceling countdown returns to pre-play
@@ -61,21 +57,42 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
   assert.equal(session.status, "playing");
 
-  // Opening the menu while playing pauses the game
-  session = transitionPlayStageSession(session, "MENU_OPEN");
-  assert.equal(session.status, "paused");
+  // Opening Settings Modal while playing pauses playback and marks settings open
+  session = transitionPlayStageSession(session, "SETTINGS_OPEN");
+  assert.deepEqual(session, {
+    status: "paused",
+    countdownReturnTo: "pre-play",
+    isSettingsOpen: true,
+  });
 
-  // MENU_CLOSE is a no-op when paused (resuming requires RESUME_REQUEST)
-  assert.equal(
-    transitionPlayStageSession(session, "MENU_CLOSE").status,
-    "paused",
-  );
+  // Closing Settings Modal while paused keeps status paused so the Pause menu remains visible
+  session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
+  assert.deepEqual(session, {
+    status: "paused",
+    countdownReturnTo: "pre-play",
+    isSettingsOpen: false,
+  });
+
+  // Opening and closing Settings Modal from paused keeps status paused
+  session = transitionPlayStageSession(session, "SETTINGS_OPEN");
+  assert.deepEqual(session, {
+    status: "paused",
+    countdownReturnTo: "pre-play",
+    isSettingsOpen: true,
+  });
+  session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
+  assert.deepEqual(session, {
+    status: "paused",
+    countdownReturnTo: "pre-play",
+    isSettingsOpen: false,
+  });
 
   // Resuming from paused enters countdown with return target paused
   session = transitionPlayStageSession(session, "RESUME_REQUEST");
   assert.deepEqual(session, {
     status: "countdown",
     countdownReturnTo: "paused",
+    isSettingsOpen: false,
   });
 
   // Canceling a resume countdown returns to paused
@@ -98,7 +115,11 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
   // Scrubbing during playback keeps playing active
   assert.equal(
     transitionPlayStageSession(
-      { status: "playing", countdownReturnTo: "pre-play" },
+      {
+        status: "playing",
+        countdownReturnTo: "pre-play",
+        isSettingsOpen: false,
+      },
       "SCRUB",
     ).status,
     "playing",
@@ -106,7 +127,7 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
 
   // Reaching Track Duration enters complete exclusively; pausing while complete is a no-op
   let session = transitionPlayStageSession(
-    { status: "playing", countdownReturnTo: "pre-play" },
+    { status: "playing", countdownReturnTo: "pre-play", isSettingsOpen: false },
     "TRACK_COMPLETE",
   );
   assert.equal(session.status, "complete");
@@ -120,12 +141,13 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
 
   // Restarting from paused enters countdown and cancels back to pre-play (Play button)
   const pausedRestart = transitionPlayStageSession(
-    { status: "paused", countdownReturnTo: "pre-play" },
+    { status: "paused", countdownReturnTo: "pre-play", isSettingsOpen: false },
     "RESTART_REQUEST",
   );
   assert.deepEqual(pausedRestart, {
     status: "countdown",
     countdownReturnTo: "pre-play",
+    isSettingsOpen: false,
   });
   assert.equal(
     transitionPlayStageSession(pausedRestart, "COUNTDOWN_CANCEL").status,
@@ -134,16 +156,25 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
 
   // Replaying from complete returns directly to pre-play so the Player can click Play again
   const completeReplay = transitionPlayStageSession(
-    { status: "complete", countdownReturnTo: "pre-play" },
+    {
+      status: "complete",
+      countdownReturnTo: "pre-play",
+      isSettingsOpen: false,
+    },
     "REPLAY_REQUEST",
   );
   assert.deepEqual(completeReplay, {
     status: "pre-play",
     countdownReturnTo: "pre-play",
+    isSettingsOpen: false,
   });
   assert.equal(
     transitionPlayStageSession(
-      { status: "paused", countdownReturnTo: "pre-play" },
+      {
+        status: "paused",
+        countdownReturnTo: "pre-play",
+        isSettingsOpen: false,
+      },
       "REPLAY_REQUEST",
     ).status,
     "paused",
@@ -151,12 +182,17 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
 
   // Restarting from complete still enters countdown and cancels back to pre-play
   const completeRestart = transitionPlayStageSession(
-    { status: "complete", countdownReturnTo: "pre-play" },
+    {
+      status: "complete",
+      countdownReturnTo: "pre-play",
+      isSettingsOpen: false,
+    },
     "RESTART_REQUEST",
   );
   assert.deepEqual(completeRestart, {
     status: "countdown",
     countdownReturnTo: "pre-play",
+    isSettingsOpen: false,
   });
   assert.equal(
     transitionPlayStageSession(completeRestart, "COUNTDOWN_CANCEL").status,
@@ -165,7 +201,7 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
 
   // Resetting returns to initial pre-play from any state
   session = transitionPlayStageSession(
-    { status: "paused", countdownReturnTo: "pre-play" },
+    { status: "paused", countdownReturnTo: "pre-play", isSettingsOpen: true },
     "RESET",
   );
   assert.deepEqual(session, INITIAL_PLAY_STAGE_SESSION);
@@ -318,7 +354,6 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
 
 test("resolveStageAtmosphereMode maps all PlayStageStatus values to idle, playing, or paused", () => {
   assert.equal(resolveStageAtmosphereMode("pre-play"), "idle");
-  assert.equal(resolveStageAtmosphereMode("pre-play-menu"), "idle");
   assert.equal(resolveStageAtmosphereMode("countdown"), "idle");
   assert.equal(resolveStageAtmosphereMode("complete"), "idle");
   assert.equal(resolveStageAtmosphereMode("playing"), "playing");
@@ -352,7 +387,6 @@ test("isCueLaneVisible shows Cue Lane during countdown, playing, and paused (inc
   assert.equal(isCueLaneVisible("paused"), true);
 
   assert.equal(isCueLaneVisible("pre-play"), false);
-  assert.equal(isCueLaneVisible("pre-play-menu"), false);
   assert.equal(isCueLaneVisible("complete"), false);
 
   // Practice Mode fallback keeps Cue Lane visible while Camera Monitor stays hidden
