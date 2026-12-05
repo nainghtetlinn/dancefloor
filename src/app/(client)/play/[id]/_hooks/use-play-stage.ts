@@ -692,17 +692,13 @@ export function usePlayStage(track: PublishedTrack) {
   }, [session.status, countdownValue, startAudioPlayback]);
 
   const beginCountdown = useCallback(
-    (
-      event: "PLAY_REQUEST" | "RESUME_REQUEST" | "RESTART_REQUEST",
-      options?: { forceRestart?: boolean },
-    ) => {
+    (event: "PLAY_REQUEST" | "RESUME_REQUEST") => {
       if (!audioElement || !isStageReady) return;
       ignoreNextPauseOnFinishRef.current = false;
 
       if (
-        options?.forceRestart ||
-        (effectiveTrackDuration !== null &&
-          audioElement.currentTime >= effectiveTrackDuration)
+        effectiveTrackDuration !== null &&
+        audioElement.currentTime >= effectiveTrackDuration
       ) {
         rewindStageToStart(audioElement);
       }
@@ -742,6 +738,9 @@ export function usePlayStage(track: PublishedTrack) {
   }, [audioElement, isStageReady, resetPoseDetectionGuards, applySessionEvent]);
 
   const handleCloseSettings = useCallback(() => {
+    if (sessionRef.current.resumeOnSettingsClose) {
+      setCountdownValue(PLAY_COUNTDOWN_SECONDS);
+    }
     applySessionEvent("SETTINGS_CLOSE");
   }, [applySessionEvent]);
 
@@ -750,8 +749,21 @@ export function usePlayStage(track: PublishedTrack) {
   }, [beginCountdown]);
 
   const handleRestart = useCallback(() => {
-    beginCountdown("RESTART_REQUEST", { forceRestart: true });
-  }, [beginCountdown]);
+    if (!audioElement || !isStageReady) return;
+    ignoreNextPauseOnFinishRef.current = false;
+    resetPoseDetectionGuards();
+    if (!audioElement.paused) {
+      audioElement.pause();
+    }
+    rewindStageToStart(audioElement);
+    applySessionEvent("RESTART_REQUEST");
+  }, [
+    audioElement,
+    isStageReady,
+    resetPoseDetectionGuards,
+    rewindStageToStart,
+    applySessionEvent,
+  ]);
 
   const handleReplay = useCallback(() => {
     if (

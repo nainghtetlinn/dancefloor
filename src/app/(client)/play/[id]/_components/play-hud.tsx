@@ -15,7 +15,7 @@ interface PlayHudProps {
 
 /**
  * Single-row Play Stage header containing Back navigation,
- * truncating Track title/Artist, and the Settings/Pause control.
+ * truncating Track title/Artist, and the Pause/Settings controls.
  */
 export function PlayHud({
   title,
@@ -49,15 +49,28 @@ export function PlayHud({
         </div>
       </div>
 
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onClick={isGameStarted ? onPause : onOpenSettings}
-        aria-label={isGameStarted ? "Pause" : "Settings"}
-      >
-        {isGameStarted ? <Pause /> : <Settings />}
-      </Button>
+      <div className="flex shrink-0 items-center gap-1">
+        {isGameStarted && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onPause}
+            aria-label="Pause"
+          >
+            <Pause />
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onOpenSettings}
+          aria-label="Settings"
+        >
+          <Settings />
+        </Button>
+      </div>
     </header>
   );
 }

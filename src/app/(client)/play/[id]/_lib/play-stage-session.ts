@@ -13,12 +13,14 @@ export interface PlayStageSession {
   status: PlayStageStatus;
   countdownReturnTo: CountdownReturnStatus;
   isSettingsOpen: boolean;
+  resumeOnSettingsClose: boolean;
 }
 
 export const INITIAL_PLAY_STAGE_SESSION: PlayStageSession = {
   status: "pre-play",
   countdownReturnTo: "pre-play",
   isSettingsOpen: false,
+  resumeOnSettingsClose: false,
 };
 
 export const PLAY_COUNTDOWN_SECONDS = 3;
@@ -52,6 +54,7 @@ export function transitionPlayStageSession(
             status: "countdown",
             countdownReturnTo: "pre-play",
             isSettingsOpen: false,
+            resumeOnSettingsClose: false,
           }
         : session;
     case "RESUME_REQUEST":
@@ -60,6 +63,7 @@ export function transitionPlayStageSession(
             status: "countdown",
             countdownReturnTo: "paused",
             isSettingsOpen: false,
+            resumeOnSettingsClose: false,
           }
         : session;
     case "RESTART_REQUEST":
@@ -69,9 +73,10 @@ export function transitionPlayStageSession(
         session.status === "playing"
       ) {
         return {
-          status: "countdown",
+          status: "pre-play",
           countdownReturnTo: "pre-play",
           isSettingsOpen: false,
+          resumeOnSettingsClose: false,
         };
       }
       return session;
@@ -81,6 +86,7 @@ export function transitionPlayStageSession(
             status: "pre-play",
             countdownReturnTo: "pre-play",
             isSettingsOpen: false,
+            resumeOnSettingsClose: false,
           }
         : session;
     case "COUNTDOWN_COMPLETE":
@@ -89,6 +95,7 @@ export function transitionPlayStageSession(
             status: "playing",
             countdownReturnTo: "pre-play",
             isSettingsOpen: false,
+            resumeOnSettingsClose: false,
           }
         : session;
     case "COUNTDOWN_CANCEL":
@@ -97,6 +104,7 @@ export function transitionPlayStageSession(
             status: session.countdownReturnTo,
             countdownReturnTo: "pre-play",
             isSettingsOpen: session.isSettingsOpen,
+            resumeOnSettingsClose: false,
           }
         : session;
     case "PLAY_START":
@@ -104,6 +112,7 @@ export function transitionPlayStageSession(
         status: "playing",
         countdownReturnTo: "pre-play",
         isSettingsOpen: false,
+        resumeOnSettingsClose: false,
       };
     case "PAUSE_REQUEST":
       if (session.status === "playing") {
@@ -111,6 +120,7 @@ export function transitionPlayStageSession(
           status: "paused",
           countdownReturnTo: "pre-play",
           isSettingsOpen: false,
+          resumeOnSettingsClose: false,
         };
       }
       if (session.status === "countdown") {
@@ -118,6 +128,7 @@ export function transitionPlayStageSession(
           status: session.countdownReturnTo,
           countdownReturnTo: "pre-play",
           isSettingsOpen: false,
+          resumeOnSettingsClose: false,
         };
       }
       return session;
@@ -127,6 +138,7 @@ export function transitionPlayStageSession(
           status: "paused",
           countdownReturnTo: "pre-play",
           isSettingsOpen: true,
+          resumeOnSettingsClose: true,
         };
       }
       if (session.status === "countdown") {
@@ -134,19 +146,38 @@ export function transitionPlayStageSession(
           status: session.countdownReturnTo,
           countdownReturnTo: "pre-play",
           isSettingsOpen: true,
+          resumeOnSettingsClose: false,
         };
       }
-      return { ...session, isSettingsOpen: true };
+      return {
+        ...session,
+        isSettingsOpen: true,
+        resumeOnSettingsClose: false,
+      };
     case "SETTINGS_CLOSE":
-      return session.isSettingsOpen
-        ? { ...session, isSettingsOpen: false }
-        : session;
+      if (!session.isSettingsOpen) {
+        return session;
+      }
+      if (session.resumeOnSettingsClose) {
+        return {
+          status: "countdown",
+          countdownReturnTo: "paused",
+          isSettingsOpen: false,
+          resumeOnSettingsClose: false,
+        };
+      }
+      return {
+        ...session,
+        isSettingsOpen: false,
+        resumeOnSettingsClose: false,
+      };
     case "SCRUB":
       if (session.status === "complete") {
         return {
           status: "pre-play",
           countdownReturnTo: "pre-play",
           isSettingsOpen: false,
+          resumeOnSettingsClose: false,
         };
       }
       if (session.status === "countdown") {
@@ -154,6 +185,7 @@ export function transitionPlayStageSession(
           status: session.countdownReturnTo,
           countdownReturnTo: "pre-play",
           isSettingsOpen: session.isSettingsOpen,
+          resumeOnSettingsClose: false,
         };
       }
       return session;
@@ -163,6 +195,7 @@ export function transitionPlayStageSession(
             status: "complete",
             countdownReturnTo: "pre-play",
             isSettingsOpen: false,
+            resumeOnSettingsClose: false,
           }
         : session;
     case "RESET":

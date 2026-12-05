@@ -92,7 +92,6 @@ export function PlayStage({ track }: PlayStageProps) {
             artist={track.artist}
             onResume={stage.handleResume}
             onRestart={stage.handleRestart}
-            onOpenSettings={stage.handleOpenSettings}
           />
           <SettingsModal
             open={stage.showSettingsModal}

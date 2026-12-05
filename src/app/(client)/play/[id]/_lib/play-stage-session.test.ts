@@ -36,6 +36,7 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
     status: "pre-play",
     countdownReturnTo: "pre-play",
     isSettingsOpen: true,
+    resumeOnSettingsClose: false,
   });
 
   // Closing Settings Modal in pre-play keeps status in pre-play
@@ -44,6 +45,7 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
     status: "pre-play",
     countdownReturnTo: "pre-play",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
 
   // Starting playback enters countdown with return target pre-play
@@ -52,6 +54,7 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
     status: "countdown",
     countdownReturnTo: "pre-play",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
 
   // Canceling countdown returns to pre-play
@@ -63,34 +66,42 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
   assert.equal(session.status, "playing");
 
-  // Opening Settings Modal while playing pauses playback and marks settings open
+  // Opening Settings Modal while playing pauses playback and marks settings to resume on close
   session = transitionPlayStageSession(session, "SETTINGS_OPEN");
   assert.deepEqual(session, {
     status: "paused",
     countdownReturnTo: "pre-play",
     isSettingsOpen: true,
+    resumeOnSettingsClose: true,
   });
 
-  // Closing Settings Modal while paused keeps status paused so the Pause menu remains visible
+  // Closing Settings Modal after opening from playing resumes via countdown
   session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
   assert.deepEqual(session, {
-    status: "paused",
-    countdownReturnTo: "pre-play",
+    status: "countdown",
+    countdownReturnTo: "paused",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
 
-  // Opening and closing Settings Modal from paused keeps status paused
+  // Canceling the post-settings resume countdown returns to paused
+  session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
+  assert.equal(session.status, "paused");
+
+  // Opening and closing Settings Modal from paused keeps status paused without auto-resuming
   session = transitionPlayStageSession(session, "SETTINGS_OPEN");
   assert.deepEqual(session, {
     status: "paused",
     countdownReturnTo: "pre-play",
     isSettingsOpen: true,
+    resumeOnSettingsClose: false,
   });
   session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
   assert.deepEqual(session, {
     status: "paused",
     countdownReturnTo: "pre-play",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
 
   // Resuming from paused enters countdown with return target paused
@@ -99,6 +110,7 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
     status: "countdown",
     countdownReturnTo: "paused",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
 
   // Canceling a resume countdown returns to paused
@@ -125,6 +137,7 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
         status: "playing",
         countdownReturnTo: "pre-play",
         isSettingsOpen: false,
+        resumeOnSettingsClose: false,
       },
       "SCRUB",
     ).status,
@@ -133,7 +146,12 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
 
   // Reaching Track Duration enters complete exclusively; pausing while complete is a no-op
   let session = transitionPlayStageSession(
-    { status: "playing", countdownReturnTo: "pre-play", isSettingsOpen: false },
+    {
+      status: "playing",
+      countdownReturnTo: "pre-play",
+      isSettingsOpen: false,
+      resumeOnSettingsClose: false,
+    },
     "TRACK_COMPLETE",
   );
   assert.equal(session.status, "complete");
@@ -145,20 +163,22 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
   // Scrubbing from complete returns to pre-play so the Player can start from the scrubbed point
   assert.equal(transitionPlayStageSession(session, "SCRUB").status, "pre-play");
 
-  // Restarting from paused enters countdown and cancels back to pre-play (Play button)
+  // Restarting from paused returns directly to pre-play so the Player clicks Play again
   const pausedRestart = transitionPlayStageSession(
-    { status: "paused", countdownReturnTo: "pre-play", isSettingsOpen: false },
+    {
+      status: "paused",
+      countdownReturnTo: "pre-play",
+      isSettingsOpen: false,
+      resumeOnSettingsClose: false,
+    },
     "RESTART_REQUEST",
   );
   assert.deepEqual(pausedRestart, {
-    status: "countdown",
+    status: "pre-play",
     countdownReturnTo: "pre-play",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
-  assert.equal(
-    transitionPlayStageSession(pausedRestart, "COUNTDOWN_CANCEL").status,
-    "pre-play",
-  );
 
   // Replaying from complete returns directly to pre-play so the Player can click Play again
   const completeReplay = transitionPlayStageSession(
@@ -166,6 +186,7 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
       status: "complete",
       countdownReturnTo: "pre-play",
       isSettingsOpen: false,
+      resumeOnSettingsClose: false,
     },
     "REPLAY_REQUEST",
   );
@@ -173,6 +194,7 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
     status: "pre-play",
     countdownReturnTo: "pre-play",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
   assert.equal(
     transitionPlayStageSession(
@@ -180,34 +202,38 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
         status: "paused",
         countdownReturnTo: "pre-play",
         isSettingsOpen: false,
+        resumeOnSettingsClose: false,
       },
       "REPLAY_REQUEST",
     ).status,
     "paused",
   );
 
-  // Restarting from complete still enters countdown and cancels back to pre-play
+  // Restarting from complete returns directly to pre-play so the Player clicks Play again
   const completeRestart = transitionPlayStageSession(
     {
       status: "complete",
       countdownReturnTo: "pre-play",
       isSettingsOpen: false,
+      resumeOnSettingsClose: false,
     },
     "RESTART_REQUEST",
   );
   assert.deepEqual(completeRestart, {
-    status: "countdown",
+    status: "pre-play",
     countdownReturnTo: "pre-play",
     isSettingsOpen: false,
+    resumeOnSettingsClose: false,
   });
-  assert.equal(
-    transitionPlayStageSession(completeRestart, "COUNTDOWN_CANCEL").status,
-    "pre-play",
-  );
 
   // Resetting returns to initial pre-play from any state
   session = transitionPlayStageSession(
-    { status: "paused", countdownReturnTo: "pre-play", isSettingsOpen: true },
+    {
+      status: "paused",
+      countdownReturnTo: "pre-play",
+      isSettingsOpen: true,
+      resumeOnSettingsClose: false,
+    },
     "RESET",
   );
   assert.deepEqual(session, INITIAL_PLAY_STAGE_SESSION);

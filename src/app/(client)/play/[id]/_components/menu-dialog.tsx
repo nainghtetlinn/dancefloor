@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Play, RotateCcw, Settings } from "lucide-react";
+import { ArrowLeft, Play, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,11 +17,10 @@ interface MenuDialogProps {
   artist: string;
   onResume: () => void;
   onRestart: () => void;
-  onOpenSettings: () => void;
 }
 
 /**
- * Pause menu dialog for Play Stage, exposing Resume, Restart, Settings,
+ * Pause menu dialog for Play Stage, exposing Resume, Restart,
  * and Back to Tracks while playback is paused.
  */
 export function MenuDialog({
@@ -30,7 +29,6 @@ export function MenuDialog({
   artist,
   onResume,
   onRestart,
-  onOpenSettings,
 }: MenuDialogProps) {
   return (
     <Dialog
@@ -69,16 +67,6 @@ export function MenuDialog({
           >
             <RotateCcw className="size-3.5" />
             <span>Restart</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onOpenSettings}
-            className="h-10 w-full rounded-none border-white/20 bg-white/[0.04] font-mono text-white text-xs uppercase tracking-[0.14em] hover:border-accent/60 hover:bg-accent/15 hover:text-white"
-          >
-            <Settings className="size-3.5" />
-            <span>Settings</span>
           </Button>
 
           <Link
