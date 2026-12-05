@@ -33,10 +33,6 @@ export const CameraDeviceSelect = ({
   const refreshDevices = useWebcamStore((s) => s.refreshDevices);
 
   useEffect(() => {
-    if (error) toast.error(error);
-  }, [error]);
-
-  useEffect(() => {
     useWebcamStore.getState().refreshDevices();
   }, []);
 

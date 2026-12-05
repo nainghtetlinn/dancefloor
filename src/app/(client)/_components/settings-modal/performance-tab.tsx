@@ -3,15 +3,19 @@ import {
   Field,
   FieldDescription,
   FieldGroup,
+  FieldLabel,
   FieldTitle,
 } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import { PoseCameraPreview } from "./pose-camera-preview";
 
 const FPS_OPTIONS = [30, 60] as const;
 
 export function PerformanceTab() {
+  const cameraDeviceId = useSettingsStore((state) => state.cameraDeviceId);
+  const mirrorCamera = useSettingsStore((state) => state.mirrorCamera);
   const moveNetModel = useSettingsStore((state) => state.moveNetModel);
   const threshold = useSettingsStore((state) => state.threshold);
   const targetFps = useSettingsStore((state) => state.targetFps);
@@ -19,6 +23,17 @@ export function PerformanceTab() {
 
   return (
     <FieldGroup className="gap-5">
+      <Field>
+        <FieldLabel>Live Skeleton Preview</FieldLabel>
+        <PoseCameraPreview
+          deviceId={cameraDeviceId}
+          mirror={mirrorCamera}
+          moveNetModel={moveNetModel}
+          threshold={threshold}
+          targetFps={targetFps}
+        />
+      </Field>
+
       <Field>
         <FieldTitle id="movenet-label">MoveNet Quality</FieldTitle>
         <FieldDescription>
@@ -46,8 +61,7 @@ export function PerformanceTab() {
       <Field>
         <FieldTitle id="threshold-label">Threshold</FieldTitle>
         <FieldDescription>
-          Minimum confidence required for MoveNet keypoints to count during pose
-          comparison.
+          Minimum confidence required for MoveNet keypoints.
         </FieldDescription>
         <div className="flex items-center gap-3">
           <Slider

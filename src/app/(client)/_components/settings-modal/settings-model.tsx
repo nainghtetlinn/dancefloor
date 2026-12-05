@@ -22,7 +22,7 @@ export function SettingsModal({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
@@ -40,9 +40,9 @@ export function SettingsModal({
               <Music data-icon="inline-start" />
               Audio
             </TabsTrigger>
-            <TabsTrigger value="graphics">
+            <TabsTrigger value="performance">
               <SlidersHorizontal data-icon="inline-start" />
-              Graphics
+              Performance
             </TabsTrigger>
           </TabsList>
 
@@ -52,7 +52,7 @@ export function SettingsModal({
           <TabsContent value="audio" className="pt-4">
             <AudioTab />
           </TabsContent>
-          <TabsContent value="graphics" className="pt-4">
+          <TabsContent value="performance" className="pt-4">
             <PerformanceTab />
           </TabsContent>
         </Tabs>
