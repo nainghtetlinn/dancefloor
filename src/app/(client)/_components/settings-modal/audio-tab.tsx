@@ -2,9 +2,8 @@ import { Music, Volume2, VolumeX } from "lucide-react";
 import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-
-import { click8bitSound } from "@/lib/sound/click-8bit";
 import { playSound } from "@/lib/sound/sound-engine";
+import { toggle002Sound } from "@/lib/sound/toggle-002";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 
 export function AudioTab() {
@@ -28,7 +27,7 @@ export function AudioTab() {
             }
             onValueCommitted={async (v) => {
               const val = typeof v === "number" ? v : v[0];
-              await playSound(click8bitSound.dataUri, { volume: val / 100 });
+              await playSound(toggle002Sound.dataUri, { volume: val / 100 });
             }}
             max={100}
             step={1}
@@ -53,7 +52,7 @@ export function AudioTab() {
             }
             onValueCommitted={async (v) => {
               const val = typeof v === "number" ? v : v[0];
-              await playSound(click8bitSound.dataUri, { volume: val / 100 });
+              await playSound(toggle002Sound.dataUri, { volume: val / 100 });
             }}
             max={100}
             step={1}
