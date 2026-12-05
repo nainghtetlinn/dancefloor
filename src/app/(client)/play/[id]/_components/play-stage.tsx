@@ -1,6 +1,5 @@
 "use client";
 
-import { SettingsModal } from "@/app/(client)/_components/settings-modal";
 import type { PublishedTrack } from "@/schemas/track";
 import { usePlayStage } from "../_hooks/use-play-stage";
 import { CueLane } from "./cue-lane";
@@ -27,9 +26,9 @@ export function PlayStage({ track }: PlayStageProps) {
       <PlayHud
         title={track.title}
         artist={track.artist}
-        isGameStarted={stage.isGameStarted}
-        onPause={stage.handlePause}
-        onOpenSettings={stage.handleOpenSettings}
+        isPlaying={stage.isPlaying}
+        isMenuDisabled={stage.isMenuDisabled}
+        onOpenMenu={stage.handleOpenMenu}
       />
 
       <StageCanvas
@@ -85,25 +84,15 @@ export function PlayStage({ track }: PlayStageProps) {
       />
 
       {!stage.isLoading && (
-        <>
-          <MenuDialog
-            open={stage.showMenuDialog}
-            title={track.title}
-            artist={track.artist}
-            onResume={stage.handleResume}
-            onRestart={stage.handleRestart}
-          />
-          <SettingsModal
-            open={stage.showSettingsModal}
-            onOpenChange={(open) => {
-              if (open) {
-                stage.handleOpenSettings();
-              } else {
-                stage.handleCloseSettings();
-              }
-            }}
-          />
-        </>
+        <MenuDialog
+          open={stage.showMenuDialog}
+          isPaused={stage.isMenuPaused}
+          title={track.title}
+          artist={track.artist}
+          onClose={stage.handleCloseMenu}
+          onResume={stage.handleResume}
+          onRestart={stage.handleRestart}
+        />
       )}
     </div>
   );

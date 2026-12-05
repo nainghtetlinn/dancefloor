@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, Pause, Settings } from "lucide-react";
+import { ChevronLeft, Menu, Pause } from "lucide-react";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -8,21 +8,21 @@ import { cn } from "@/lib/utils";
 interface PlayHudProps {
   title: string;
   artist: string;
-  isGameStarted: boolean;
-  onPause: () => void;
-  onOpenSettings: () => void;
+  isPlaying: boolean;
+  isMenuDisabled: boolean;
+  onOpenMenu: () => void;
 }
 
 /**
  * Single-row Play Stage header containing Back navigation,
- * truncating Track title/Artist, and the Pause/Settings controls.
+ * truncating Track title/Artist, and the Menu/Pause control.
  */
 export function PlayHud({
   title,
   artist,
-  isGameStarted,
-  onPause,
-  onOpenSettings,
+  isPlaying,
+  isMenuDisabled,
+  onOpenMenu,
 }: PlayHudProps) {
   return (
     <header className="relative z-20 flex shrink-0 items-center justify-between gap-4 px-4 pt-3 pb-2 sm:px-6 sm:pt-4 sm:pb-3">
@@ -50,25 +50,15 @@ export function PlayHud({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {isGameStarted && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onPause}
-            aria-label="Pause"
-          >
-            <Pause />
-          </Button>
-        )}
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          onClick={onOpenSettings}
-          aria-label="Settings"
+          disabled={isMenuDisabled}
+          onClick={onOpenMenu}
+          aria-label={isPlaying ? "Pause" : "Menu"}
         >
-          <Settings />
+          {isPlaying ? <Pause /> : <Menu />}
         </Button>
       </div>
     </header>

@@ -28,24 +28,22 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   // Pausing while still in pre-play is a no-op so the Pause dialog does not open on load
   session = transitionPlayStageSession(session, "PAUSE_REQUEST");
   assert.equal(session.status, "pre-play");
-  assert.equal(session.isSettingsOpen, false);
+  assert.equal(session.isMenuOpen, false);
 
-  // Opening Settings Modal in pre-play keeps status in pre-play without starting/pausing
-  session = transitionPlayStageSession(session, "SETTINGS_OPEN");
+  // Opening Menu in pre-play keeps status in pre-play without starting/pausing
+  session = transitionPlayStageSession(session, "MENU_OPEN");
   assert.deepEqual(session, {
     status: "pre-play",
     countdownReturnTo: "pre-play",
-    isSettingsOpen: true,
-    resumeOnSettingsClose: false,
+    isMenuOpen: true,
   });
 
-  // Closing Settings Modal in pre-play keeps status in pre-play
-  session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
+  // Closing Menu in pre-play keeps status in pre-play
+  session = transitionPlayStageSession(session, "MENU_CLOSE");
   assert.deepEqual(session, {
     status: "pre-play",
     countdownReturnTo: "pre-play",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
+    isMenuOpen: false,
   });
 
   // Starting playback enters countdown with return target pre-play
@@ -53,55 +51,34 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   assert.deepEqual(session, {
     status: "countdown",
     countdownReturnTo: "pre-play",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
+    isMenuOpen: false,
   });
 
-  // Canceling countdown returns to pre-play
+  // Opening Menu during countdown is a no-op
+  assert.equal(
+    transitionPlayStageSession(session, "MENU_OPEN").status,
+    "countdown",
+  );
+
+  // Canceling countdown returns to pre-play with menu closed
   session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
-  assert.equal(session.status, "pre-play");
+  assert.deepEqual(session, {
+    status: "pre-play",
+    countdownReturnTo: "pre-play",
+    isMenuOpen: false,
+  });
 
   // Completing countdown enters playing state
   session = transitionPlayStageSession(session, "PLAY_REQUEST");
   session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
   assert.equal(session.status, "playing");
 
-  // Opening Settings Modal while playing pauses playback and marks settings to resume on close
-  session = transitionPlayStageSession(session, "SETTINGS_OPEN");
+  // Opening Menu while playing pauses playback and opens the menu
+  session = transitionPlayStageSession(session, "MENU_OPEN");
   assert.deepEqual(session, {
     status: "paused",
     countdownReturnTo: "pre-play",
-    isSettingsOpen: true,
-    resumeOnSettingsClose: true,
-  });
-
-  // Closing Settings Modal after opening from playing resumes via countdown
-  session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
-  assert.deepEqual(session, {
-    status: "countdown",
-    countdownReturnTo: "paused",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
-  });
-
-  // Canceling the post-settings resume countdown returns to paused
-  session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
-  assert.equal(session.status, "paused");
-
-  // Opening and closing Settings Modal from paused keeps status paused without auto-resuming
-  session = transitionPlayStageSession(session, "SETTINGS_OPEN");
-  assert.deepEqual(session, {
-    status: "paused",
-    countdownReturnTo: "pre-play",
-    isSettingsOpen: true,
-    resumeOnSettingsClose: false,
-  });
-  session = transitionPlayStageSession(session, "SETTINGS_CLOSE");
-  assert.deepEqual(session, {
-    status: "paused",
-    countdownReturnTo: "pre-play",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
+    isMenuOpen: true,
   });
 
   // Resuming from paused enters countdown with return target paused
@@ -109,13 +86,16 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   assert.deepEqual(session, {
     status: "countdown",
     countdownReturnTo: "paused",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
+    isMenuOpen: false,
   });
 
-  // Canceling a resume countdown returns to paused
+  // Canceling a resume countdown returns to paused with the menu open
   session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
-  assert.equal(session.status, "paused");
+  assert.deepEqual(session, {
+    status: "paused",
+    countdownReturnTo: "pre-play",
+    isMenuOpen: true,
+  });
 
   // Completing resume countdown returns to playing
   session = transitionPlayStageSession(session, "RESUME_REQUEST");
@@ -136,21 +116,19 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
       {
         status: "playing",
         countdownReturnTo: "pre-play",
-        isSettingsOpen: false,
-        resumeOnSettingsClose: false,
+        isMenuOpen: false,
       },
       "SCRUB",
     ).status,
     "playing",
   );
 
-  // Reaching Track Duration enters complete exclusively; pausing while complete is a no-op
+  // Reaching Track Duration enters complete exclusively; pausing or opening menu while complete is a no-op
   let session = transitionPlayStageSession(
     {
       status: "playing",
       countdownReturnTo: "pre-play",
-      isSettingsOpen: false,
-      resumeOnSettingsClose: false,
+      isMenuOpen: false,
     },
     "TRACK_COMPLETE",
   );
@@ -158,6 +136,10 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
   assert.equal(
     transitionPlayStageSession(session, "PAUSE_REQUEST").status,
     "complete",
+  );
+  assert.equal(
+    transitionPlayStageSession(session, "MENU_OPEN").isMenuOpen,
+    false,
   );
 
   // Scrubbing from complete returns to pre-play so the Player can start from the scrubbed point
@@ -168,16 +150,14 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
     {
       status: "paused",
       countdownReturnTo: "pre-play",
-      isSettingsOpen: false,
-      resumeOnSettingsClose: false,
+      isMenuOpen: true,
     },
     "RESTART_REQUEST",
   );
   assert.deepEqual(pausedRestart, {
     status: "pre-play",
     countdownReturnTo: "pre-play",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
+    isMenuOpen: false,
   });
 
   // Replaying from complete returns directly to pre-play so the Player can click Play again
@@ -185,24 +165,21 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
     {
       status: "complete",
       countdownReturnTo: "pre-play",
-      isSettingsOpen: false,
-      resumeOnSettingsClose: false,
+      isMenuOpen: false,
     },
     "REPLAY_REQUEST",
   );
   assert.deepEqual(completeReplay, {
     status: "pre-play",
     countdownReturnTo: "pre-play",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
+    isMenuOpen: false,
   });
   assert.equal(
     transitionPlayStageSession(
       {
         status: "paused",
         countdownReturnTo: "pre-play",
-        isSettingsOpen: false,
-        resumeOnSettingsClose: false,
+        isMenuOpen: true,
       },
       "REPLAY_REQUEST",
     ).status,
@@ -214,16 +191,14 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
     {
       status: "complete",
       countdownReturnTo: "pre-play",
-      isSettingsOpen: false,
-      resumeOnSettingsClose: false,
+      isMenuOpen: false,
     },
     "RESTART_REQUEST",
   );
   assert.deepEqual(completeRestart, {
     status: "pre-play",
     countdownReturnTo: "pre-play",
-    isSettingsOpen: false,
-    resumeOnSettingsClose: false,
+    isMenuOpen: false,
   });
 
   // Resetting returns to initial pre-play from any state
@@ -231,8 +206,7 @@ test("Play Stage session handles restart, replay, scrubbing, completion, and res
     {
       status: "paused",
       countdownReturnTo: "pre-play",
-      isSettingsOpen: true,
-      resumeOnSettingsClose: false,
+      isMenuOpen: true,
     },
     "RESET",
   );

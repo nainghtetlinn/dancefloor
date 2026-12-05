@@ -728,20 +728,17 @@ export function usePlayStage(track: PublishedTrack) {
     }
   }, [audioElement, isStageReady, resetPoseDetectionGuards, applySessionEvent]);
 
-  const handleOpenSettings = useCallback(() => {
+  const handleOpenMenu = useCallback(() => {
     if (!audioElement || !isStageReady) return;
     resetPoseDetectionGuards();
-    applySessionEvent("SETTINGS_OPEN");
+    applySessionEvent("MENU_OPEN");
     if (!audioElement.paused) {
       audioElement.pause();
     }
   }, [audioElement, isStageReady, resetPoseDetectionGuards, applySessionEvent]);
 
-  const handleCloseSettings = useCallback(() => {
-    if (sessionRef.current.resumeOnSettingsClose) {
-      setCountdownValue(PLAY_COUNTDOWN_SECONDS);
-    }
-    applySessionEvent("SETTINGS_CLOSE");
+  const handleCloseMenu = useCallback(() => {
+    applySessionEvent("MENU_CLOSE");
   }, [applySessionEvent]);
 
   const handleResume = useCallback(() => {
@@ -803,7 +800,7 @@ export function usePlayStage(track: PublishedTrack) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
-      if (sessionRef.current.isSettingsOpen) return;
+      if (sessionRef.current.isMenuOpen) return;
 
       if (event.code === "Escape") {
         const status = sessionRef.current.status;
@@ -883,20 +880,21 @@ export function usePlayStage(track: PublishedTrack) {
       session.status === "pre-play" && isStageReady && !stageError,
     showCountdownOverlay:
       session.status === "countdown" && isStageReady && !stageError,
-    showMenuDialog:
-      session.status === "paused" &&
-      !session.isSettingsOpen &&
-      isStageReady &&
-      !stageError,
-    showSettingsModal: session.isSettingsOpen && isStageReady && !stageError,
-    isGameStarted: session.status === "playing" || session.status === "paused",
+    showMenuDialog: session.isMenuOpen && isStageReady && !stageError,
+    isMenuPaused: session.status === "paused",
+    isMenuDisabled:
+      !isStageReady ||
+      Boolean(stageError) ||
+      session.status === "countdown" ||
+      session.status === "complete",
+    isPlaying: session.status === "playing",
     atmosphereMode: resolveStageAtmosphereMode(session.status),
     showCompleteOverlay:
       session.status === "complete" && isStageReady && !stageError,
     handleStart,
     handlePause,
-    handleOpenSettings,
-    handleCloseSettings,
+    handleOpenMenu,
+    handleCloseMenu,
     handleResume,
     handleRestart,
     handleReplay,
