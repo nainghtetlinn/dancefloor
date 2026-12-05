@@ -1,6 +1,14 @@
 "use client";
 
-import { Camera, CameraOff, Loader2, Play, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  Camera,
+  CameraOff,
+  Cpu,
+  Loader2,
+  Play,
+  RefreshCw,
+} from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { cn, formatDuration } from "@/lib/utils";
@@ -9,9 +17,14 @@ import {
   type PoseJudgmentPopup,
 } from "../_lib/play-stage-scoring";
 import {
-  getCameraStatusLabel,
+  type CameraReadiness,
+  getCameraReadinessLabel,
+  getMoveNetReadinessLabel,
+  getStageSetupRetryLabel,
+  type MoveNetReadiness,
   type PlayStageCameraMode,
   type StageAtmosphereMode,
+  type StageSetupRetryAction,
 } from "../_lib/play-stage-session";
 import type { PoseJudgment } from "../_lib/pose-comparison";
 
@@ -83,9 +96,12 @@ interface StageCanvasProps {
   mirrorCamera: boolean;
   showPrePlayOverlay: boolean;
   cameraMode: PlayStageCameraMode;
-  isRetryingCamera: boolean;
+  cameraReadiness: CameraReadiness;
+  moveNetReadiness: MoveNetReadiness;
+  retryAction: StageSetupRetryAction;
+  isRetryingSetup: boolean;
   onStart: () => void;
-  onRetryCamera: () => void;
+  onRetrySetup: () => void;
 }
 
 /**
@@ -109,9 +125,12 @@ export function StageCanvas({
   mirrorCamera,
   showPrePlayOverlay,
   cameraMode,
-  isRetryingCamera,
+  cameraReadiness,
+  moveNetReadiness,
+  retryAction,
+  isRetryingSetup,
   onStart,
-  onRetryCamera,
+  onRetrySetup,
 }: StageCanvasProps) {
   const beamAnimationClass = BEAM_ANIMATION_BY_MODE[atmosphereMode];
   const floorAnimationClass = FLOOR_ANIMATION_BY_MODE[atmosphereMode];
@@ -254,41 +273,70 @@ export function StageCanvas({
           </Button>
 
           {cameraMode !== "preparing" && (
-            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5 border border-white/15 bg-[#141633]/80 px-3 py-1.5 backdrop-blur-md">
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-3 border border-white/15 bg-[#141633]/80 px-3 py-1.5 backdrop-blur-md">
               <span
                 role="status"
                 aria-live="polite"
                 className={cn(
                   "inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em]",
-                  cameraMode === "ready" ? "text-accent" : "text-amber-300",
+                  cameraReadiness === "ready"
+                    ? "text-accent"
+                    : "text-amber-300",
                 )}
               >
-                {cameraMode === "ready" ? (
+                {cameraReadiness === "ready" ? (
                   <Camera className="size-3.5" aria-hidden="true" />
                 ) : (
                   <CameraOff className="size-3.5" aria-hidden="true" />
                 )}
-                <span>{getCameraStatusLabel(cameraMode)}</span>
+                <span>{getCameraReadinessLabel(cameraReadiness)}</span>
               </span>
 
-              {cameraMode !== "ready" && (
+              <span className="h-3 w-px bg-white/15" aria-hidden="true" />
+
+              <span
+                role="status"
+                aria-live="polite"
+                className={cn(
+                  "inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em]",
+                  moveNetReadiness === "ready"
+                    ? "text-accent"
+                    : moveNetReadiness === "loading"
+                      ? "text-white/75"
+                      : "text-amber-300",
+                )}
+              >
+                {moveNetReadiness === "ready" ? (
+                  <Cpu className="size-3.5" aria-hidden="true" />
+                ) : moveNetReadiness === "loading" ? (
+                  <Loader2
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertTriangle className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{getMoveNetReadinessLabel(moveNetReadiness)}</span>
+              </span>
+
+              {retryAction !== null && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={isRetryingCamera}
-                  onClick={onRetryCamera}
+                  disabled={isRetryingSetup}
+                  onClick={onRetrySetup}
                   className="h-7 rounded-none border-accent/45 bg-accent/10 px-2.5 font-mono text-[11px] text-foreground uppercase tracking-wider hover:border-accent hover:bg-accent/20"
                 >
-                  {isRetryingCamera ? (
+                  {isRetryingSetup ? (
                     <>
                       <Loader2 className="size-3 animate-spin" />
-                      <span>Enabling...</span>
+                      <span>Retrying...</span>
                     </>
                   ) : (
                     <>
                       <RefreshCw className="size-3" />
-                      <span>Enable Camera</span>
+                      <span>{getStageSetupRetryLabel(retryAction)}</span>
                     </>
                   )}
                 </Button>

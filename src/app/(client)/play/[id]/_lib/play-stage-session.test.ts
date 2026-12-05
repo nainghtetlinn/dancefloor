@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getCameraReadinessLabel,
   getCameraStatusLabel,
+  getMoveNetReadinessLabel,
+  getStageSetupRetryLabel,
   INITIAL_PLAY_STAGE_SESSION,
   isCameraMonitorVisible,
   isCueLaneVisible,
   musicVolumeToGain,
   type PlayStageSession,
+  resolveCameraReadiness,
+  resolveMoveNetReadiness,
   resolveMoveNetVariant,
   resolvePlayStageCameraMode,
   resolveStageAtmosphereMode,
   resolveStageLoadingMessage,
+  resolveStageSetupRetryAction,
   resolveVolumeChange,
   transitionPlayStageSession,
 } from "./play-stage-session";
@@ -379,6 +385,81 @@ test("isCameraMonitorVisible shows Camera Monitor only when an active webcam str
     isCameraMonitorVisible({ hasStream: false, isWebcamEnabled: true }),
     false,
   );
+
+  // Active webcam stays visible even when MoveNet fails and cameraMode falls back to practice
+  assert.equal(
+    resolvePlayStageCameraMode({
+      setupSettled: true,
+      hasStream: true,
+      isWebcamEnabled: true,
+      isModelReady: false,
+    }),
+    "practice",
+  );
+  assert.equal(
+    isCameraMonitorVisible({ hasStream: true, isWebcamEnabled: true }),
+    true,
+  );
+});
+
+test("Camera and MoveNet readiness helpers derive statuses and targeted retry actions", () => {
+  assert.equal(
+    resolveCameraReadiness({ hasStream: true, isWebcamEnabled: true }),
+    "ready",
+  );
+  assert.equal(
+    resolveCameraReadiness({ hasStream: false, isWebcamEnabled: false }),
+    "unavailable",
+  );
+  assert.equal(
+    resolveCameraReadiness({ hasStream: true, isWebcamEnabled: false }),
+    "unavailable",
+  );
+  assert.equal(getCameraReadinessLabel("ready"), "Camera Ready");
+  assert.equal(getCameraReadinessLabel("unavailable"), "Camera Unavailable");
+
+  assert.equal(
+    resolveMoveNetReadiness({ isModelLoading: true, isModelReady: false }),
+    "loading",
+  );
+  assert.equal(
+    resolveMoveNetReadiness({ isModelLoading: true, isModelReady: true }),
+    "loading",
+  );
+  assert.equal(
+    resolveMoveNetReadiness({ isModelLoading: false, isModelReady: true }),
+    "ready",
+  );
+  assert.equal(
+    resolveMoveNetReadiness({ isModelLoading: false, isModelReady: false }),
+    "unavailable",
+  );
+  assert.equal(getMoveNetReadinessLabel("loading"), "Loading Model...");
+  assert.equal(getMoveNetReadinessLabel("ready"), "MoveNet Ready");
+  assert.equal(getMoveNetReadinessLabel("unavailable"), "MoveNet Unavailable");
+
+  assert.equal(resolveStageSetupRetryAction("ready", "ready"), null);
+  assert.equal(resolveStageSetupRetryAction("ready", "loading"), null);
+  assert.equal(
+    resolveStageSetupRetryAction("unavailable", "ready"),
+    "enable-camera",
+  );
+  assert.equal(
+    resolveStageSetupRetryAction("unavailable", "loading"),
+    "enable-camera",
+  );
+  assert.equal(
+    resolveStageSetupRetryAction("ready", "unavailable"),
+    "retry-model",
+  );
+  assert.equal(
+    resolveStageSetupRetryAction("unavailable", "unavailable"),
+    "retry-setup",
+  );
+
+  assert.equal(getStageSetupRetryLabel("enable-camera"), "Enable Camera");
+  assert.equal(getStageSetupRetryLabel("retry-model"), "Retry Model");
+  assert.equal(getStageSetupRetryLabel("retry-setup"), "Retry Setup");
 });
 
 test("isCueLaneVisible shows Cue Lane during countdown, playing, and paused (including Practice Mode) and hides it otherwise", () => {

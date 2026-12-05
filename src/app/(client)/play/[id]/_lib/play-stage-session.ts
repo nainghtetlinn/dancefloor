@@ -249,13 +249,110 @@ export interface CameraMonitorVisibilityInputs {
 
 /**
  * Returns `true` when the bottom-left Camera Monitor should be visible
- * on the Play Stage (`hasStream && isWebcamEnabled`), hiding it in Practice Mode.
+ * on the Play Stage (`hasStream && isWebcamEnabled`), hiding it only when no webcam is active.
  */
 export function isCameraMonitorVisible({
   hasStream,
   isWebcamEnabled,
 }: CameraMonitorVisibilityInputs): boolean {
   return hasStream && isWebcamEnabled;
+}
+
+export type CameraReadiness = "ready" | "unavailable";
+
+export type MoveNetReadiness = "loading" | "ready" | "unavailable";
+
+export interface MoveNetReadinessInputs {
+  isModelLoading: boolean;
+  isModelReady: boolean;
+}
+
+export type StageSetupRetryAction =
+  | "enable-camera"
+  | "retry-model"
+  | "retry-setup"
+  | null;
+
+const CAMERA_READINESS_LABELS: Record<CameraReadiness, string> = {
+  ready: "Camera Ready",
+  unavailable: "Camera Unavailable",
+};
+
+const MOVENET_READINESS_LABELS: Record<MoveNetReadiness, string> = {
+  loading: "Loading Model...",
+  ready: "MoveNet Ready",
+  unavailable: "MoveNet Unavailable",
+};
+
+const STAGE_SETUP_RETRY_LABELS: Record<
+  Exclude<StageSetupRetryAction, null>,
+  string
+> = {
+  "enable-camera": "Enable Camera",
+  "retry-model": "Retry Model",
+  "retry-setup": "Retry Setup",
+};
+
+/**
+ * Derives independent Camera readiness (`ready` vs `unavailable`) for Pre-Play status UI.
+ */
+export function resolveCameraReadiness(
+  inputs: CameraMonitorVisibilityInputs,
+): CameraReadiness {
+  return isCameraMonitorVisible(inputs) ? "ready" : "unavailable";
+}
+
+/**
+ * Returns the Pre-Play status label for the resolved Camera readiness state.
+ */
+export function getCameraReadinessLabel(status: CameraReadiness): string {
+  return CAMERA_READINESS_LABELS[status];
+}
+
+/**
+ * Derives independent MoveNet readiness (`loading`, `ready`, or `unavailable`).
+ */
+export function resolveMoveNetReadiness({
+  isModelLoading,
+  isModelReady,
+}: MoveNetReadinessInputs): MoveNetReadiness {
+  if (isModelLoading) return "loading";
+  return isModelReady ? "ready" : "unavailable";
+}
+
+/**
+ * Returns the Pre-Play status label for the resolved MoveNet readiness state.
+ */
+export function getMoveNetReadinessLabel(status: MoveNetReadiness): string {
+  return MOVENET_READINESS_LABELS[status];
+}
+
+/**
+ * Selects the targeted retry action based on which Play Stage setup dependency failed.
+ */
+export function resolveStageSetupRetryAction(
+  camera: CameraReadiness,
+  moveNet: MoveNetReadiness,
+): StageSetupRetryAction {
+  if (camera === "unavailable" && moveNet === "unavailable") {
+    return "retry-setup";
+  }
+  if (camera === "unavailable") {
+    return "enable-camera";
+  }
+  if (moveNet === "unavailable") {
+    return "retry-model";
+  }
+  return null;
+}
+
+/**
+ * Returns the button label for a targeted Play Stage setup retry action.
+ */
+export function getStageSetupRetryLabel(
+  action: Exclude<StageSetupRetryAction, null>,
+): string {
+  return STAGE_SETUP_RETRY_LABELS[action];
 }
 
 /**

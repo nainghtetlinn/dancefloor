@@ -58,9 +58,12 @@ export function PlayStage({ track }: PlayStageProps) {
         mirrorCamera={stage.mirrorCamera}
         showPrePlayOverlay={stage.showPrePlayOverlay}
         cameraMode={stage.cameraMode}
-        isRetryingCamera={stage.isRetryingCamera}
+        cameraReadiness={stage.cameraReadiness}
+        moveNetReadiness={stage.moveNetReadiness}
+        retryAction={stage.retryAction}
+        isRetryingSetup={stage.isRetryingSetup}
         onStart={stage.handleStart}
-        onRetryCamera={stage.handleRetryCamera}
+        onRetrySetup={stage.handleRetrySetup}
       />
 
       <StageOverlays
