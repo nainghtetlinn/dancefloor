@@ -2,6 +2,8 @@ import { FlipHorizontal } from "lucide-react";
 import { CameraDeviceSelect } from "@/components/camera-devices-select";
 import {
   Field,
+  FieldContent,
+  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldTitle,
@@ -33,10 +35,15 @@ export function InputTab() {
       </Field>
 
       <Field orientation="horizontal">
-        <FieldTitle id="mirror-label">
-          <FlipHorizontal data-icon="inline-start" />
-          Flip / Mirror Camera
-        </FieldTitle>
+        <FieldContent>
+          <FieldTitle id="mirror-label">
+            <FlipHorizontal data-icon="inline-start" />
+            Flip / Mirror Camera
+          </FieldTitle>
+          <FieldDescription>
+            Raising your left hand should raise the left hand on screen.
+          </FieldDescription>
+        </FieldContent>
         <Switch
           checked={mirrorCamera}
           onCheckedChange={(checked: boolean) =>

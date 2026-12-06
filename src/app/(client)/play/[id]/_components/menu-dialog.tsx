@@ -18,7 +18,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldTitle,
+} from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { click8bitSound } from "@/lib/sound/click-8bit";
@@ -171,10 +177,15 @@ export function MenuDialog({
             </Field>
 
             <Field orientation="horizontal">
-              <FieldTitle id="menu-mirror-label" className="text-white/90">
-                <FlipHorizontal data-icon="inline-start" />
-                Mirror Camera
-              </FieldTitle>
+              <FieldContent>
+                <FieldTitle id="menu-mirror-label" className="text-white/90">
+                  <FlipHorizontal data-icon="inline-start" />
+                  Mirror Camera
+                </FieldTitle>
+                <FieldDescription className="text-white/65">
+                  Raising your left hand should raise the left hand on screen.
+                </FieldDescription>
+              </FieldContent>
               <Switch
                 checked={mirrorCamera}
                 onCheckedChange={(checked: boolean) =>
