@@ -30,10 +30,10 @@ export function VideoKeyposesFooter({
   const threshold = useSettingsStore((s) => s.threshold);
   const aspectRatio =
     videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 4 / 3;
-  const thumbHeight = 72;
+  const thumbHeight = 96;
   const thumbWidth = Math.max(
-    48,
-    Math.min(128, Math.round(thumbHeight * aspectRatio)),
+    64,
+    Math.min(172, Math.round(thumbHeight * aspectRatio)),
   );
 
   return (

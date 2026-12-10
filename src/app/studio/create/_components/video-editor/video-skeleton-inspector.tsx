@@ -1,15 +1,7 @@
 "use client";
 
-import {
-  CheckCircle2,
-  Layers,
-  Loader2,
-  Move,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { CheckCircle2, Layers, Move, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -49,18 +41,10 @@ const SCHEMATIC_COORDS: readonly [number, number][] = [
 
 interface VideoSkeletonInspectorProps {
   selectedPose: EditorKeyPose | null;
-  isDetectingSelected: boolean;
-  isDetectingAll: boolean;
-  onRedetectSelected: () => void;
-  onDeleteSelected: () => void;
 }
 
 export function VideoSkeletonInspector({
   selectedPose,
-  isDetectingSelected,
-  isDetectingAll,
-  onRedetectSelected,
-  onDeleteSelected,
 }: VideoSkeletonInspectorProps) {
   const threshold = useSettingsStore((s) => s.threshold);
 
@@ -301,39 +285,6 @@ export function VideoSkeletonInspector({
             </span>
           </div>
         </div>
-
-        {/* Selected Key Pose Actions */}
-        {selectedPose && (
-          <div className="flex items-center gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              disabled={isDetectingSelected || isDetectingAll}
-              onClick={onRedetectSelected}
-            >
-              {isDetectingSelected ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="size-3.5" />
-              )}
-              Re-detect
-            </Button>
-
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={isDetectingAll}
-              onClick={onDeleteSelected}
-              aria-label="Delete selected Key Pose"
-            >
-              <Trash2 className="size-3.5" />
-              Delete
-            </Button>
-          </div>
-        )}
       </div>
     </aside>
   );

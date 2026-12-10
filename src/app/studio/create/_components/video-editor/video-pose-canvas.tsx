@@ -19,7 +19,6 @@ import {
 } from "../../_lib/useVideoTrackStore";
 
 const CANVAS_BASE_HEIGHT = 480;
-const MAX_STAGE_WIDTH = 680;
 const HIT_RADIUS = 14;
 const ACTIVE_POSE_TOLERANCE_SEC = 0.08;
 const REMOVE_CROSS_HALF_SIZE = 4.5;
@@ -76,7 +75,6 @@ export function VideoPoseCanvas({
   const aspectRatio =
     videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 4 / 3;
   const canvasW = Math.max(180, Math.round(CANVAS_BASE_HEIGHT * aspectRatio));
-  const stageMaxWidth = Math.min(MAX_STAGE_WIDTH, canvasW);
 
   const isSyncedToSelectedPose =
     selectedPose !== null &&
@@ -455,11 +453,12 @@ export function VideoPoseCanvas({
             : "cursor-default";
 
   return (
-    <div className="flex w-full flex-1 items-center justify-center">
+    <div className="flex w-full min-w-0 flex-1 items-center justify-center">
       <div
-        className="relative flex w-full select-none items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-black shadow-inner"
+        className="relative flex w-full select-none items-center justify-center bg-black"
         style={{
-          maxWidth: `${stageMaxWidth}px`,
+          maxWidth: `calc(70vh * ${aspectRatio})`,
+          maxHeight: "70vh",
           aspectRatio: `${canvasW} / ${CANVAS_BASE_HEIGHT}`,
         }}
       >
@@ -496,8 +495,7 @@ export function VideoPoseCanvas({
           isSyncedToSelectedPose &&
           selectedPose.keypoints === null && (
             <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-md bg-black/75 px-3 py-1 text-center text-white text-xs">
-              No pose detected yet — click Re-detect or pick a joint to place
-              manually
+              No pose detected — pick a joint to place manually
             </div>
           )}
 

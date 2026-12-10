@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  ChevronLeft,
-  Eye,
-  Loader2,
-  Redo2,
-  Sparkles,
-  Undo2,
-} from "lucide-react";
+import { ChevronLeft, Eye, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,13 +20,7 @@ interface VideoEditorHeaderProps {
   duration: number;
   keyPosesCount: number;
   pendingCount: number;
-  canUndo: boolean;
-  canRedo: boolean;
-  isDetectingAll: boolean;
   isModelLoading: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-  onDetectAll: () => void;
   onBackToUpload: () => void;
   onContinueToPreview?: () => void;
 }
@@ -44,13 +31,7 @@ export function VideoEditorHeader({
   duration,
   keyPosesCount,
   pendingCount,
-  canUndo,
-  canRedo,
-  isDetectingAll,
   isModelLoading,
-  onUndo,
-  onRedo,
-  onDetectAll,
   onBackToUpload,
   onContinueToPreview,
 }: VideoEditorHeaderProps) {
@@ -101,59 +82,17 @@ export function VideoEditorHeader({
           )}
         </div>
 
-        {/* Right: History + Detect All + Next Step */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right: Next Step */}
+        {onContinueToPreview && (
           <Button
             type="button"
-            variant="outline"
-            size="icon"
-            onClick={onUndo}
-            disabled={!canUndo}
-            title="Undo (Ctrl+Z)"
-            aria-label="Undo Key Pose edit"
+            onClick={onContinueToPreview}
+            disabled={keyPosesCount === 0 || pendingCount > 0}
           >
-            <Undo2 className="size-4" />
+            <Eye className="size-4" />
+            Preview &amp; Publish
           </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={onRedo}
-            disabled={!canRedo}
-            title="Redo (Ctrl+Shift+Z)"
-            aria-label="Redo Key Pose edit"
-          >
-            <Redo2 className="size-4" />
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onDetectAll}
-            disabled={keyPosesCount === 0 || isDetectingAll}
-          >
-            {isDetectingAll ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Sparkles className="size-4" />
-            )}
-            {pendingCount > 0 ? `Detect All (${pendingCount})` : "Detect All"}
-          </Button>
-
-          {onContinueToPreview && (
-            <Button
-              type="button"
-              onClick={onContinueToPreview}
-              disabled={
-                keyPosesCount === 0 || pendingCount > 0 || isDetectingAll
-              }
-            >
-              <Eye className="size-4" />
-              Preview &amp; Publish
-            </Button>
-          )}
-        </div>
+        )}
       </div>
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

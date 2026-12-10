@@ -32,8 +32,8 @@ export function PoseThumbnail({
     drawPose(ctx, keypoints, width, height, {
       threshold,
       mirror: false,
-      point: { size: 4 },
-      segment: { width: 1 },
+      point: { size: 5 },
+      segment: { width: 1.5 },
     });
   }, [keypoints, width, height, threshold]);
 

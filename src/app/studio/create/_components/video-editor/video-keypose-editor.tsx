@@ -12,7 +12,6 @@ import {
 } from "../../_lib/useVideoTrackStore";
 import {
   detectPoseAtTimestamp,
-  detectPosesBatch,
   seekVideoToTimestamp,
 } from "../../_lib/video-pose-detection";
 import { VideoEditorHeader } from "./video-editor-header";
@@ -37,7 +36,6 @@ export function VideoKeyposeEditor({
   const keyPoses = useVideoTrackStore((s) => s.keyPoses);
   const selectedKeyPoseId = useVideoTrackStore((s) => s.selectedKeyPoseId);
   const detectingPoseIds = useVideoTrackStore((s) => s.detectingPoseIds);
-  const isDetectingAll = useVideoTrackStore((s) => s.isDetectingAll);
 
   const addKeyPose = useVideoTrackStore((s) => s.addKeyPose);
   const removeKeyPose = useVideoTrackStore((s) => s.removeKeyPose);
@@ -48,7 +46,6 @@ export function VideoKeyposeEditor({
   );
   const startDetectingPose = useVideoTrackStore((s) => s.startDetectingPose);
   const finishDetectingPose = useVideoTrackStore((s) => s.finishDetectingPose);
-  const setDetectingAll = useVideoTrackStore((s) => s.setDetectingAll);
   const setDetectionError = useVideoTrackStore((s) => s.setDetectionError);
 
   const pastCount = useTemporalVideoTrackStore((s) => s.pastStates.length);
@@ -251,74 +248,6 @@ export function VideoKeyposeEditor({
     void runDetectionForPose(poseId, addedPose?.timestamp ?? timestamp);
   }, [addKeyPose, runDetectionForPose]);
 
-  const handleRedetectSelected = useCallback(() => {
-    if (!selectedPose) return;
-    void runDetectionForPose(selectedPose.id, selectedPose.timestamp);
-  }, [selectedPose, runDetectionForPose]);
-
-  const handleDetectAll = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video || keyPoses.length === 0) return;
-
-    const targets = pendingPoses.length > 0 ? pendingPoses : keyPoses;
-    const controller = new AbortController();
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = controller;
-
-    if (!video.paused) {
-      video.pause();
-    }
-
-    setDetectionError(null);
-    setDetectingAll(true);
-    for (const target of targets) {
-      startDetectingPose(target.id);
-    }
-
-    try {
-      const summary = await detectPosesBatch({
-        video,
-        targets,
-        detectFrame,
-        ensureModelReady,
-        signal: controller.signal,
-        onPoseDetected: (id, keypoints) => {
-          finishDetectingPose(id);
-          if (keypoints) {
-            attachKeypoints(id, keypoints);
-          }
-        },
-      });
-
-      if (!summary.aborted) {
-        if (summary.failedCount > 0) {
-          toast.warning(
-            `Detected ${summary.detectedCount} of ${summary.total} Key Poses (${summary.failedCount} failed).`,
-          );
-        } else {
-          toast.success(
-            `Detected ${summary.detectedCount} Key ${summary.detectedCount === 1 ? "Pose" : "Poses"}.`,
-          );
-        }
-      }
-    } finally {
-      for (const target of targets) {
-        finishDetectingPose(target.id);
-      }
-      setDetectingAll(false);
-    }
-  }, [
-    keyPoses,
-    pendingPoses,
-    detectFrame,
-    ensureModelReady,
-    attachKeypoints,
-    startDetectingPose,
-    finishDetectingPose,
-    setDetectingAll,
-    setDetectionError,
-  ]);
-
   const handleSelectKeyPose = useCallback(
     (pose: EditorKeyPose) => {
       selectKeyPose(pose.id);
@@ -333,11 +262,6 @@ export function VideoKeyposeEditor({
     },
     [selectKeyPose],
   );
-
-  const handleDeleteSelected = useCallback(() => {
-    if (!selectedPose) return;
-    removeKeyPose(selectedPose.id);
-  }, [selectedPose, removeKeyPose]);
 
   const handleUndo = useCallback(() => {
     useVideoTrackStore.temporal.getState().undo();
@@ -390,13 +314,13 @@ export function VideoKeyposeEditor({
         return;
       }
 
-      if (e.key === "ArrowLeft" && !isPlaying && !isDetectingAll) {
+      if (e.key === "ArrowLeft" && !isPlaying) {
         e.preventDefault();
         handleSeekTime(Math.max(0, currentTime - 0.1));
         return;
       }
 
-      if (e.key === "ArrowRight" && !isPlaying && !isDetectingAll) {
+      if (e.key === "ArrowRight" && !isPlaying) {
         e.preventDefault();
         handleSeekTime(Math.min(duration, currentTime + 0.1));
       }
@@ -406,7 +330,6 @@ export function VideoKeyposeEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     isPlaying,
-    isDetectingAll,
     currentTime,
     duration,
     handleUndo,
@@ -429,13 +352,7 @@ export function VideoKeyposeEditor({
         duration={duration}
         keyPosesCount={keyPoses.length}
         pendingCount={pendingPoses.length}
-        canUndo={pastCount > 0}
-        canRedo={futureCount > 0}
-        isDetectingAll={isDetectingAll}
         isModelLoading={isModelLoading}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onDetectAll={() => void handleDetectAll()}
         onBackToUpload={onBackToUpload}
         onContinueToPreview={onContinueToPreview}
       />
@@ -448,17 +365,17 @@ export function VideoKeyposeEditor({
           currentTime={currentTime}
           isPlaying={isPlaying}
           keyPoses={keyPoses}
-          selectedPose={selectedPose}
-          isDetectingSelected={isDetectingSelected}
-          isDetectingAll={isDetectingAll}
+          canUndo={pastCount > 0}
+          canRedo={futureCount > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
           onTogglePlay={handleTogglePlay}
           onSeekTime={handleSeekTime}
           onAddKeyPoseAtCurrentTime={handleAddKeyPoseAtCurrentTime}
-          onRedetectSelected={handleRedetectSelected}
           onSelectKeyPose={handleSelectKeyPose}
         />
 
-        <CardContent className="space-y-4 pt-4">
+        <CardContent className="space-y-4">
           <div className="flex flex-col items-center gap-4 lg:flex-row lg:items-start">
             <VideoPoseCanvas
               videoRef={videoRef}
@@ -472,13 +389,7 @@ export function VideoKeyposeEditor({
               isDetectingSelected={isDetectingSelected}
             />
 
-            <VideoSkeletonInspector
-              selectedPose={selectedPose}
-              isDetectingSelected={isDetectingSelected}
-              isDetectingAll={isDetectingAll}
-              onRedetectSelected={handleRedetectSelected}
-              onDeleteSelected={handleDeleteSelected}
-            />
+            <VideoSkeletonInspector selectedPose={selectedPose} />
           </div>
         </CardContent>
 
