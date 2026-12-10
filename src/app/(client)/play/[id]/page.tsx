@@ -24,6 +24,7 @@ async function loadTrackById(id: string): Promise<PublishedTrack | null> {
       description: tracks.description,
       duration: tracks.duration,
       keyPosesCount: tracks.keyPosesCount,
+      videoUrl: tracks.videoUrl,
       audioUrl: tracks.audioUrl,
       choreographyUrl: tracks.choreographyUrl,
     })

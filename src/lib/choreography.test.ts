@@ -2,17 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
+  CHOREOGRAPHY_V2_VERSION,
   CHOREOGRAPHY_VERSION,
   getActiveKeyPoseCues,
   getChoreographyEndTime,
   interpolateFrameAtTime,
   type KeyPose,
+  parseAnyChoreographyExport,
   parseChoreographyExport,
+  parseChoreographyExportV2,
   prepareChoreographyExport,
+  prepareChoreographyExportV2,
   type RecordedFrame,
   resolvePlaybackTick,
   resolvePublishTrackDuration,
   resolveTrackDuration,
+  type VideoKeyPose,
 } from "./choreography";
 
 function makeKeypoints(
@@ -286,6 +291,117 @@ test("parseChoreographyExport rejects malformed or unsupported payloads", () => 
   for (const payload of invalidPayloads) {
     assert.throws(() => parseChoreographyExport(payload), Error);
   }
+});
+
+test("prepareChoreographyExportV2 sorts keyPoses by timestamp, binarizes scores, omits frames, and never mirrors", () => {
+  const keyPoses: VideoKeyPose[] = [
+    {
+      timestamp: 4.5,
+      keypoints: makeKeypoints({
+        0: [0.25, 0.2, 0.3],
+        9: [0.1, 0.3, 0.95], // Left Wrist (kept at index 9, x=0.3)
+        10: [0.7, 0.65, 0.25], // Right Wrist (below threshold -> score 0)
+      }),
+    },
+    {
+      timestamp: 1.25,
+      keypoints: makeKeypoints({
+        0: [-0.2, 1.4, 0.8],
+      }),
+    },
+  ];
+
+  const exported = prepareChoreographyExportV2(keyPoses, { threshold: 0.3 });
+
+  assert.equal(exported.version, CHOREOGRAPHY_V2_VERSION);
+  assert.deepEqual(Object.keys(exported), ["version", "keyPoses"]);
+  assert.equal(exported.keyPoses.length, 2);
+
+  // Sorted chronologically
+  assert.equal(exported.keyPoses[0].timestamp, 1.25);
+  assert.deepEqual(Object.keys(exported.keyPoses[0]), [
+    "timestamp",
+    "keypoints",
+  ]);
+  assert.deepEqual(exported.keyPoses[0].keypoints[0], [0, 1, 1]);
+
+  // Second pose preserves unmirrored coordinates and Left/Right indices
+  assert.equal(exported.keyPoses[1].timestamp, 4.5);
+  assert.deepEqual(exported.keyPoses[1].keypoints[0], [0.25, 0.2, 1]);
+  assert.deepEqual(exported.keyPoses[1].keypoints[9], [0.1, 0.3, 1]);
+  assert.deepEqual(exported.keyPoses[1].keypoints[10], [0.7, 0.65, 0]);
+});
+
+test("parseChoreographyExportV2 accepts valid v2 keyPoses-only payloads and rejects invalid ones", () => {
+  const validPayload = {
+    version: 2,
+    keyPoses: [
+      {
+        timestamp: 0.5,
+        keypoints: makeKeypoints({ 0: [0.3, 0.5, 1] }),
+      },
+      {
+        timestamp: 2.0,
+        keypoints: makeKeypoints({ 9: [0.2, 0.4, 1] }),
+      },
+    ],
+  };
+
+  const parsed = parseChoreographyExportV2(validPayload);
+  assert.equal(parsed.version, 2);
+  assert.equal(parsed.keyPoses.length, 2);
+  assert.equal(parsed.keyPoses[0].timestamp, 0.5);
+  assert.deepEqual(parsed.keyPoses[0].keypoints[0], [0.3, 0.5, 1]);
+
+  const invalidPayloads: unknown[] = [
+    null,
+    "not-an-object",
+    { version: 1, frames: [], keyPoses: [] },
+    { version: 2, frames: [], keyPoses: [] },
+    { version: 2, keyPoses: "bad" },
+    {
+      version: 2,
+      keyPoses: [{ timestamp: -0.1, keypoints: makeKeypoints() }],
+    },
+    {
+      version: 2,
+      keyPoses: [{ timestamp: Number.NaN, keypoints: makeKeypoints() }],
+    },
+    {
+      version: 2,
+      keyPoses: [{ audioTimestamp: 1.0, keypoints: makeKeypoints() }],
+    },
+    {
+      version: 2,
+      keyPoses: [{ timestamp: 1.0, keypoints: [[0.5, 0.5, 1]] }],
+    },
+  ];
+
+  for (const payload of invalidPayloads) {
+    assert.throws(() => parseChoreographyExportV2(payload), Error);
+  }
+});
+
+test("parseAnyChoreographyExport parses both v1 and v2 payloads", () => {
+  const v1 = parseAnyChoreographyExport({
+    version: 1,
+    frames: [{ audioTimestamp: 0, keypoints: makeKeypoints() }],
+    keyPoses: [
+      { frameIndex: 0, audioTimestamp: 0, keypoints: makeKeypoints() },
+    ],
+  });
+  assert.equal(v1.version, 1);
+
+  const v2 = parseAnyChoreographyExport({
+    version: 2,
+    keyPoses: [{ timestamp: 1.5, keypoints: makeKeypoints() }],
+  });
+  assert.equal(v2.version, 2);
+
+  assert.throws(
+    () => parseAnyChoreographyExport({ version: 3, keyPoses: [] }),
+    /Unsupported choreography version/,
+  );
 });
 
 test("getChoreographyEndTime returns last frame timestamp or null when empty", () => {

@@ -62,6 +62,7 @@ export async function PATCH(
         status: tracks.status,
         duration: tracks.duration,
         keyPosesCount: tracks.keyPosesCount,
+        videoUrl: tracks.videoUrl,
         audioUrl: tracks.audioUrl,
         choreographyUrl: tracks.choreographyUrl,
       });
@@ -102,6 +103,7 @@ export async function DELETE(
     const [existing] = await db
       .select({
         id: tracks.id,
+        videoKey: tracks.videoKey,
         audioKey: tracks.audioKey,
         choreographyKey: tracks.choreographyKey,
       })
@@ -114,6 +116,7 @@ export async function DELETE(
     }
 
     await storage.deleteTrackObjects({
+      videoKey: existing.videoKey,
       audioKey: existing.audioKey,
       choreographyKey: existing.choreographyKey,
     });

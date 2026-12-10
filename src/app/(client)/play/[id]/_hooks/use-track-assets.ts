@@ -14,7 +14,7 @@ import {
 
 interface UseTrackAssetsOptions {
   choreographyUrl: string;
-  audioUrl: string;
+  audioUrl: string | null;
 }
 
 /**
@@ -87,6 +87,11 @@ export function useTrackAssets({
 
     setDecodedAudio(null);
     setAudioFetchError(null);
+
+    if (!audioUrl) {
+      setAudioFetchError("Track audio is missing.");
+      return;
+    }
 
     try {
       const response = await fetch(audioUrl, {

@@ -147,6 +147,9 @@ export const PublishPanel = ({
         }
         const presignData =
           (await presignRes.json()) as PresignTrackUploadResponse;
+        if (!presignData.audio) {
+          throw new Error("Missing audio upload URL from presign response");
+        }
 
         setUploadStage("uploading-audio");
         const audioPutRes = await fetch(presignData.audio.uploadUrl, {

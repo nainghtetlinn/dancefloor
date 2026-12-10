@@ -48,6 +48,7 @@ function makeDbTrackRow(
     status: "draft" | "published";
     duration: number;
     keyPosesCount: number;
+    videoUrl: string | null;
     audioUrl: string;
     choreographyUrl: string;
     createdAt: Date;
@@ -61,6 +62,10 @@ function makeDbTrackRow(
     status: overrides.status ?? ("published" as const),
     duration: overrides.duration ?? VALID_TRACK_PAYLOAD.duration,
     keyPosesCount: overrides.keyPosesCount ?? VALID_TRACK_PAYLOAD.keyPosesCount,
+    videoUrl:
+      overrides.videoUrl !== undefined
+        ? overrides.videoUrl
+        : "https://cdn.example.com/neon-pulse.mp4",
     audioUrl: overrides.audioUrl ?? VALID_TRACK_PAYLOAD.audioUrl,
     choreographyUrl:
       overrides.choreographyUrl ?? VALID_TRACK_PAYLOAD.choreographyUrl,
@@ -290,6 +295,7 @@ test("GET /api/tracks returns published tracks without querying neon_auth.user o
     description: VALID_TRACK_PAYLOAD.description,
     duration: VALID_TRACK_PAYLOAD.duration,
     keyPosesCount: VALID_TRACK_PAYLOAD.keyPosesCount,
+    videoUrl: "https://cdn.example.com/neon-pulse.mp4",
     audioUrl: VALID_TRACK_PAYLOAD.audioUrl,
     choreographyUrl: VALID_TRACK_PAYLOAD.choreographyUrl,
   });
@@ -573,5 +579,53 @@ test("POST /api/tracks inserts track for Admin without quota limits and records 
 
   const body = (await response.json()) as { track: Record<string, unknown> };
   assert.equal(body.track.id, VALID_TRACK_PAYLOAD.id);
+  assert.equal(captured[0]?.createdBy, "admin-1");
+  assert.equal(captured[0]?.videoKey, null);
+  assert.equal(captured[0]?.videoUrl, null);
+});
+
+test("POST /api/tracks inserts video-backed track for Admin without requiring audio fields or framesCount", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "admin-1", role: "admin" } },
+  }));
+
+  const captured: Record<string, unknown>[] = [];
+  mock.method(db, "insert", () => ({
+    values: (vals: Record<string, unknown>) => {
+      captured.push(vals);
+      return {
+        returning: async () => [vals],
+      };
+    },
+  }));
+
+  const videoPayload = {
+    id: VALID_TRACK_PAYLOAD.id,
+    title: "Green Screen Groove",
+    artist: "Synth Runner",
+    description: "MP4 dance routine",
+    status: "published" as const,
+    duration: 142.5,
+    videoKey: `tracks/${VALID_TRACK_PAYLOAD.id}/video.mp4`,
+    videoUrl: "https://cdn.example.com/green-screen-groove.mp4",
+    choreographyKey: `tracks/${VALID_TRACK_PAYLOAD.id}/choreography.json`,
+    choreographyUrl: "https://cdn.example.com/green-screen-groove.json",
+    keyPosesCount: 16,
+  };
+
+  const request = new Request("http://localhost/api/tracks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(videoPayload),
+  });
+
+  const response = await POST(request);
+  assert.equal(response.status, 201);
+
+  assert.equal(captured[0]?.videoKey, videoPayload.videoKey);
+  assert.equal(captured[0]?.videoUrl, videoPayload.videoUrl);
+  assert.equal(captured[0]?.audioKey, null);
+  assert.equal(captured[0]?.audioUrl, null);
+  assert.equal(captured[0]?.framesCount, null);
   assert.equal(captured[0]?.createdBy, "admin-1");
 });

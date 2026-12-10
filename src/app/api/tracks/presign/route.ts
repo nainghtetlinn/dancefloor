@@ -32,8 +32,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const { audioFileName, audioContentType } = parsed.data;
-    if (!audioContentType.startsWith("audio/")) {
+    const data = parsed.data;
+    if (
+      !("videoFileName" in data) &&
+      !data.audioContentType.startsWith("audio/")
+    ) {
       return Response.json(
         { error: "Audio content type must be an audio/* MIME type" },
         { status: 400 },
@@ -41,14 +44,20 @@ export async function POST(request: Request) {
     }
 
     const trackId = crypto.randomUUID();
-    const ext = sanitizeAudioExtension(audioFileName);
-    const audioKey = `tracks/${trackId}/audio.${ext}`;
+    const isVideo = "videoFileName" in data;
+    const mediaField = isVideo ? "video" : "audio";
+    const mediaKey = isVideo
+      ? `tracks/${trackId}/video.mp4`
+      : `tracks/${trackId}/audio.${sanitizeAudioExtension(data.audioFileName)}`;
+    const mediaContentType = isVideo
+      ? data.videoContentType
+      : data.audioContentType;
     const choreographyKey = `tracks/${trackId}/choreography.json`;
 
-    const [audioPresign, choreographyPresign] = await Promise.all([
+    const [mediaPresign, choreographyPresign] = await Promise.all([
       storage.createPresignedPutUrl({
-        key: audioKey,
-        contentType: audioContentType,
+        key: mediaKey,
+        contentType: mediaContentType,
       }),
       storage.createPresignedPutUrl({
         key: choreographyKey,
@@ -58,10 +67,10 @@ export async function POST(request: Request) {
 
     return Response.json({
       trackId,
-      audio: {
-        key: audioKey,
-        uploadUrl: audioPresign.uploadUrl,
-        publicUrl: audioPresign.publicUrl,
+      [mediaField]: {
+        key: mediaKey,
+        uploadUrl: mediaPresign.uploadUrl,
+        publicUrl: mediaPresign.publicUrl,
       },
       choreography: {
         key: choreographyKey,

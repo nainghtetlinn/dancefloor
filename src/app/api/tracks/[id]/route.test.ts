@@ -142,6 +142,7 @@ test("PATCH /api/tracks/[id] updates status for Admin", async () => {
     status: "published" as const,
     duration: 185,
     keyPosesCount: 24,
+    videoUrl: "https://cdn.example.com/video.mp4",
     audioUrl: "https://cdn.example.com/audio.mp3",
     choreographyUrl: "https://cdn.example.com/choreo.json",
   };
@@ -258,6 +259,7 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admi
         limit: async () => [
           {
             id: VALID_ID,
+            videoKey: `tracks/${VALID_ID}/video.mp4`,
             audioKey: `tracks/${VALID_ID}/audio.mp3`,
             choreographyKey: `tracks/${VALID_ID}/choreography.json`,
           },
@@ -267,12 +269,22 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admi
   }));
 
   const events: string[] = [];
-  let deletedKeys: { audioKey: string; choreographyKey: string } | undefined;
+  let deletedKeys:
+    | {
+        videoKey?: string | null;
+        audioKey?: string | null;
+        choreographyKey: string;
+      }
+    | undefined;
 
   mock.method(
     storage,
     "deleteTrackObjects",
-    async (keys: { audioKey: string; choreographyKey: string }) => {
+    async (keys: {
+      videoKey?: string | null;
+      audioKey?: string | null;
+      choreographyKey: string;
+    }) => {
       events.push("storage");
       deletedKeys = keys;
     },
@@ -294,6 +306,7 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admi
   const response = await DELETE(request, makeContext(VALID_ID));
   assert.equal(response.status, 200);
   assert.deepEqual(deletedKeys, {
+    videoKey: `tracks/${VALID_ID}/video.mp4`,
     audioKey: `tracks/${VALID_ID}/audio.mp3`,
     choreographyKey: `tracks/${VALID_ID}/choreography.json`,
   });

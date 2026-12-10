@@ -132,16 +132,20 @@ export async function deleteObject(key: string): Promise<void> {
 }
 
 /**
- * Deletes both the audio and choreography S3 objects for a Track.
+ * Deletes the media (`videoKey` / `audioKey`) and choreography S3 objects for a Track.
  */
 export async function deleteTrackObjects(keys: {
-  audioKey: string;
+  videoKey?: string | null;
+  audioKey?: string | null;
   choreographyKey: string;
 }): Promise<void> {
-  await Promise.all([
-    deleteObject(keys.audioKey),
-    deleteObject(keys.choreographyKey),
-  ]);
+  const uniqueKeys = new Set(
+    [keys.videoKey, keys.audioKey, keys.choreographyKey]
+      .filter((key): key is string => Boolean(key))
+      .map((key) => key.replace(/^\/+/, ""))
+      .filter(Boolean),
+  );
+  await Promise.all([...uniqueKeys].map((key) => deleteObject(key)));
 }
 
 export const storage = {

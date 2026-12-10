@@ -15,7 +15,13 @@ export interface KeyPose {
   keypoints: Keypoints;
 }
 
+export interface VideoKeyPose {
+  timestamp: number;
+  keypoints: Keypoints;
+}
+
 export const CHOREOGRAPHY_VERSION = 1 as const;
+export const CHOREOGRAPHY_V2_VERSION = 2 as const;
 export const KEY_POSE_LEAD_IN_SEC = 2.5;
 export const KEY_POSE_EXIT_SEC = 0.35;
 
@@ -23,6 +29,11 @@ export interface ChoreographyExport {
   version: typeof CHOREOGRAPHY_VERSION;
   frames: RecordedFrame[];
   keyPoses: KeyPose[];
+}
+
+export interface ChoreographyExportV2 {
+  version: typeof CHOREOGRAPHY_V2_VERSION;
+  keyPoses: VideoKeyPose[];
 }
 
 export interface KeyPoseCue {
@@ -221,6 +232,29 @@ export function prepareChoreographyExport(
   };
 }
 
+/**
+ * Builds the canonical v2 upload payload carrying sorted, binarized (`0 | 1`)
+ * `keyPoses` in unmirrored video coordinates without continuous `frames[]`.
+ */
+export function prepareChoreographyExportV2(
+  keyPoses: readonly VideoKeyPose[],
+  options: { threshold: number },
+): ChoreographyExportV2 {
+  const { threshold } = options;
+
+  const normalizedKeyPoses: VideoKeyPose[] = [...keyPoses]
+    .sort((a, b) => a.timestamp - b.timestamp)
+    .map((pose) => ({
+      timestamp: pose.timestamp,
+      keypoints: normalizeKeypointsForExport(pose.keypoints, threshold, false),
+    }));
+
+  return {
+    version: CHOREOGRAPHY_V2_VERSION,
+    keyPoses: normalizedKeyPoses,
+  };
+}
+
 function isFiniteNonNegative(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
@@ -242,12 +276,20 @@ function isValidKeypoints(value: unknown): value is Keypoints {
   );
 }
 
+function assertChoreographyRecord(input: unknown): Record<string, unknown> {
+  if (typeof input !== "object" || input === null) {
+    throw new Error("Invalid choreography payload: expected an object");
+  }
+  return input as Record<string, unknown>;
+}
+
 function parseTimedPoseItem(
   item: unknown,
   index: number,
   label: "frame" | "keyPose",
+  timestampField: "audioTimestamp" | "timestamp" = "audioTimestamp",
 ): {
-  audioTimestamp: number;
+  timestamp: number;
   keypoints: Keypoints;
   raw: Record<string, unknown>;
 } {
@@ -255,14 +297,15 @@ function parseTimedPoseItem(
     throw new Error(`Invalid choreography ${label} at index ${index}`);
   }
   const raw = item as Record<string, unknown>;
-  if (!isFiniteNonNegative(raw.audioTimestamp)) {
-    throw new Error(`Invalid ${label} audioTimestamp at index ${index}`);
+  const timestamp = raw[timestampField];
+  if (!isFiniteNonNegative(timestamp)) {
+    throw new Error(`Invalid ${label} ${timestampField} at index ${index}`);
   }
   if (!isValidKeypoints(raw.keypoints)) {
     throw new Error(`Invalid ${label} keypoints at index ${index}`);
   }
   return {
-    audioTimestamp: raw.audioTimestamp,
+    timestamp,
     keypoints: raw.keypoints,
     raw,
   };
@@ -273,11 +316,7 @@ function parseTimedPoseItem(
  * Throws an `Error` if the payload is malformed or has an unsupported version.
  */
 export function parseChoreographyExport(input: unknown): ChoreographyExport {
-  if (typeof input !== "object" || input === null) {
-    throw new Error("Invalid choreography payload: expected an object");
-  }
-
-  const record = input as Record<string, unknown>;
+  const record = assertChoreographyRecord(input);
   if (record.version !== CHOREOGRAPHY_VERSION) {
     throw new Error(
       `Unsupported choreography version: ${String(record.version)}`,
@@ -292,16 +331,12 @@ export function parseChoreographyExport(input: unknown): ChoreographyExport {
   }
 
   const frames: RecordedFrame[] = record.frames.map((item, index) => {
-    const { audioTimestamp, keypoints } = parseTimedPoseItem(
-      item,
-      index,
-      "frame",
-    );
-    return { audioTimestamp, keypoints };
+    const { timestamp, keypoints } = parseTimedPoseItem(item, index, "frame");
+    return { audioTimestamp: timestamp, keypoints };
   });
 
   const keyPoses: KeyPose[] = record.keyPoses.map((item, index) => {
-    const { audioTimestamp, keypoints, raw } = parseTimedPoseItem(
+    const { timestamp, keypoints, raw } = parseTimedPoseItem(
       item,
       index,
       "keyPose",
@@ -314,7 +349,7 @@ export function parseChoreographyExport(input: unknown): ChoreographyExport {
     }
     return {
       frameIndex: raw.frameIndex,
-      audioTimestamp,
+      audioTimestamp: timestamp,
       keypoints,
     };
   });
@@ -324,6 +359,60 @@ export function parseChoreographyExport(input: unknown): ChoreographyExport {
     frames,
     keyPoses,
   };
+}
+
+/**
+ * Validates and parses an unknown JSON value into a v2 `ChoreographyExportV2`
+ * (`keyPoses`-only without `frames[]`).
+ */
+export function parseChoreographyExportV2(
+  input: unknown,
+): ChoreographyExportV2 {
+  const record = assertChoreographyRecord(input);
+  if (record.version !== CHOREOGRAPHY_V2_VERSION) {
+    throw new Error(
+      `Unsupported choreography version: ${String(record.version)}`,
+    );
+  }
+  if ("frames" in record && record.frames !== undefined) {
+    throw new Error(
+      "Invalid choreography payload: v2 payloads must not include frames",
+    );
+  }
+  if (!Array.isArray(record.keyPoses)) {
+    throw new Error("Invalid choreography payload: keyPoses must be an array");
+  }
+
+  const keyPoses: VideoKeyPose[] = record.keyPoses.map((item, index) => {
+    const { timestamp, keypoints } = parseTimedPoseItem(
+      item,
+      index,
+      "keyPose",
+      "timestamp",
+    );
+    return { timestamp, keypoints };
+  });
+
+  return {
+    version: CHOREOGRAPHY_V2_VERSION,
+    keyPoses,
+  };
+}
+
+/**
+ * Validates and parses either a v1 or v2 choreography export payload.
+ */
+export function parseAnyChoreographyExport(
+  input: unknown,
+): ChoreographyExport | ChoreographyExportV2 {
+  const version = assertChoreographyRecord(input).version;
+  if (version === CHOREOGRAPHY_V2_VERSION) {
+    return parseChoreographyExportV2(input);
+  }
+  if (version === CHOREOGRAPHY_VERSION) {
+    return parseChoreographyExport(input);
+  }
+  throw new Error(`Unsupported choreography version: ${String(version)}`);
 }
 
 function isPositiveFinite(value: number | null): value is number {

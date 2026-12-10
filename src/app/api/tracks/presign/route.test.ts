@@ -143,3 +143,59 @@ test("POST /api/tracks/presign returns presigned URLs for Admin without quota li
   assert.ok(body.audio.uploadUrl.startsWith("https://"));
   assert.ok(body.choreography.uploadUrl.startsWith("https://"));
 });
+
+test("POST /api/tracks/presign rejects non-mp4 video MIME types or extensions", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "admin-1", role: "admin" } },
+  }));
+
+  for (const invalidBody of [
+    { videoFileName: "routine.webm", videoContentType: "video/webm" },
+    { videoFileName: "routine.mov", videoContentType: "video/mp4" },
+  ]) {
+    const request = new Request("http://localhost/api/tracks/presign", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(invalidBody),
+    });
+
+    const response = await POST(request);
+    assert.equal(response.status, 400);
+  }
+});
+
+test("POST /api/tracks/presign returns video.mp4 and choreography.json presigned URLs for Admin", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "admin-1", role: "admin" } },
+  }));
+
+  const request = new Request("http://localhost/api/tracks/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      videoFileName: "Neon.Routine.MP4",
+      videoContentType: "video/mp4",
+    }),
+  });
+
+  const response = await POST(request);
+  assert.equal(response.status, 200);
+
+  const body = (await response.json()) as {
+    trackId: string;
+    video: { key: string; uploadUrl: string; publicUrl: string };
+    choreography: { key: string; uploadUrl: string; publicUrl: string };
+  };
+
+  assert.match(
+    body.trackId,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  );
+  assert.equal(body.video.key, `tracks/${body.trackId}/video.mp4`);
+  assert.equal(
+    body.choreography.key,
+    `tracks/${body.trackId}/choreography.json`,
+  );
+  assert.ok(body.video.uploadUrl.startsWith("https://"));
+  assert.ok(body.choreography.uploadUrl.startsWith("https://"));
+});

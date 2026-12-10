@@ -20,7 +20,11 @@ afterEach(() => {
   mock.restoreAll();
 });
 
-function makeTrack(id: string, status: "draft" | "published") {
+function makeTrack(
+  id: string,
+  status: "draft" | "published",
+  videoUrl: string | null = `https://cdn.example.com/${id}.mp4`,
+) {
   return {
     id,
     title: `Track ${id.slice(0, 4)}`,
@@ -29,6 +33,7 @@ function makeTrack(id: string, status: "draft" | "published") {
     status,
     duration: 120,
     keyPosesCount: 12,
+    videoUrl,
     audioUrl: `https://cdn.example.com/${id}.mp3`,
     choreographyUrl: `https://cdn.example.com/${id}.json`,
   };

@@ -41,6 +41,42 @@ test("deleteTrackObjects deletes both audio and choreography keys from S3", asyn
   ]);
 });
 
+test("deleteTrackObjects deletes both video and choreography keys from S3 and deduplicates identical keys", async () => {
+  const sentKeys: string[] = [];
+
+  mock.method(S3Client.prototype, "send", async (command: unknown) => {
+    assert.ok(command instanceof DeleteObjectCommand);
+    assert.equal(command.input.Bucket, process.env.NEON_STORAGE_BUCKET);
+    if (command.input.Key) {
+      sentKeys.push(command.input.Key);
+    }
+    return {};
+  });
+
+  await storage.deleteTrackObjects({
+    videoKey: "tracks/123/video.mp4",
+    choreographyKey: "tracks/123/choreography.json",
+  });
+
+  assert.deepEqual(sentKeys.sort(), [
+    "tracks/123/choreography.json",
+    "tracks/123/video.mp4",
+  ]);
+
+  sentKeys.length = 0;
+
+  await storage.deleteTrackObjects({
+    videoKey: "tracks/456/video.mp4",
+    audioKey: "tracks/456/video.mp4",
+    choreographyKey: "tracks/456/choreography.json",
+  });
+
+  assert.deepEqual(sentKeys.sort(), [
+    "tracks/456/choreography.json",
+    "tracks/456/video.mp4",
+  ]);
+});
+
 test("deleteTrackObjects ignores missing objects (NoSuchKey / 404) idempotently", async () => {
   mock.method(S3Client.prototype, "send", async () => {
     const err = new Error("Not found") as Error & {
