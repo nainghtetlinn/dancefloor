@@ -43,8 +43,11 @@ const HIT_ZONE_PULSE_OPTIONS: KeyframeAnimationOptions = {
 };
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-const CUE_JOINT_RADIUS = 1.5;
 const CUE_HEAD_RADIUS = 4.5;
+const CUE_HEAD_FILL = "#22d3ee";
+const CUE_BODY_FILL = "#701a75";
+const CUE_BODY_OUTLINE = "#e879f9";
+const CUE_BODY_OUTLINE_STROKE_WIDTH = 2;
 
 function subscribeReducedMotion(onStoreChange: () => void): () => void {
   if (
@@ -224,34 +227,34 @@ function KeyPoseCueItem({
             style={{ aspectRatio: String(projection.aspectRatio) }}
             className="block h-18 w-auto max-w-36 overflow-visible sm:h-20 sm:max-w-44 md:h-24 md:max-w-48 lg:h-30 lg:max-w-56 xl:h-34 xl:max-w-64"
           >
-            <g stroke="#d946ef" strokeWidth={2} strokeLinecap="round">
-              {projection.segments.map((segment) => (
-                <line
-                  key={`${segment.from}-${segment.to}`}
-                  x1={segment.x1}
-                  y1={segment.y1}
-                  x2={segment.x2}
-                  y2={segment.y2}
-                />
-              ))}
-            </g>
-            <g fill="#22d3ee">
-              {projection.joints.map((joint) => (
-                <circle
-                  key={joint.index}
-                  cx={joint.cx}
-                  cy={joint.cy}
-                  r={CUE_JOINT_RADIUS}
-                />
-              ))}
-              {projection.head ? (
-                <circle
-                  cx={projection.head.cx}
-                  cy={projection.head.cy}
-                  r={CUE_HEAD_RADIUS}
-                />
-              ) : null}
-            </g>
+            {projection.bodyLayers.map((layer, layerIndex) => (
+              <g key={`layer-${layerIndex}`}>
+                <g
+                  fill="none"
+                  stroke={CUE_BODY_OUTLINE}
+                  strokeWidth={CUE_BODY_OUTLINE_STROKE_WIDTH}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                >
+                  {layer.outlinePaths.map((d, pathIndex) => (
+                    <path key={`outline-${pathIndex}`} d={d} />
+                  ))}
+                </g>
+                <g fill={CUE_BODY_FILL}>
+                  {layer.fillPaths.map((d, pathIndex) => (
+                    <path key={`fill-${pathIndex}`} d={d} />
+                  ))}
+                </g>
+              </g>
+            ))}
+            {projection.head ? (
+              <circle
+                cx={projection.head.cx}
+                cy={projection.head.cy}
+                r={CUE_HEAD_RADIUS}
+                fill={CUE_HEAD_FILL}
+              />
+            ) : null}
           </svg>
         </div>
       </div>

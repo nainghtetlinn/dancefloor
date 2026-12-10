@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Pause,
   Play,
-  Plus,
   Redo2,
   Undo2,
 } from "lucide-react";
@@ -33,7 +32,6 @@ interface VideoTimelineBarProps {
   onRedo: () => void;
   onTogglePlay: () => void;
   onSeekTime: (time: number) => void;
-  onAddKeyPoseAtCurrentTime: () => void;
   onSelectKeyPose: (pose: EditorKeyPose) => void;
 }
 
@@ -52,7 +50,6 @@ export function VideoTimelineBar({
   onRedo,
   onTogglePlay,
   onSeekTime,
-  onAddKeyPoseAtCurrentTime,
   onSelectKeyPose,
 }: VideoTimelineBarProps) {
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
@@ -204,7 +201,7 @@ export function VideoTimelineBar({
         </div>
       )}
 
-      {/* Playback & Key Pose Actions */}
+      {/* Playback & History Actions */}
       <div className="flex flex-wrap items-center gap-2.5">
         <Button
           type="button"
@@ -275,16 +272,6 @@ export function VideoTimelineBar({
             aria-label="Redo Key Pose edit"
           >
             <Redo2 className="size-3.5" />
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            disabled={duration <= 0}
-            onClick={onAddKeyPoseAtCurrentTime}
-          >
-            <Plus className="size-4" />
-            Add Key Pose
           </Button>
         </div>
       </div>

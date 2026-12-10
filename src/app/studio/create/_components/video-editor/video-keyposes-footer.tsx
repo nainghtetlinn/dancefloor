@@ -41,8 +41,8 @@ export function VideoKeyposesFooter({
       {keyPoses.length === 0 ? (
         <div className="flex w-full flex-col items-center justify-center rounded-md border border-border/70 border-dashed px-4 py-6 text-center">
           <p className="text-muted-foreground text-xs">
-            No Key Poses added yet. Scrub or play the video and click &ldquo;Add
-            Key Pose&rdquo; to mark a pose timestamp.
+            No Key Poses added yet. Scrub or play the video and select
+            &ldquo;Key Pose&rdquo; on the video to mark a frame.
           </p>
         </div>
       ) : (

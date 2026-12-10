@@ -131,6 +131,89 @@ test("projectCueSkeleton preserves aspect-correct viewBox proportions across lan
   assert.equal(projectCueSkeleton(keypoints, Number.NaN).viewBox, "0 0 80 60");
 });
 
+test("projectCueSkeleton builds layered torso, legs, and arms so overlapping hands stay outlined over the body", () => {
+  const keypoints = makeEmptyKeypoints();
+  keypoints[0] = [0.18, 0.5, 0.95];
+  keypoints[5] = [0.32, 0.6, 0.95];
+  keypoints[6] = [0.32, 0.4, 0.95];
+  keypoints[7] = [0.45, 0.68, 0.95];
+  keypoints[9] = [0.45, 0.5, 0.95]; // left hand in front of torso
+  keypoints[8] = [0.45, 0.32, 0.95];
+  keypoints[10] = [0.55, 0.28, 0.95];
+  keypoints[11] = [0.55, 0.56, 0.95];
+  keypoints[12] = [0.55, 0.44, 0.95];
+  keypoints[13] = [0.73, 0.58, 0.95];
+  keypoints[15] = [0.9, 0.6, 0.95];
+  keypoints[14] = [0.73, 0.42, 0.95];
+  keypoints[16] = [0.9, 0.4, 0.95];
+
+  const projection = projectCueSkeleton(keypoints);
+  // 5 layers in order: torso, left leg, right leg, left arm, right arm
+  assert.equal(projection.bodyLayers.length, 5);
+
+  const [torso, leftLeg, rightLeg, leftArm, rightArm] = projection.bodyLayers;
+  // Torso: 1 polygon + 4 perimeter capsules
+  assert.equal(torso.outlinePaths.length, 5);
+  assert.equal(torso.fillPaths.length, 5);
+  for (const path of torso.fillPaths) {
+    assert.ok(path.startsWith("M"));
+    assert.ok(path.endsWith("Z"));
+    assert.ok(!path.includes("NaN"));
+  }
+
+  // Attached limbs use open-start outlines (no arc across shoulder/hip/elbow/knee) and closed fills
+  for (const limb of [leftLeg, rightLeg, leftArm, rightArm]) {
+    assert.equal(limb.outlinePaths.length, 2);
+    assert.equal(limb.fillPaths.length, 2);
+    for (const path of limb.outlinePaths) {
+      assert.ok(path.startsWith("M"));
+      assert.ok(!path.endsWith("Z"));
+      assert.ok(!path.includes("NaN"));
+    }
+    for (const path of limb.fillPaths) {
+      assert.ok(path.startsWith("M"));
+      assert.ok(path.endsWith("Z"));
+      assert.ok(!path.includes("NaN"));
+    }
+  }
+});
+
+test("projectCueSkeleton handles partial torso, floating limbs, and overlapping endpoints cleanly", () => {
+  // 3 visible torso corners + 1 coincident upper arm + floating right forearm (elbow+wrist only)
+  const partial = makeEmptyKeypoints();
+  partial[5] = [0.3, 0.6, 0.9];
+  partial[6] = [0.3, 0.4, 0.9];
+  partial[11] = [0.55, 0.55, 0.9];
+  partial[7] = [0.3, 0.6, 0.9]; // coincident with shoulder 5
+  partial[8] = [0.45, 0.3, 0.9];
+  // Detached shin (knee + ankle only, no hip 12) tests closed root outline on floating limb
+  partial[14] = [0.7, 0.4, 0.9];
+  partial[16] = [0.9, 0.4, 0.9];
+
+  const projection = projectCueSkeleton(partial);
+  // Torso (triangle + 3 capsules), floating right leg shin, torso-anchored left arm (coincident fill only), right arm upper
+  assert.equal(projection.bodyLayers.length, 4);
+
+  const [torso, floatingShin, coincidentArm, rightUpperArm] =
+    projection.bodyLayers;
+  assert.equal(torso.fillPaths.length, 4);
+  // Floating shin has no torso anchor -> closed outline at knee
+  assert.equal(floatingShin.outlinePaths.length, 1);
+  assert.ok(floatingShin.outlinePaths[0].endsWith("Z"));
+  // Coincident open-start upper arm omits inner ring outline while preserving closed fill circle
+  assert.equal(coincidentArm.outlinePaths.length, 0);
+  assert.equal(coincidentArm.fillPaths.length, 1);
+  assert.ok(coincidentArm.fillPaths[0].endsWith("Z"));
+  // Torso-anchored right upper arm uses open-start outline
+  assert.equal(rightUpperArm.outlinePaths.length, 1);
+  assert.ok(!rightUpperArm.outlinePaths[0].endsWith("Z"));
+
+  // Only nose visible -> no bodyLayers
+  const headOnly = makeEmptyKeypoints();
+  headOnly[0] = [0.25, 0.5, 0.9];
+  assert.deepEqual(projectCueSkeleton(headOnly).bodyLayers, []);
+});
+
 test("computeCueAnimationOffsetMs positions early-Track and mid-window cues along the 2850ms timeline", () => {
   // Early Key Pose at 1.0s when playbackTime is 0s -> (0 - (1.0 - 2.5)) * 1000 = 1500ms
   assert.equal(

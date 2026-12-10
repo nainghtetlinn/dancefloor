@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { drawPose } from "@/hooks/use-draw";
 import { KEYPOINT_CONNECTIONS } from "@/lib/skeleton-topology";
 import { cn } from "@/lib/utils";
@@ -33,11 +35,14 @@ interface VideoPoseCanvasProps {
   videoUrl: string;
   videoWidth: number;
   videoHeight: number;
+  duration: number;
   currentTime: number;
   isPlaying: boolean;
   selectedPose: EditorKeyPose | null;
   prevPose: EditorKeyPose | null;
   isDetectingSelected: boolean;
+  isCurrentFrameKeyPose: boolean;
+  onToggleCurrentFrameKeyPose: (checked: boolean) => void;
 }
 
 export function VideoPoseCanvas({
@@ -45,11 +50,14 @@ export function VideoPoseCanvas({
   videoUrl,
   videoWidth,
   videoHeight,
+  duration,
   currentTime,
   isPlaying,
   selectedPose,
   prevPose,
   isDetectingSelected,
+  isCurrentFrameKeyPose,
+  onToggleCurrentFrameKeyPose,
 }: VideoPoseCanvasProps) {
   const threshold = useSettingsStore((s) => s.threshold);
 
@@ -484,6 +492,29 @@ export function VideoPoseCanvas({
           onPointerLeave={handlePointerLeave}
         />
 
+        <Label
+          htmlFor="video-current-keypose-checkbox"
+          className={cn(
+            "absolute top-2.5 right-2.5 z-10 flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 font-medium text-xs shadow-sm backdrop-blur-sm transition-colors",
+            isCurrentFrameKeyPose
+              ? "border-primary/70 bg-black/80 text-white"
+              : "border-white/15 bg-black/70 text-white/90 hover:bg-black/85",
+            duration <= 0 && "pointer-events-none opacity-50",
+          )}
+        >
+          <Checkbox
+            id="video-current-keypose-checkbox"
+            checked={isCurrentFrameKeyPose}
+            disabled={duration <= 0}
+            onCheckedChange={(checked) => {
+              onToggleCurrentFrameKeyPose(Boolean(checked));
+            }}
+            className="border-white/40 bg-transparent data-checked:border-primary"
+            aria-label="Select current frame as Key Pose"
+          />
+          <span>Key Pose</span>
+        </Label>
+
         {isDetectingSelected && (
           <div className="pointer-events-none absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 font-medium text-white text-xs">
             <Loader2 className="size-3.5 animate-spin text-primary" />
@@ -499,9 +530,9 @@ export function VideoPoseCanvas({
             </div>
           )}
 
-        {!isPlaying && !isSyncedToSelectedPose && (
+        {!isPlaying && !isCurrentFrameKeyPose && (
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-3 py-1 text-center text-white/90 text-xs">
-            Click &ldquo;Add Key Pose&rdquo; to mark this timestamp
+            Select &ldquo;Key Pose&rdquo; to mark this frame
           </div>
         )}
       </div>

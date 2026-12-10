@@ -234,6 +234,19 @@ export function VideoKeyposeEditor({
     ],
   );
 
+  const currentFramePose = useMemo(() => {
+    if (isPlaying) return null;
+    if (
+      selectedPose &&
+      Math.abs(currentTime - selectedPose.timestamp) <= 0.08
+    ) {
+      return selectedPose;
+    }
+    return (
+      keyPoses.find((p) => Math.abs(currentTime - p.timestamp) < 0.02) ?? null
+    );
+  }, [isPlaying, selectedPose, currentTime, keyPoses]);
+
   const handleAddKeyPoseAtCurrentTime = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -247,6 +260,26 @@ export function VideoKeyposeEditor({
       .keyPoses.find((p) => p.id === poseId);
     void runDetectionForPose(poseId, addedPose?.timestamp ?? timestamp);
   }, [addKeyPose, runDetectionForPose]);
+
+  const handleToggleCurrentFrameKeyPose = useCallback(
+    (checked: boolean) => {
+      if (checked) {
+        handleAddKeyPoseAtCurrentTime();
+        return;
+      }
+      if (!currentFramePose) return;
+      if (detectingPoseIds.includes(currentFramePose.id)) {
+        abortControllerRef.current?.abort();
+      }
+      removeKeyPose(currentFramePose.id);
+    },
+    [
+      currentFramePose,
+      detectingPoseIds,
+      handleAddKeyPoseAtCurrentTime,
+      removeKeyPose,
+    ],
+  );
 
   const handleSelectKeyPose = useCallback(
     (pose: EditorKeyPose) => {
@@ -371,7 +404,6 @@ export function VideoKeyposeEditor({
           onRedo={handleRedo}
           onTogglePlay={handleTogglePlay}
           onSeekTime={handleSeekTime}
-          onAddKeyPoseAtCurrentTime={handleAddKeyPoseAtCurrentTime}
           onSelectKeyPose={handleSelectKeyPose}
         />
 
@@ -382,11 +414,14 @@ export function VideoKeyposeEditor({
               videoUrl={videoUrl}
               videoWidth={videoWidth}
               videoHeight={videoHeight}
+              duration={duration}
               currentTime={currentTime}
               isPlaying={isPlaying}
               selectedPose={selectedPose}
               prevPose={prevPose}
               isDetectingSelected={isDetectingSelected}
+              isCurrentFrameKeyPose={currentFramePose !== null}
+              onToggleCurrentFrameKeyPose={handleToggleCurrentFrameKeyPose}
             />
 
             <VideoSkeletonInspector selectedPose={selectedPose} />
