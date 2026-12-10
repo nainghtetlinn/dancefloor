@@ -6,6 +6,7 @@ import {
   CHOREOGRAPHY_VERSION,
   getActiveKeyPoseCues,
   getChoreographyEndTime,
+  getKeyPoseTimestamp,
   interpolateFrameAtTime,
   type KeyPose,
   parseAnyChoreographyExport,
@@ -124,6 +125,19 @@ test("getActiveKeyPoseCues retains cues during exitSec for scale-and-fade effect
 
   // Past exit window -> removed
   assert.equal(getActiveKeyPoseCues(keyPoses, 5.4, 2.5, 0.4).length, 0);
+});
+
+test("getActiveKeyPoseCues and getKeyPoseTimestamp support v2 VideoKeyPose payloads", () => {
+  const v2KeyPoses: VideoKeyPose[] = [
+    { timestamp: 5.0, keypoints: makeKeypoints() },
+    { timestamp: 8.0, keypoints: makeKeypoints() },
+  ];
+
+  assert.equal(getKeyPoseTimestamp(v2KeyPoses[0]), 5.0);
+  const cues = getActiveKeyPoseCues(v2KeyPoses, 3.75, 2.5, 0.4);
+  assert.equal(cues.length, 1);
+  assert.equal(cues[0].index, 0);
+  assert.ok(Math.abs(cues[0].progress - 0.5) < 1e-6);
 });
 
 test("prepareChoreographyExport binarizes scores to 0/1, bakes mirror with Left/Right swap, and syncs keyPoses", () => {

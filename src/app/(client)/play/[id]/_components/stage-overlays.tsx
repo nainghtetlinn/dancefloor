@@ -20,13 +20,13 @@ const MIN_STAGE_MESSAGE_MS = 500;
 
 function StabilizedStageLoadingOverlay({
   choreographyLoading,
-  audioReady,
+  videoReady,
   modelSetupSettled,
   cameraSetupSettled,
 }: StageLoadingInputs) {
   const targetMessage = resolveStageLoadingMessage({
     choreographyLoading,
-    audioReady,
+    videoReady,
     modelSetupSettled,
     cameraSetupSettled,
   });
@@ -73,7 +73,7 @@ interface StageOverlaysProps {
   artist: string;
   isLoading: boolean;
   choreographyLoading: boolean;
-  audioReady: boolean;
+  videoReady: boolean;
   modelSetupSettled: boolean;
   cameraSetupSettled: boolean;
   stageError: string | null;
@@ -95,7 +95,7 @@ export function StageOverlays({
   artist,
   isLoading,
   choreographyLoading,
-  audioReady,
+  videoReady,
   modelSetupSettled,
   cameraSetupSettled,
   stageError,
@@ -112,7 +112,7 @@ export function StageOverlays({
       {isLoading && (
         <StabilizedStageLoadingOverlay
           choreographyLoading={choreographyLoading}
-          audioReady={audioReady}
+          videoReady={videoReady}
           modelSetupSettled={modelSetupSettled}
           cameraSetupSettled={cameraSetupSettled}
         />

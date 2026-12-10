@@ -8,6 +8,7 @@ import type { Keypoints } from "@/stores/useMoveNetStore";
 
 export const CUE_SVG_WIDTH = 80;
 export const CUE_SVG_HEIGHT = 60;
+export const DEFAULT_CUE_ASPECT_RATIO = CUE_SVG_WIDTH / CUE_SVG_HEIGHT;
 export const CUE_POSE_THRESHOLD = 0.5;
 const NOSE_KEYPOINT_INDEX = 0;
 const FIRST_BODY_KEYPOINT_INDEX = 5;
@@ -39,6 +40,9 @@ export interface CueSkeletonSegment {
 }
 
 export interface CueSkeletonProjection {
+  width: number;
+  height: number;
+  aspectRatio: number;
   viewBox: string;
   head: CueSkeletonHead | null;
   joints: CueSkeletonJoint[];
@@ -75,21 +79,33 @@ export function haveSameActiveCueIndices(
   return true;
 }
 
+function roundViewBoxDimension(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 /**
- * Projects normalized `[y, x, score]` MoveNet keypoints into a `4:3` SVG
- * coordinate space using `0.5` confidence thresholding without extra horizontal
- * mirroring. Nose (`0`) is projected separately as `head`, eyes/ears (`1..4`)
- * and facial edges are omitted, and body joints/segments (`5..16`) follow
- * `SKELETON_EDGES`.
+ * Projects normalized `[y, x, score]` MoveNet keypoints into an aspect-correct
+ * SVG coordinate space matching `aspectRatio` (defaulting to `4:3`) using
+ * `0.5` confidence thresholding without extra horizontal mirroring. Nose (`0`)
+ * is projected separately as `head`, eyes/ears (`1..4`) and facial edges are
+ * omitted, and body joints/segments (`5..16`) follow `SKELETON_EDGES`.
  */
 export function projectCueSkeleton(
   keypoints: Keypoints,
+  aspectRatio: number = DEFAULT_CUE_ASPECT_RATIO,
 ): CueSkeletonProjection {
+  const safeAspect =
+    Number.isFinite(aspectRatio) && aspectRatio > 0
+      ? aspectRatio
+      : DEFAULT_CUE_ASPECT_RATIO;
+  const height = CUE_SVG_HEIGHT;
+  const width = roundViewBoxDimension(height * safeAspect);
+
   const nose = keypoints[NOSE_KEYPOINT_INDEX];
   const head: CueSkeletonHead | null = isVisibleKeypoint(nose)
     ? {
-        cx: nose[1] * CUE_SVG_WIDTH,
-        cy: nose[0] * CUE_SVG_HEIGHT,
+        cx: nose[1] * width,
+        cy: nose[0] * height,
       }
     : null;
 
@@ -99,8 +115,8 @@ export function projectCueSkeleton(
     if (isVisibleKeypoint(point)) {
       joints.push({
         index: i,
-        cx: point[1] * CUE_SVG_WIDTH,
-        cy: point[0] * CUE_SVG_HEIGHT,
+        cx: point[1] * width,
+        cy: point[0] * height,
       });
     }
   }
@@ -117,16 +133,19 @@ export function projectCueSkeleton(
       segments.push({
         from,
         to,
-        x1: kp1[1] * CUE_SVG_WIDTH,
-        y1: kp1[0] * CUE_SVG_HEIGHT,
-        x2: kp2[1] * CUE_SVG_WIDTH,
-        y2: kp2[0] * CUE_SVG_HEIGHT,
+        x1: kp1[1] * width,
+        y1: kp1[0] * height,
+        x2: kp2[1] * width,
+        y2: kp2[0] * height,
       });
     }
   }
 
   return {
-    viewBox: `0 0 ${CUE_SVG_WIDTH} ${CUE_SVG_HEIGHT}`,
+    width,
+    height,
+    aspectRatio: safeAspect,
+    viewBox: `0 0 ${width} ${height}`,
     head,
     joints,
     segments,

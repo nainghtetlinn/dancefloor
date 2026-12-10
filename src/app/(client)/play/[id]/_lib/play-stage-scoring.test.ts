@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { KeyPose } from "@/lib/choreography";
+import type { KeyPose, VideoKeyPose } from "@/lib/choreography";
 import { mirrorKeypoints } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
@@ -473,4 +473,33 @@ test("Restart or Replay scoring reset clears finalized scores, active peaks, ski
   assert.deepEqual(reset.skippedIndices, {});
   assert.deepEqual(reset.activePopups, []);
   assert.equal(computeRunningAverageScore(reset), null);
+});
+
+test("Evaluation Window scoring and Player-only mirrorCamera comparison work with v2 VideoKeyPose arrays", () => {
+  const targetPose = makePose(0, false);
+  const v2KeyPoses: VideoKeyPose[] = [
+    { timestamp: 2.0, keypoints: targetPose },
+    { timestamp: 4.0, keypoints: makePose(0.25, false) },
+  ];
+
+  let state = createInitialScoringState();
+  assert.equal(hasActiveEvaluationWindow(state, v2KeyPoses, 1.95), true);
+
+  // Player mirrors camera; target stays unmirrored
+  state = recordPoseDetectionFrame(state, v2KeyPoses, 2.0, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  state = advanceScoringPlayback(state, v2KeyPoses, 2.15);
+  assert.equal(state.finalizedScores[0], 100);
+  assert.equal(state.activePopups[0]?.judgment, "Perfect!");
+
+  state = scrubScoringState(state, v2KeyPoses, 3.5);
+  assert.equal(state.finalizedScores[0], 100);
+  assert.equal(state.finalizedScores[1], undefined);
+
+  state = finalizeRemainingOnComplete(state, v2KeyPoses, 4.0);
+  const summary = computeTrackScoreSummary(state, v2KeyPoses);
+  assert.equal(summary.overallScore, 50);
+  assert.equal(summary.judgmentCounts["Perfect!"], 1);
+  assert.equal(summary.judgmentCounts["Miss!"], 1);
 });

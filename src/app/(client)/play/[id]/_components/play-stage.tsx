@@ -39,7 +39,7 @@ interface PlayStageProps {
 /**
  * Full-viewport Play Stage layout composing the single-row top HUD
  * (Back, title/artist, Menu/Pause), remaining-height stage container with
- * absolute telemetry and 4:3 Main Stage canvas, overlays, and Menu dialog.
+ * natural-aspect WebGL chroma-keyed Main Stage canvas, overlays, and Menu dialog.
  */
 export function PlayStage({ track }: PlayStageProps) {
   const stage = usePlayStage(track);
@@ -87,7 +87,11 @@ export function PlayStage({ track }: PlayStageProps) {
 
       <StageCanvas
         canvasRef={stage.canvasRef}
-        videoRef={stage.videoRef}
+        stageBoundsRef={stage.stageBoundsRef}
+        stageSize={stage.stageSize}
+        trackVideoRef={stage.trackVideoRef}
+        trackVideoUrl={stage.trackVideoUrl}
+        cameraVideoRef={stage.cameraVideoRef}
         title={track.title}
         currentTime={stage.currentTime}
         duration={stage.duration}
@@ -99,6 +103,7 @@ export function PlayStage({ track }: PlayStageProps) {
             <CueLane
               activeCues={stage.activeCues}
               cueRunKey={stage.cueRunKey}
+              videoAspectRatio={stage.stageSize.aspectRatio}
               isPlaying={stage.isCuePlaying}
               getPlaybackTime={stage.getPlaybackTime}
               registerCueSync={stage.registerCueSync}
@@ -124,7 +129,7 @@ export function PlayStage({ track }: PlayStageProps) {
         artist={track.artist}
         isLoading={stage.isLoading}
         choreographyLoading={stage.choreographyLoading}
-        audioReady={stage.audioReady}
+        videoReady={stage.videoReady}
         modelSetupSettled={stage.modelSetupSettled}
         cameraSetupSettled={stage.cameraSetupSettled}
         stageError={stage.stageError}

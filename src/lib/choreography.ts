@@ -36,15 +36,26 @@ export interface ChoreographyExportV2 {
   keyPoses: VideoKeyPose[];
 }
 
+export type TimedKeyPose = KeyPose | VideoKeyPose;
+
 export interface KeyPoseCue {
-  pose: KeyPose;
+  pose: TimedKeyPose;
   index: number;
-  /** Remaining seconds until pose.audioTimestamp (> 0 during lead-in, <= 0 during exit). */
+  /** Remaining seconds until pose timestamp (> 0 during lead-in, <= 0 during exit). */
   timeRemaining: number;
   /** Normalized progress from 0 (spawn at right edge) to 1 (target hit-zone). */
   progress: number;
   /** Normalized exit progress from 0 (at hit-zone) to 1 (fully faded). */
   exitProgress: number;
+}
+
+/**
+ * Extracts the timestamp in seconds from either a v2 `VideoKeyPose` or v1 `KeyPose`.
+ */
+export function getKeyPoseTimestamp(
+  pose: { timestamp: number } | { audioTimestamp: number },
+): number {
+  return "timestamp" in pose ? pose.timestamp : pose.audioTimestamp;
 }
 
 function clamp01(value: number): number {
@@ -137,7 +148,7 @@ export function interpolateFrameAtTime(
  * ordered chronologically so earlier poses sit closer to the hit-zone.
  */
 export function getActiveKeyPoseCues(
-  keyPoses: readonly KeyPose[],
+  keyPoses: readonly TimedKeyPose[],
   currentTime: number,
   leadInSec: number = KEY_POSE_LEAD_IN_SEC,
   exitSec: number = 0,
@@ -145,7 +156,7 @@ export function getActiveKeyPoseCues(
   const cues: KeyPoseCue[] = [];
   for (let i = 0; i < keyPoses.length; i++) {
     const pose = keyPoses[i];
-    const timeRemaining = pose.audioTimestamp - currentTime;
+    const timeRemaining = getKeyPoseTimestamp(pose) - currentTime;
     if (timeRemaining > 0 && timeRemaining <= leadInSec) {
       cues.push({
         pose,

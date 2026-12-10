@@ -5,6 +5,7 @@ import {
   createPreviewState,
   isPreviewAudible,
   reconcilePreviewWithTracks,
+  resolveTrackPreviewUrl,
   setPreviewMuted,
   stopTrackPreview,
   syncPreviewWithQueryChange,
@@ -120,4 +121,25 @@ test("syncPreviewWithQueryChange stops active preview on page or search changes"
   });
   assert.equal(onSearchChange.activeTrackId, null);
   assert.equal(onSearchChange.muted, true);
+});
+
+test("resolveTrackPreviewUrl prefers videoUrl and falls back to audioUrl", () => {
+  assert.equal(
+    resolveTrackPreviewUrl({
+      videoUrl: "https://cdn.example.com/1.mp4",
+      audioUrl: "https://cdn.example.com/1.mp3",
+    }),
+    "https://cdn.example.com/1.mp4",
+  );
+  assert.equal(
+    resolveTrackPreviewUrl({
+      videoUrl: null,
+      audioUrl: "https://cdn.example.com/2.mp3",
+    }),
+    "https://cdn.example.com/2.mp3",
+  );
+  assert.equal(
+    resolveTrackPreviewUrl({ videoUrl: null, audioUrl: null }),
+    null,
+  );
 });

@@ -396,7 +396,7 @@ export function resolveStageAtmosphereMode(
 
 export interface StageLoadingInputs {
   choreographyLoading: boolean;
-  audioReady: boolean;
+  videoReady: boolean;
   modelSetupSettled: boolean;
   cameraSetupSettled: boolean;
 }
@@ -407,12 +407,12 @@ export interface StageLoadingInputs {
  */
 export function resolveStageLoadingMessage({
   choreographyLoading,
-  audioReady,
+  videoReady,
   modelSetupSettled,
   cameraSetupSettled,
 }: StageLoadingInputs): string {
-  if (choreographyLoading || !audioReady) {
-    return "Loading Assets...";
+  if (choreographyLoading || !videoReady) {
+    return "Loading Track Assets...";
   }
   if (!modelSetupSettled) {
     return "Loading Pose Model...";

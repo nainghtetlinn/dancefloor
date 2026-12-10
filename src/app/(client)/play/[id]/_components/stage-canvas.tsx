@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
+import type { StageDimensions } from "@/lib/chroma-key";
 import { cn, formatDuration } from "@/lib/utils";
 import {
   POSE_JUDGMENT_POPUP_DURATION_SEC,
@@ -53,7 +54,11 @@ const JUDGMENT_POPUP_STYLES: Record<PoseJudgment, string> = {
 
 interface StageCanvasProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
-  videoRef: RefObject<HTMLVideoElement | null>;
+  stageBoundsRef: RefObject<HTMLDivElement | null>;
+  stageSize: StageDimensions;
+  trackVideoRef: RefObject<HTMLVideoElement | null>;
+  trackVideoUrl: string | null;
+  cameraVideoRef: RefObject<HTMLVideoElement | null>;
   title: string;
   currentTime: number;
   duration: number;
@@ -76,13 +81,17 @@ interface StageCanvasProps {
 
 /**
  * Remaining-viewport Play Stage container with perspective neon Stage Floor
- * anchored beneath the centered 4:3 Main Stage skeleton canvas, text-only
- * Pose Judgment pop-ups, top-left Camera Monitor, absolute telemetry readouts,
- * and Pre-Play controls.
+ * anchored beneath the natural-aspect WebGL chroma-keyed Main Stage canvas,
+ * text-only Pose Judgment pop-ups, top-left Camera Monitor, absolute telemetry
+ * readouts, and Pre-Play controls.
  */
 export function StageCanvas({
   canvasRef,
-  videoRef,
+  stageBoundsRef,
+  stageSize,
+  trackVideoRef,
+  trackVideoUrl,
+  cameraVideoRef,
   title,
   currentTime,
   duration,
@@ -103,12 +112,26 @@ export function StageCanvas({
   onRetrySetup,
 }: StageCanvasProps) {
   const floorAnimationClass = FLOOR_ANIMATION_BY_MODE[atmosphereMode];
+  const hasMeasuredStage = stageSize.width > 0 && stageSize.height > 0;
 
   return (
     <div
       data-stage-atmosphere={atmosphereMode}
-      className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 [container-type:size] sm:pb-9"
+      className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 sm:pb-9"
     >
+      {/* Hidden cross-origin Track MP4 element driving WebGL frames & audio */}
+      {/* biome-ignore lint/a11y/useMediaCaption: Dance Track MP4 provides music audio and WebGL chroma-key frames */}
+      <video
+        ref={trackVideoRef}
+        src={trackVideoUrl ?? undefined}
+        crossOrigin="anonymous"
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        tabIndex={-1}
+        className="pointer-events-none absolute size-px opacity-0"
+      />
+
       <div
         className={cn(
           STAGE_TELEMETRY_CLASS,
@@ -126,57 +149,77 @@ export function StageCanvas({
         )}
       </div>
 
-      {/* Centered 4:3 Main Stage + anchored perspective neon Stage Floor */}
-      <div className="relative z-10 aspect-[4/3] max-h-full w-[min(100cqw,calc(100cqh*4/3))] max-w-full">
+      {/* Viewport bounds container for natural-aspect Main Stage sizing */}
+      <div
+        ref={stageBoundsRef}
+        className="relative flex size-full min-h-0 items-center justify-center [container-type:size]"
+      >
+        {/* Natural-aspect Main Stage + anchored perspective neon Stage Floor */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-[12%] top-[calc(100%-10px)] z-0 h-11 sm:inset-x-[14%] sm:h-12"
-          style={{ perspective: "260px" }}
+          className={cn(
+            "relative z-10 max-h-full max-w-full",
+            !hasMeasuredStage &&
+              "aspect-[4/3] w-[min(100cqw,calc(100cqh*4/3))]",
+          )}
+          style={
+            hasMeasuredStage
+              ? {
+                  width: `${stageSize.width}px`,
+                  height: `${stageSize.height}px`,
+                }
+              : undefined
+          }
         >
           <div
-            className={cn(
-              "relative size-full border border-cyan-300/45 bg-[linear-gradient(90deg,rgba(34,211,238,0.18)_0%,rgba(217,70,239,0.2)_50%,rgba(34,211,238,0.16)_100%)] shadow-[0_0_24px_rgba(217,70,239,0.35),0_0_12px_rgba(34,211,238,0.22)]",
-              floorAnimationClass,
-            )}
-            style={{
-              transform: "rotateX(58deg)",
-              transformOrigin: "top center",
-            }}
-          />
-        </div>
-
-        <canvas
-          ref={canvasRef}
-          aria-label={`${title} choreography stage`}
-          className="relative z-10 block size-full"
-        />
-
-        {showScore && activePopups.length > 0 && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="pointer-events-none absolute top-3 right-3 z-20 flex flex-col-reverse items-end gap-1.5 sm:top-[6%] sm:right-[6%] md:top-[8%] md:right-[8%]"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-[12%] top-[calc(100%-10px)] z-0 h-11 sm:inset-x-[14%] sm:h-12"
+            style={{ perspective: "260px" }}
           >
-            {activePopups.map((popup) => (
-              <span
-                key={`${popup.keyPoseIndex}-${popup.emittedAtTime}`}
-                className={cn(
-                  "select-none border bg-[#111329]/88 px-3 py-1 font-bold font-mono text-xs uppercase tracking-[0.14em] backdrop-blur-sm sm:text-sm",
-                  "animate-[pose-judgment-popup_ease-out_forwards] motion-reduce:animate-[pose-judgment-popup-reduced_ease-out_forwards]",
-                  JUDGMENT_POPUP_STYLES[popup.judgment],
-                )}
-                style={{
-                  animationDuration: `${POSE_JUDGMENT_POPUP_DURATION_SEC}s`,
-                }}
-              >
-                {popup.judgment}
-              </span>
-            ))}
+            <div
+              className={cn(
+                "relative size-full border border-cyan-300/45 bg-[linear-gradient(90deg,rgba(34,211,238,0.18)_0%,rgba(217,70,239,0.2)_50%,rgba(34,211,238,0.16)_100%)] shadow-[0_0_24px_rgba(217,70,239,0.35),0_0_12px_rgba(34,211,238,0.22)]",
+                floorAnimationClass,
+              )}
+              style={{
+                transform: "rotateX(58deg)",
+                transformOrigin: "top center",
+              }}
+            />
           </div>
-        )}
+
+          <canvas
+            ref={canvasRef}
+            aria-label={`${title} choreography stage`}
+            className="relative z-10 block size-full"
+          />
+
+          {showScore && activePopups.length > 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute top-3 right-3 z-20 flex flex-col-reverse items-end gap-1.5 sm:top-[6%] sm:right-[6%] md:top-[8%] md:right-[8%]"
+            >
+              {activePopups.map((popup) => (
+                <span
+                  key={`${popup.keyPoseIndex}-${popup.emittedAtTime}`}
+                  className={cn(
+                    "select-none border bg-[#111329]/88 px-3 py-1 font-bold font-mono text-xs uppercase tracking-[0.14em] backdrop-blur-sm sm:text-sm",
+                    "animate-[pose-judgment-popup_ease-out_forwards] motion-reduce:animate-[pose-judgment-popup-reduced_ease-out_forwards]",
+                    JUDGMENT_POPUP_STYLES[popup.judgment],
+                  )}
+                  style={{
+                    animationDuration: `${POSE_JUDGMENT_POPUP_DURATION_SEC}s`,
+                  }}
+                >
+                  {popup.judgment}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Top-left 4:3 Camera Monitor (hidden cleanly in Practice Mode while keeping videoRef mounted) */}
+      {/* Top-left 4:3 Camera Monitor (hidden cleanly in Practice Mode while keeping cameraVideoRef mounted) */}
       <div
         aria-hidden={!showCameraMonitor}
         className={cn(
@@ -187,7 +230,7 @@ export function StageCanvas({
         )}
       >
         <video
-          ref={videoRef}
+          ref={cameraVideoRef}
           autoPlay
           playsInline
           muted

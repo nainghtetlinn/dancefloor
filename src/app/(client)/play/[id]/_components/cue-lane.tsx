@@ -1,12 +1,13 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { KeyPoseCue } from "@/lib/choreography";
+import { getKeyPoseTimestamp, type KeyPoseCue } from "@/lib/choreography";
 import {
   CUE_ARRIVAL_OFFSET,
   CUE_TOTAL_DURATION_MS,
   type CueAnimationOffsetInput,
   computeCueAnimationOffsetMs,
+  DEFAULT_CUE_ASPECT_RATIO,
   projectCueSkeleton,
   selectCueMotionKeyframes,
   shouldResyncCueDrift,
@@ -112,6 +113,7 @@ function syncAnimationPlayState(
 
 interface KeyPoseCueItemProps {
   cue: KeyPoseCue;
+  videoAspectRatio: number;
   isPlaying: boolean;
   prefersReducedMotion: boolean;
   getPlaybackTime: () => number;
@@ -120,6 +122,7 @@ interface KeyPoseCueItemProps {
 
 function KeyPoseCueItem({
   cue,
+  videoAspectRatio,
   isPlaying,
   prefersReducedMotion,
   getPlaybackTime,
@@ -131,9 +134,11 @@ function KeyPoseCueItem({
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
 
+  const poseTimestamp = getKeyPoseTimestamp(cue.pose);
+
   const projection = useMemo(
-    () => projectCueSkeleton(cue.pose.keypoints),
-    [cue.pose.keypoints],
+    () => projectCueSkeleton(cue.pose.keypoints, videoAspectRatio),
+    [cue.pose.keypoints, videoAspectRatio],
   );
 
   // Create compositor-thread WAAPI animations and cancel synchronously before unmount / <Activity> hide
@@ -152,7 +157,7 @@ function KeyPoseCueItem({
     const playbackTimeSec = getPlaybackTime();
     const initialOffsetMs = computeCueAnimationOffsetMs({
       playbackTimeSec,
-      poseAudioTimestampSec: cue.pose.audioTimestamp,
+      poseAudioTimestampSec: poseTimestamp,
     });
 
     const travelAnim = travelEl.animate(
@@ -171,13 +176,13 @@ function KeyPoseCueItem({
     animationsRef.current = animations;
     syncAnimationPlayState(animations, isPlayingRef.current, {
       playbackTimeSec,
-      poseAudioTimestampSec: cue.pose.audioTimestamp,
+      poseAudioTimestampSec: poseTimestamp,
     });
 
     const unregisterSync = registerCueSync((nextPlaybackTimeSec) => {
       syncAnimationListDrift(animationsRef.current, {
         playbackTimeSec: nextPlaybackTimeSec,
-        poseAudioTimestampSec: cue.pose.audioTimestamp,
+        poseAudioTimestampSec: poseTimestamp,
       });
     });
 
@@ -188,20 +193,15 @@ function KeyPoseCueItem({
       }
       animationsRef.current = [];
     };
-  }, [
-    cue.pose.audioTimestamp,
-    prefersReducedMotion,
-    getPlaybackTime,
-    registerCueSync,
-  ]);
+  }, [poseTimestamp, prefersReducedMotion, getPlaybackTime, registerCueSync]);
 
   // Pause/resume WAAPI animations synchronously on session transitions without jumps
   useLayoutEffect(() => {
     syncAnimationPlayState(animationsRef.current, isPlaying, {
       playbackTimeSec: getPlaybackTime(),
-      poseAudioTimestampSec: cue.pose.audioTimestamp,
+      poseAudioTimestampSec: poseTimestamp,
     });
-  }, [isPlaying, cue.pose.audioTimestamp, getPlaybackTime]);
+  }, [isPlaying, poseTimestamp, getPlaybackTime]);
 
   return (
     <div
@@ -221,7 +221,8 @@ function KeyPoseCueItem({
           <svg
             viewBox={projection.viewBox}
             aria-hidden="true"
-            className="block aspect-[4/3] w-24 overflow-visible sm:w-28 md:w-34 lg:w-40 xl:w-46"
+            style={{ aspectRatio: String(projection.aspectRatio) }}
+            className="block h-18 w-auto max-w-36 overflow-visible sm:h-20 sm:max-w-44 md:h-24 md:max-w-48 lg:h-30 lg:max-w-56 xl:h-34 xl:max-w-64"
           >
             <g stroke="#d946ef" strokeWidth={2} strokeLinecap="round">
               {projection.segments.map((segment) => (
@@ -261,6 +262,7 @@ function KeyPoseCueItem({
 interface CueLaneProps {
   activeCues: readonly KeyPoseCue[];
   cueRunKey: number;
+  videoAspectRatio?: number;
   isPlaying: boolean;
   getPlaybackTime: () => number;
   registerCueSync: (listener: (playbackTimeSec: number) => void) => () => void;
@@ -270,11 +272,12 @@ interface CueLaneProps {
 /**
  * Lower-right Play Stage Cue Lane overlay containing a subtle guide rail,
  * neutral cyan/fuchsia Hit-Zone ring with arrival pulse, and compositor-animated
- * 4:3 inline SVG Key Pose Cues.
+ * aspect-preserving inline SVG Key Pose Cues.
  */
 export function CueLane({
   activeCues,
   cueRunKey,
+  videoAspectRatio = DEFAULT_CUE_ASPECT_RATIO,
   isPlaying,
   getPlaybackTime,
   registerCueSync,
@@ -337,6 +340,7 @@ export function CueLane({
           <KeyPoseCueItem
             key={`${cueRunKey}-${cue.index}`}
             cue={cue}
+            videoAspectRatio={videoAspectRatio}
             isPlaying={isPlaying}
             prefersReducedMotion={prefersReducedMotion}
             getPlaybackTime={getPlaybackTime}

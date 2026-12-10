@@ -310,7 +310,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: true,
-      audioReady: false,
+      videoReady: false,
       modelSetupSettled: false,
       cameraSetupSettled: false,
     }),
@@ -320,7 +320,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: false,
+      videoReady: false,
       modelSetupSettled: false,
       cameraSetupSettled: false,
     }),
@@ -330,7 +330,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: true,
+      videoReady: true,
       modelSetupSettled: false,
       cameraSetupSettled: false,
     }),
@@ -340,7 +340,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: true,
+      videoReady: true,
       modelSetupSettled: true,
       cameraSetupSettled: false,
     }),
@@ -350,7 +350,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: true,
+      videoReady: true,
       modelSetupSettled: true,
       cameraSetupSettled: true,
     }),

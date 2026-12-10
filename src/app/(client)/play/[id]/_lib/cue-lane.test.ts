@@ -104,6 +104,33 @@ test("projectCueSkeleton sets head to null when nose is below confidence thresho
   assert.deepEqual(projection.segments, []);
 });
 
+test("projectCueSkeleton preserves aspect-correct viewBox proportions across landscape, portrait, and square videos", () => {
+  const keypoints = makeEmptyKeypoints();
+  keypoints[0] = [0.25, 0.5, 0.9];
+  keypoints[5] = [0.5, 0.25, 0.9];
+  keypoints[6] = [0.5, 0.75, 0.9];
+
+  const wide = projectCueSkeleton(keypoints, 16 / 9);
+  assert.equal(wide.viewBox, "0 0 106.67 60");
+  assert.ok(Math.abs((wide.head?.cx ?? 0) - 53.335) < 0.02);
+  assert.equal(wide.head?.cy, 15);
+
+  const portrait = projectCueSkeleton(keypoints, 9 / 16);
+  assert.equal(portrait.viewBox, "0 0 33.75 60");
+  assert.equal(portrait.head?.cx, 16.875);
+  assert.equal(portrait.head?.cy, 15);
+  assert.equal(portrait.joints[0].cx, 8.4375);
+  assert.equal(portrait.joints[1].cx, 25.3125);
+
+  const square = projectCueSkeleton(keypoints, 1);
+  assert.equal(square.viewBox, "0 0 60 60");
+  assert.equal(square.head?.cx, 30);
+
+  // Non-positive or non-finite aspect ratio falls back to 4:3
+  assert.equal(projectCueSkeleton(keypoints, 0).viewBox, "0 0 80 60");
+  assert.equal(projectCueSkeleton(keypoints, Number.NaN).viewBox, "0 0 80 60");
+});
+
 test("computeCueAnimationOffsetMs positions early-Track and mid-window cues along the 2850ms timeline", () => {
   // Early Key Pose at 1.0s when playbackTime is 0s -> (0 - (1.0 - 2.5)) * 1000 = 1500ms
   assert.equal(
