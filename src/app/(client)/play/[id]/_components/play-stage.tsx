@@ -1,9 +1,9 @@
 "use client";
 
+import { CueLane } from "@/components/cue-lane";
 import { cn } from "@/lib/utils";
 import type { PublishedTrack } from "@/schemas/track";
 import { usePlayStage } from "../_hooks/use-play-stage";
-import { CueLane } from "./cue-lane";
 import { MenuDialog } from "./menu-dialog";
 import { PlayHud } from "./play-hud";
 import { StageCanvas } from "./stage-canvas";

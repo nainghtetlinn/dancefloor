@@ -8,14 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  getActiveKeyPoseCues,
-  KEY_POSE_EXIT_SEC,
-  KEY_POSE_LEAD_IN_SEC,
-  type KeyPoseCue,
-  resolvePlaybackTick,
-  type TimedKeyPose,
-} from "@/lib/choreography";
+import { useCueLaneSync } from "@/hooks/use-cue-lane-sync";
+import { resolvePlaybackTick } from "@/lib/choreography";
 import {
   type ChromaKeyRenderer,
   createChromaKeyRenderer,
@@ -27,10 +21,6 @@ import {
   useHydratedSetting,
   useSettingsStore,
 } from "@/stores/useSettingsStore";
-import {
-  hasCueArrivalCrossing,
-  haveSameActiveCueIndices,
-} from "../_lib/cue-lane";
 import {
   advanceScoringPlayback,
   computeRunningAverageScore,
@@ -108,14 +98,19 @@ export function usePlayStage(track: PublishedTrack) {
   );
   const [runningScore, setRunningScore] = useState<number | null>(null);
   const [activePopups, setActivePopups] = useState<PoseJudgmentPopup[]>([]);
-  const activeCuesRef = useRef<KeyPoseCue[]>([]);
-  const prevPlayingCuesRef = useRef<KeyPoseCue[]>([]);
-  const [activeCues, setActiveCues] = useState<KeyPoseCue[]>([]);
-  const [cueRunKey, setCueRunKey] = useState(0);
-  const cueSyncListenersRef = useRef(
-    new Set<(playbackTimeSec: number) => void>(),
-  );
-  const hitZonePulseListenersRef = useRef(new Set<() => void>());
+  const getPlaybackTime = useCallback(() => {
+    return trackVideoRef.current?.currentTime ?? 0;
+  }, []);
+  const {
+    activeCues,
+    cueRunKey,
+    syncCuesAtTime,
+    clearActiveCues,
+    resetCueCrossing,
+    resetCueRun,
+    registerCueSync,
+    registerHitZonePulse,
+  } = useCueLaneSync(getPlaybackTime);
   const [trackSummary, setTrackSummary] = useState<TrackScoreSummary | null>(
     null,
   );
@@ -233,63 +228,6 @@ export function usePlayStage(track: PublishedTrack) {
       setElapsedSeconds(wholeSecond);
     }
   }, []);
-
-  const syncActiveCues = useCallback(
-    (
-      time: number,
-      keyPoses: readonly TimedKeyPose[] | undefined,
-    ): KeyPoseCue[] => {
-      const nextCues =
-        keyPoses && keyPoses.length > 0
-          ? getActiveKeyPoseCues(
-              keyPoses,
-              time,
-              KEY_POSE_LEAD_IN_SEC,
-              KEY_POSE_EXIT_SEC,
-            )
-          : [];
-      if (!haveSameActiveCueIndices(activeCuesRef.current, nextCues)) {
-        activeCuesRef.current = nextCues;
-        setActiveCues(nextCues);
-      }
-      return nextCues;
-    },
-    [],
-  );
-
-  const clearActiveCues = useCallback(() => {
-    prevPlayingCuesRef.current = [];
-    if (activeCuesRef.current.length > 0) {
-      activeCuesRef.current = [];
-      setActiveCues([]);
-    }
-  }, []);
-
-  const getPlaybackTime = useCallback(() => {
-    return trackVideoRef.current?.currentTime ?? 0;
-  }, []);
-
-  const registerCueSync = useCallback(
-    (listener: (playbackTimeSec: number) => void) => {
-      cueSyncListenersRef.current.add(listener);
-      return () => {
-        cueSyncListenersRef.current.delete(listener);
-      };
-    },
-    [],
-  );
-
-  const registerHitZonePulse = useCallback((listener: () => void) => {
-    hitZonePulseListenersRef.current.add(listener);
-    return () => {
-      hitZonePulseListenersRef.current.delete(listener);
-    };
-  }, []);
-
-  const resetCueRun = useCallback(() => {
-    clearActiveCues();
-    setCueRunKey((prev) => prev + 1);
-  }, [clearActiveCues]);
 
   const resetScoringSession = useCallback(() => {
     resetPoseDetectionGuards();
@@ -571,7 +509,7 @@ export function usePlayStage(track: PublishedTrack) {
       clearActiveCues();
       return;
     }
-    syncActiveCues(
+    syncCuesAtTime(
       trackVideoRef.current?.currentTime ?? 0,
       choreography.keyPoses,
     );
@@ -581,7 +519,7 @@ export function usePlayStage(track: PublishedTrack) {
     stageError,
     choreography,
     clearActiveCues,
-    syncActiveCues,
+    syncCuesAtTime,
   ]);
 
   // Smooth 60fps+ playback loop driving WebGL chroma-key frames & Evaluation Window scoring
@@ -614,16 +552,7 @@ export function usePlayStage(track: PublishedTrack) {
       }
 
       syncElapsedSeconds(time);
-      const nextCues = syncActiveCues(time, choreography.keyPoses);
-      if (hasCueArrivalCrossing(prevPlayingCuesRef.current, nextCues)) {
-        for (const triggerPulse of hitZonePulseListenersRef.current) {
-          triggerPulse();
-        }
-      }
-      prevPlayingCuesRef.current = nextCues;
-      for (const syncCue of cueSyncListenersRef.current) {
-        syncCue(time);
-      }
+      syncCuesAtTime(time, choreography.keyPoses, { emitPlaybackSync: true });
 
       if (cameraModeRef.current === "ready") {
         applyScoringState(
@@ -664,7 +593,7 @@ export function usePlayStage(track: PublishedTrack) {
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
-      prevPlayingCuesRef.current = [];
+      resetCueCrossing();
       resetPoseDetectionGuards();
     };
   }, [
@@ -680,7 +609,8 @@ export function usePlayStage(track: PublishedTrack) {
     applyScoringState,
     applySessionEvent,
     clearActiveCues,
-    syncActiveCues,
+    resetCueCrossing,
+    syncCuesAtTime,
   ]);
 
   const rewindStageToStart = useCallback(
@@ -689,14 +619,14 @@ export function usePlayStage(track: PublishedTrack) {
       resetCueRun();
       video.currentTime = 0;
       syncElapsedSeconds(0);
-      syncActiveCues(0, choreographyRef.current?.keyPoses);
+      syncCuesAtTime(0, choreographyRef.current?.keyPoses);
       renderCurrentVideoFrame();
     },
     [
       resetScoringSession,
       resetCueRun,
       syncElapsedSeconds,
-      syncActiveCues,
+      syncCuesAtTime,
       renderCurrentVideoFrame,
     ],
   );

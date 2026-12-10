@@ -11,7 +11,7 @@ import {
   projectCueSkeleton,
   selectCueMotionKeyframes,
   shouldResyncCueDrift,
-} from "../_lib/cue-lane";
+} from "@/lib/cue-lane";
 
 const CUE_TRAVEL_KEYFRAMES: Keyframe[] = [
   { transform: "translate3d(100%, 0, 0)", offset: 0 },
@@ -270,9 +270,9 @@ interface CueLaneProps {
 }
 
 /**
- * Lower-right Play Stage Cue Lane overlay containing a subtle guide rail,
- * neutral cyan/fuchsia Hit-Zone ring with arrival pulse, and compositor-animated
- * aspect-preserving inline SVG Key Pose Cues.
+ * Lower-right Cue Lane overlay (shared by Play Stage and Studio Preview)
+ * containing a guide rail, cyan/fuchsia Hit-Zone ring with arrival pulse,
+ * and compositor-animated aspect-preserving inline SVG Key Pose Cues.
  */
 export function CueLane({
   activeCues,
