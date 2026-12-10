@@ -1,5 +1,7 @@
 # Ephemeral Per-Frame Snapshots in Studio Editor
 
+Status: superseded by [ADR-0009](./0009-video-keypose-selection-without-continuous-frames.md)
+
 During choreography recording on `/studio/create`, MoveNet detects keypoints asynchronously from the live `<video>` stream (`use-recorder.ts`) while the Editor reviews and adjusts discrete `RecordedFrame` items by `frameIndex` and `audioTimestamp`. We decided to capture a downscaled (`320×240`) compressed `Blob` Frame Snapshot from the unmirrored `<video>` element right before each `detectFrame(video)` call during recording, store those snapshots only in client memory alongside the take (including while trashed for recovery), render them lightly dimmed and optionally mirrored (`mirrorCamera`) behind the skeleton in `PoseCanvas` during both frame stepping and Editor playback, and exclude them from `prepareChoreographyExport` and track uploads.
 
 ## Considered Options
