@@ -18,29 +18,6 @@ afterEach(() => {
   mock.restoreAll();
 });
 
-test("deleteTrackObjects deletes both audio and choreography keys from S3", async () => {
-  const sentKeys: string[] = [];
-
-  mock.method(S3Client.prototype, "send", async (command: unknown) => {
-    assert.ok(command instanceof DeleteObjectCommand);
-    assert.equal(command.input.Bucket, process.env.NEON_STORAGE_BUCKET);
-    if (command.input.Key) {
-      sentKeys.push(command.input.Key);
-    }
-    return {};
-  });
-
-  await storage.deleteTrackObjects({
-    audioKey: "tracks/123/audio.mp3",
-    choreographyKey: "tracks/123/choreography.json",
-  });
-
-  assert.deepEqual(sentKeys.sort(), [
-    "tracks/123/audio.mp3",
-    "tracks/123/choreography.json",
-  ]);
-});
-
 test("deleteTrackObjects deletes both video and choreography keys from S3 and deduplicates identical keys", async () => {
   const sentKeys: string[] = [];
 
@@ -66,8 +43,7 @@ test("deleteTrackObjects deletes both video and choreography keys from S3 and de
   sentKeys.length = 0;
 
   await storage.deleteTrackObjects({
-    videoKey: "tracks/456/video.mp4",
-    audioKey: "tracks/456/video.mp4",
+    videoKey: "/tracks/456/video.mp4",
     choreographyKey: "tracks/456/choreography.json",
   });
 
@@ -90,7 +66,7 @@ test("deleteTrackObjects ignores missing objects (NoSuchKey / 404) idempotently"
 
   await assert.doesNotReject(() =>
     storage.deleteTrackObjects({
-      audioKey: "tracks/missing/audio.mp3",
+      videoKey: "tracks/missing/video.mp4",
       choreographyKey: "tracks/missing/choreography.json",
     }),
   );
@@ -110,7 +86,7 @@ test("deleteTrackObjects rethrows non-404 storage errors", async () => {
   await assert.rejects(
     () =>
       storage.deleteTrackObjects({
-        audioKey: "tracks/123/audio.mp3",
+        videoKey: "tracks/123/video.mp4",
         choreographyKey: "tracks/123/choreography.json",
       }),
     /Access Denied/,

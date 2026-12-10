@@ -59,7 +59,6 @@ export async function GET(request: Request) {
             duration: tracks.duration,
             keyPosesCount: tracks.keyPosesCount,
             videoUrl: tracks.videoUrl,
-            audioUrl: tracks.audioUrl,
             choreographyUrl: tracks.choreographyUrl,
           })
           .from(tracks)
@@ -128,13 +127,10 @@ export async function POST(request: Request) {
       description: input.description,
       status: input.status,
       duration: input.duration,
-      videoKey: input.videoKey ?? null,
-      videoUrl: input.videoUrl ?? null,
-      audioKey: input.audioKey ?? null,
-      audioUrl: input.audioUrl ?? null,
+      videoKey: input.videoKey,
+      videoUrl: input.videoUrl,
       choreographyKey: input.choreographyKey,
       choreographyUrl: input.choreographyUrl,
-      framesCount: input.framesCount ?? null,
       keyPosesCount: input.keyPosesCount,
       createdBy: session.user.id,
     };

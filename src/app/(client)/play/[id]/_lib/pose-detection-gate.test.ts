@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { KeyPose } from "@/lib/choreography";
+import type { VideoKeyPose } from "@/lib/choreography";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   createInitialScoringState,
@@ -33,8 +33,8 @@ function makePose(mirror = false): Keypoints {
 }
 
 test("Pausing or completing the Track immediately halts in-flight MoveNet detection without emitting stale Pose Judgments", async () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 2.0, keypoints: makePose(false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 2.0, keypoints: makePose(false) },
   ];
   let state = createInitialScoringState();
   const gate = createPoseDetectionGate();

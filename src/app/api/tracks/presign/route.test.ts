@@ -32,8 +32,8 @@ test("POST /api/tracks/presign returns 401 when unauthenticated", async () => {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      audioFileName: "track.mp3",
-      audioContentType: "audio/mpeg",
+      videoFileName: "track.mp4",
+      videoContentType: "video/mp4",
     }),
   });
 
@@ -59,8 +59,8 @@ test("POST /api/tracks/presign returns 403 when requester is not an Admin", asyn
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      audioFileName: "track.mp3",
-      audioContentType: "audio/mpeg",
+      videoFileName: "track.mp4",
+      videoContentType: "video/mp4",
     }),
   });
 
@@ -69,87 +69,14 @@ test("POST /api/tracks/presign returns 403 when requester is not an Admin", asyn
   assert.equal(presignCalled, false);
 });
 
-test("POST /api/tracks/presign returns 400 for invalid payload", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "admin-1", role: "admin" } },
-  }));
-
-  const request = new Request("http://localhost/api/tracks/presign", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ audioFileName: "" }),
-  });
-
-  const response = await POST(request);
-  assert.equal(response.status, 400);
-
-  const body = (await response.json()) as { error: string };
-  assert.equal(body.error, "Invalid presign payload");
-});
-
-test("POST /api/tracks/presign rejects non-audio MIME types", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "admin-1", role: "admin" } },
-  }));
-
-  const request = new Request("http://localhost/api/tracks/presign", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      audioFileName: "script.js",
-      audioContentType: "application/javascript",
-    }),
-  });
-
-  const response = await POST(request);
-  assert.equal(response.status, 400);
-
-  const body = (await response.json()) as { error: string };
-  assert.equal(body.error, "Audio content type must be an audio/* MIME type");
-});
-
-test("POST /api/tracks/presign returns presigned URLs for Admin without quota limits", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "admin-1", role: "admin" } },
-  }));
-
-  const request = new Request("http://localhost/api/tracks/presign", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      audioFileName: "Neon.Pulse.WAV",
-      audioContentType: "audio/wav",
-    }),
-  });
-
-  const response = await POST(request);
-  assert.equal(response.status, 200);
-
-  const body = (await response.json()) as {
-    trackId: string;
-    audio: { key: string; uploadUrl: string; publicUrl: string };
-    choreography: { key: string; uploadUrl: string; publicUrl: string };
-  };
-
-  assert.match(
-    body.trackId,
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-  );
-  assert.equal(body.audio.key, `tracks/${body.trackId}/audio.wav`);
-  assert.equal(
-    body.choreography.key,
-    `tracks/${body.trackId}/choreography.json`,
-  );
-  assert.ok(body.audio.uploadUrl.startsWith("https://"));
-  assert.ok(body.choreography.uploadUrl.startsWith("https://"));
-});
-
-test("POST /api/tracks/presign rejects non-mp4 video MIME types or extensions", async () => {
+test("POST /api/tracks/presign returns 400 for invalid or legacy audio payloads", async () => {
   mock.method(auth, "getSession", async () => ({
     data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   for (const invalidBody of [
+    { videoFileName: "" },
+    { audioFileName: "track.mp3", audioContentType: "audio/mpeg" },
     { videoFileName: "routine.webm", videoContentType: "video/webm" },
     { videoFileName: "routine.mov", videoContentType: "video/mp4" },
   ]) {
@@ -161,6 +88,9 @@ test("POST /api/tracks/presign rejects non-mp4 video MIME types or extensions", 
 
     const response = await POST(request);
     assert.equal(response.status, 400);
+
+    const body = (await response.json()) as { error: string };
+    assert.equal(body.error, "Invalid presign payload");
   }
 });
 
@@ -185,8 +115,10 @@ test("POST /api/tracks/presign returns video.mp4 and choreography.json presigned
     trackId: string;
     video: { key: string; uploadUrl: string; publicUrl: string };
     choreography: { key: string; uploadUrl: string; publicUrl: string };
+    audio?: unknown;
   };
 
+  assert.equal("audio" in body, false);
   assert.match(
     body.trackId,
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,

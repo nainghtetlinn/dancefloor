@@ -6,7 +6,6 @@ import { useHydratedSetting } from "@/stores/useSettingsStore";
 import {
   createPreviewState,
   reconcilePreviewWithTracks,
-  resolveTrackPreviewUrl,
   setPreviewMuted,
   stopTrackPreview,
   syncPreviewWithQueryChange,
@@ -96,7 +95,7 @@ export function useTrackPreview({
     }
 
     const track = tracks.find((item) => item.id === activeId);
-    const previewUrl = track ? resolveTrackPreviewUrl(track) : null;
+    const previewUrl = track?.videoUrl ?? null;
     if (!previewUrl) return;
 
     const audio = audioRef.current ?? new Audio();

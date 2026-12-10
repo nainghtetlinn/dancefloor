@@ -26,12 +26,11 @@ const VALID_TRACK_PAYLOAD = {
   description: "Fast cyber beat",
   status: "published" as const,
   duration: 185,
-  audioKey: "tracks/550e8400-e29b-41d4-a716-446655440000/audio.mp3",
-  audioUrl: "https://cdn.example.com/neon-pulse.mp3",
+  videoKey: "tracks/550e8400-e29b-41d4-a716-446655440000/video.mp4",
+  videoUrl: "https://cdn.example.com/neon-pulse.mp4",
   choreographyKey:
     "tracks/550e8400-e29b-41d4-a716-446655440000/choreography.json",
   choreographyUrl: "https://cdn.example.com/neon-pulse.json",
-  framesCount: 300,
   keyPosesCount: 24,
 };
 
@@ -48,8 +47,7 @@ function makeDbTrackRow(
     status: "draft" | "published";
     duration: number;
     keyPosesCount: number;
-    videoUrl: string | null;
-    audioUrl: string;
+    videoUrl: string;
     choreographyUrl: string;
     createdAt: Date;
   }> = {},
@@ -62,11 +60,7 @@ function makeDbTrackRow(
     status: overrides.status ?? ("published" as const),
     duration: overrides.duration ?? VALID_TRACK_PAYLOAD.duration,
     keyPosesCount: overrides.keyPosesCount ?? VALID_TRACK_PAYLOAD.keyPosesCount,
-    videoUrl:
-      overrides.videoUrl !== undefined
-        ? overrides.videoUrl
-        : "https://cdn.example.com/neon-pulse.mp4",
-    audioUrl: overrides.audioUrl ?? VALID_TRACK_PAYLOAD.audioUrl,
+    videoUrl: overrides.videoUrl ?? VALID_TRACK_PAYLOAD.videoUrl,
     choreographyUrl:
       overrides.choreographyUrl ?? VALID_TRACK_PAYLOAD.choreographyUrl,
     createdAt: overrides.createdAt ?? new Date("2026-12-01T00:00:00.000Z"),
@@ -246,7 +240,7 @@ test("GET /api/tracks returns published tracks without querying neon_auth.user o
       description: "Upbeat synth",
       duration: 160,
       keyPosesCount: 16,
-      audioUrl: "https://cdn.example.com/solar-pulse.mp3",
+      videoUrl: "https://cdn.example.com/solar-pulse.mp4",
       choreographyUrl: "https://cdn.example.com/solar-pulse.json",
       createdAt: new Date("2026-12-03T00:00:00.000Z"),
     }),
@@ -295,12 +289,12 @@ test("GET /api/tracks returns published tracks without querying neon_auth.user o
     description: VALID_TRACK_PAYLOAD.description,
     duration: VALID_TRACK_PAYLOAD.duration,
     keyPosesCount: VALID_TRACK_PAYLOAD.keyPosesCount,
-    videoUrl: "https://cdn.example.com/neon-pulse.mp4",
-    audioUrl: VALID_TRACK_PAYLOAD.audioUrl,
+    videoUrl: VALID_TRACK_PAYLOAD.videoUrl,
     choreographyUrl: VALID_TRACK_PAYLOAD.choreographyUrl,
   });
 
   for (const track of body.tracks) {
+    assert.equal("audioUrl" in track, false);
     assert.equal("creatorName" in track, false);
     assert.equal("email" in track, false);
     assert.equal("createdBy" in track, false);
@@ -553,7 +547,7 @@ test("POST /api/tracks returns 400 for invalid payload", async () => {
   assert.ok(body.details.id);
 });
 
-test("POST /api/tracks inserts track for Admin without quota limits and records createdBy audit metadata", async () => {
+test("POST /api/tracks inserts video-backed track for Admin without legacy audio or framesCount fields and records createdBy", async () => {
   mock.method(auth, "getSession", async () => ({
     data: { user: { id: "admin-1", role: "admin" } },
   }));
@@ -579,53 +573,38 @@ test("POST /api/tracks inserts track for Admin without quota limits and records 
 
   const body = (await response.json()) as { track: Record<string, unknown> };
   assert.equal(body.track.id, VALID_TRACK_PAYLOAD.id);
+  assert.equal(captured[0]?.videoKey, VALID_TRACK_PAYLOAD.videoKey);
+  assert.equal(captured[0]?.videoUrl, VALID_TRACK_PAYLOAD.videoUrl);
   assert.equal(captured[0]?.createdBy, "admin-1");
-  assert.equal(captured[0]?.videoKey, null);
-  assert.equal(captured[0]?.videoUrl, null);
+  assert.equal("audioKey" in (captured[0] ?? {}), false);
+  assert.equal("audioUrl" in (captured[0] ?? {}), false);
+  assert.equal("framesCount" in (captured[0] ?? {}), false);
 });
 
-test("POST /api/tracks inserts video-backed track for Admin without requiring audio fields or framesCount", async () => {
+test("POST /api/tracks rejects legacy audio-only payload without videoKey and videoUrl", async () => {
   mock.method(auth, "getSession", async () => ({
     data: { user: { id: "admin-1", role: "admin" } },
   }));
 
-  const captured: Record<string, unknown>[] = [];
-  mock.method(db, "insert", () => ({
-    values: (vals: Record<string, unknown>) => {
-      captured.push(vals);
-      return {
-        returning: async () => [vals],
-      };
-    },
-  }));
-
-  const videoPayload = {
-    id: VALID_TRACK_PAYLOAD.id,
-    title: "Green Screen Groove",
-    artist: "Synth Runner",
-    description: "MP4 dance routine",
-    status: "published" as const,
-    duration: 142.5,
-    videoKey: `tracks/${VALID_TRACK_PAYLOAD.id}/video.mp4`,
-    videoUrl: "https://cdn.example.com/green-screen-groove.mp4",
-    choreographyKey: `tracks/${VALID_TRACK_PAYLOAD.id}/choreography.json`,
-    choreographyUrl: "https://cdn.example.com/green-screen-groove.json",
-    keyPosesCount: 16,
-  };
-
   const request = new Request("http://localhost/api/tracks", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(videoPayload),
+    body: JSON.stringify({
+      id: VALID_TRACK_PAYLOAD.id,
+      title: "Legacy Audio Track",
+      artist: "Synth Runner",
+      description: "Audio only",
+      status: "published",
+      duration: 140,
+      audioKey: "tracks/1/audio.mp3",
+      audioUrl: "https://cdn.example.com/audio.mp3",
+      choreographyKey: "tracks/1/choreography.json",
+      choreographyUrl: "https://cdn.example.com/choreography.json",
+      framesCount: 200,
+      keyPosesCount: 8,
+    }),
   });
 
   const response = await POST(request);
-  assert.equal(response.status, 201);
-
-  assert.equal(captured[0]?.videoKey, videoPayload.videoKey);
-  assert.equal(captured[0]?.videoUrl, videoPayload.videoUrl);
-  assert.equal(captured[0]?.audioKey, null);
-  assert.equal(captured[0]?.audioUrl, null);
-  assert.equal(captured[0]?.framesCount, null);
-  assert.equal(captured[0]?.createdBy, "admin-1");
+  assert.equal(response.status, 400);
 });

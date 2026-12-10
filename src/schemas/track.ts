@@ -12,50 +12,18 @@ const trackMetadataFields = {
 
 export const publishTrackSchema = z.object(trackMetadataFields);
 
-export const createTrackSchema = z
-  .object({
-    id: trackIdSchema,
-    ...trackMetadataFields,
-    duration: z.number().positive("Duration must be greater than zero"),
-    videoKey: z.string().trim().min(1).nullish(),
-    videoUrl: z.url().nullish(),
-    audioKey: z.string().trim().min(1).nullish(),
-    audioUrl: z.url().nullish(),
-    choreographyKey: z.string().trim().min(1),
-    choreographyUrl: z.url(),
-    framesCount: z.number().int().nonnegative().nullish(),
-    keyPosesCount: z.number().int().nonnegative(),
-  })
-  .superRefine((data, ctx) => {
-    const mediaPairs = [
-      ["videoKey", "videoUrl"],
-      ["audioKey", "audioUrl"],
-    ] as const;
+export const createTrackSchema = z.object({
+  id: trackIdSchema,
+  ...trackMetadataFields,
+  duration: z.number().positive("Duration must be greater than zero"),
+  videoKey: z.string().trim().min(1),
+  videoUrl: z.url(),
+  choreographyKey: z.string().trim().min(1),
+  choreographyUrl: z.url(),
+  keyPosesCount: z.number().int().nonnegative(),
+});
 
-    for (const [keyField, urlField] of mediaPairs) {
-      const hasKey = Boolean(data[keyField]);
-      const hasUrl = Boolean(data[urlField]);
-      if (hasKey !== hasUrl) {
-        ctx.addIssue({
-          code: "custom",
-          path: [hasKey ? urlField : keyField],
-          message: `${keyField} and ${urlField} must be provided together`,
-        });
-      }
-    }
-
-    const hasVideo = Boolean(data.videoKey && data.videoUrl);
-    const hasAudio = Boolean(data.audioKey && data.audioUrl);
-    if (!hasVideo && !hasAudio) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["videoUrl"],
-        message: "Either video or audio media fields are required",
-      });
-    }
-  });
-
-export const presignVideoUploadSchema = z.object({
+export const presignTrackUploadSchema = z.object({
   videoFileName: z
     .string()
     .trim()
@@ -69,16 +37,6 @@ export const presignVideoUploadSchema = z.object({
     .pipe(z.literal("video/mp4")),
 });
 
-export const presignAudioUploadSchema = z.object({
-  audioFileName: z.string().trim().min(1).max(255),
-  audioContentType: z.string().trim().min(1).max(120),
-});
-
-export const presignTrackUploadSchema = z.union([
-  presignVideoUploadSchema,
-  presignAudioUploadSchema,
-]);
-
 export const presignTrackAssetSchema = z.object({
   key: z.string().trim().min(1),
   uploadUrl: z.url(),
@@ -87,8 +45,7 @@ export const presignTrackAssetSchema = z.object({
 
 export const presignTrackUploadResponseSchema = z.object({
   trackId: trackIdSchema,
-  video: presignTrackAssetSchema.optional(),
-  audio: presignTrackAssetSchema.optional(),
+  video: presignTrackAssetSchema,
   choreography: presignTrackAssetSchema,
 });
 
@@ -99,8 +56,7 @@ export const publishedTrackSchema = z.object({
   description: z.string(),
   duration: z.number(),
   keyPosesCount: z.number().int().nonnegative(),
-  videoUrl: z.url().nullable(),
-  audioUrl: z.url().nullable(),
+  videoUrl: z.url(),
   choreographyUrl: z.url(),
 });
 

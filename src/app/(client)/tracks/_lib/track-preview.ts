@@ -78,13 +78,3 @@ export function reconcilePreviewWithTracks(
 export function isPreviewAudible(state: PreviewState): boolean {
   return state.activeTrackId !== null && !state.muted;
 }
-
-/**
- * Resolves the media URL used for Track browsing hover/button audio preview,
- * preferring the Track's `.mp4` `videoUrl` and falling back to legacy `audioUrl`.
- */
-export function resolveTrackPreviewUrl(
-  track: Pick<BrowseTrack, "videoUrl" | "audioUrl">,
-): string | null {
-  return track.videoUrl ?? track.audioUrl ?? null;
-}

@@ -8,24 +8,21 @@ import {
   useState,
 } from "react";
 import {
-  type ChoreographyExport,
   type ChoreographyExportV2,
-  parseAnyChoreographyExport,
+  parseChoreographyExportV2,
 } from "@/lib/choreography";
 
 interface UseTrackAssetsOptions {
   choreographyUrl: string;
 }
 
-export type LoadedChoreography = ChoreographyExport | ChoreographyExportV2;
-
 /**
- * Fetches and validates Track choreography JSON (`keyPoses` v2 or legacy v1).
+ * Fetches and validates v2 Track choreography JSON (`keyPoses`-only).
  */
 export function useTrackAssets({ choreographyUrl }: UseTrackAssetsOptions) {
   const choreographyAbortRef = useRef<AbortController | null>(null);
 
-  const [choreography, setChoreography] = useState<LoadedChoreography | null>(
+  const [choreography, setChoreography] = useState<ChoreographyExportV2 | null>(
     null,
   );
   const [choreographyLoading, setChoreographyLoading] = useState(true);
@@ -51,7 +48,7 @@ export function useTrackAssets({ choreographyUrl }: UseTrackAssetsOptions) {
         );
       }
       const json: unknown = await response.json();
-      const parsed = parseAnyChoreographyExport(json);
+      const parsed = parseChoreographyExportV2(json);
       if (!controller.signal.aborted) {
         setChoreography(parsed);
         setChoreographyLoading(false);

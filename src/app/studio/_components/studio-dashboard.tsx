@@ -124,7 +124,7 @@ export function StudioDashboard() {
               <span className="font-medium text-foreground">
                 {trackPendingDelete?.title}
               </span>
-              ? This will remove the Track, its audio file, and its choreography
+              ? This will remove the Track, its MP4 video, and its choreography
               data, and cannot be undone.
             </DialogDescription>
           </DialogHeader>

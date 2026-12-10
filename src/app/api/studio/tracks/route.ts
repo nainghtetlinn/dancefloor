@@ -25,7 +25,6 @@ export async function GET() {
         duration: tracks.duration,
         keyPosesCount: tracks.keyPosesCount,
         videoUrl: tracks.videoUrl,
-        audioUrl: tracks.audioUrl,
         choreographyUrl: tracks.choreographyUrl,
       })
       .from(tracks)

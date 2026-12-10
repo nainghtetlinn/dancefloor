@@ -4,12 +4,6 @@ import { auth } from "@/lib/auth/server";
 import { storage } from "@/lib/storage";
 import { presignTrackUploadSchema } from "@/schemas/track";
 
-function sanitizeAudioExtension(fileName: string): string {
-  const match = fileName.toLowerCase().match(/\.([a-z0-9]{1,8})$/);
-  if (!match) return "mp3";
-  return match[1];
-}
-
 export async function POST(request: Request) {
   try {
     const { data: session } = await auth.getSession();
@@ -33,31 +27,14 @@ export async function POST(request: Request) {
     }
 
     const data = parsed.data;
-    if (
-      !("videoFileName" in data) &&
-      !data.audioContentType.startsWith("audio/")
-    ) {
-      return Response.json(
-        { error: "Audio content type must be an audio/* MIME type" },
-        { status: 400 },
-      );
-    }
-
     const trackId = crypto.randomUUID();
-    const isVideo = "videoFileName" in data;
-    const mediaField = isVideo ? "video" : "audio";
-    const mediaKey = isVideo
-      ? `tracks/${trackId}/video.mp4`
-      : `tracks/${trackId}/audio.${sanitizeAudioExtension(data.audioFileName)}`;
-    const mediaContentType = isVideo
-      ? data.videoContentType
-      : data.audioContentType;
+    const videoKey = `tracks/${trackId}/video.mp4`;
     const choreographyKey = `tracks/${trackId}/choreography.json`;
 
-    const [mediaPresign, choreographyPresign] = await Promise.all([
+    const [videoPresign, choreographyPresign] = await Promise.all([
       storage.createPresignedPutUrl({
-        key: mediaKey,
-        contentType: mediaContentType,
+        key: videoKey,
+        contentType: data.videoContentType,
       }),
       storage.createPresignedPutUrl({
         key: choreographyKey,
@@ -67,10 +44,10 @@ export async function POST(request: Request) {
 
     return Response.json({
       trackId,
-      [mediaField]: {
-        key: mediaKey,
-        uploadUrl: mediaPresign.uploadUrl,
-        publicUrl: mediaPresign.publicUrl,
+      video: {
+        key: videoKey,
+        uploadUrl: videoPresign.uploadUrl,
+        publicUrl: videoPresign.publicUrl,
       },
       choreography: {
         key: choreographyKey,

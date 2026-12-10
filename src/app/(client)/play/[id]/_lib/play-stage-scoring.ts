@@ -1,4 +1,4 @@
-import { getKeyPoseTimestamp, type TimedKeyPose } from "@/lib/choreography";
+import type { VideoKeyPose } from "@/lib/choreography";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   type ComparePosesOptions,
@@ -71,14 +71,14 @@ export function isInsideEvaluationWindow(
  */
 export function hasActiveEvaluationWindow(
   state: PlayStageScoringState,
-  keyPoses: readonly TimedKeyPose[],
+  keyPoses: readonly VideoKeyPose[],
   time: number,
 ): boolean {
   for (let i = 0; i < keyPoses.length; i++) {
     if (state.finalizedScores[i] !== undefined || state.skippedIndices[i]) {
       continue;
     }
-    if (isInsideEvaluationWindow(getKeyPoseTimestamp(keyPoses[i]), time)) {
+    if (isInsideEvaluationWindow(keyPoses[i].timestamp, time)) {
       return true;
     }
   }
@@ -91,7 +91,7 @@ export function hasActiveEvaluationWindow(
  */
 export function recordPoseDetectionFrame(
   state: PlayStageScoringState,
-  keyPoses: readonly TimedKeyPose[],
+  keyPoses: readonly VideoKeyPose[],
   detectedAtTime: number,
   playerKeypoints: Keypoints | null,
   options: ComparePosesOptions,
@@ -106,12 +106,7 @@ export function recordPoseDetectionFrame(
     if (state.finalizedScores[i] !== undefined || state.skippedIndices[i]) {
       continue;
     }
-    if (
-      !isInsideEvaluationWindow(
-        getKeyPoseTimestamp(keyPoses[i]),
-        detectedAtTime,
-      )
-    ) {
+    if (!isInsideEvaluationWindow(keyPoses[i].timestamp, detectedAtTime)) {
       continue;
     }
 
@@ -144,7 +139,7 @@ export function recordPoseDetectionFrame(
  */
 export function advanceScoringPlayback(
   state: PlayStageScoringState,
-  keyPoses: readonly TimedKeyPose[],
+  keyPoses: readonly VideoKeyPose[],
   currentTime: number,
   pendingSampleTime: number | null = null,
 ): PlayStageScoringState {
@@ -163,7 +158,7 @@ export function advanceScoringPlayback(
     if (state.finalizedScores[i] !== undefined || state.skippedIndices[i]) {
       continue;
     }
-    const poseTimestamp = getKeyPoseTimestamp(keyPoses[i]);
+    const poseTimestamp = keyPoses[i].timestamp;
     const windowEnd = poseTimestamp + EVALUATION_WINDOW_HALF_WIDTH_SEC;
     if (currentTime <= windowEnd) {
       continue;
@@ -212,7 +207,7 @@ export function advanceScoringPlayback(
  */
 export function finalizeRemainingOnComplete(
   state: PlayStageScoringState,
-  keyPoses: readonly TimedKeyPose[],
+  keyPoses: readonly VideoKeyPose[],
   endTime: number,
 ): PlayStageScoringState {
   const nextFinalized: Record<number, number> = { ...state.finalizedScores };
@@ -226,7 +221,7 @@ export function finalizeRemainingOnComplete(
     if (nextFinalized[i] !== undefined || state.skippedIndices[i]) {
       continue;
     }
-    if (getKeyPoseTimestamp(keyPoses[i]) <= endTime) {
+    if (keyPoses[i].timestamp <= endTime) {
       nextFinalized[i] = clampPoseScore(state.activePeaks[i] ?? 0);
     }
   }
@@ -246,14 +241,14 @@ export function finalizeRemainingOnComplete(
  */
 export function scrubScoringState(
   state: PlayStageScoringState,
-  keyPoses: readonly TimedKeyPose[],
+  keyPoses: readonly VideoKeyPose[],
   targetTime: number,
 ): PlayStageScoringState {
   const nextFinalized: Record<number, number> = {};
   const nextSkipped: Record<number, boolean> = {};
 
   for (let i = 0; i < keyPoses.length; i++) {
-    const t = getKeyPoseTimestamp(keyPoses[i]);
+    const t = keyPoses[i].timestamp;
     if (t >= targetTime) {
       continue;
     }
@@ -300,7 +295,7 @@ export function computeRunningAverageScore(
  */
 export function computeTrackScoreSummary(
   state: PlayStageScoringState,
-  keyPoses: readonly TimedKeyPose[],
+  keyPoses: readonly VideoKeyPose[],
 ): TrackScoreSummary {
   const judgmentCounts: PoseJudgmentCounts = {
     "Perfect!": 0,

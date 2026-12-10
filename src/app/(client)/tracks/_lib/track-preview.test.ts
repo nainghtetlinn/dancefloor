@@ -5,7 +5,6 @@ import {
   createPreviewState,
   isPreviewAudible,
   reconcilePreviewWithTracks,
-  resolveTrackPreviewUrl,
   setPreviewMuted,
   stopTrackPreview,
   syncPreviewWithQueryChange,
@@ -20,8 +19,7 @@ const SAMPLE_TRACKS: BrowseTrack[] = [
     description: "Synthwave groove",
     duration: 190,
     keyPosesCount: 16,
-    videoUrl: null,
-    audioUrl: "https://cdn.example.com/1.mp3",
+    videoUrl: "https://cdn.example.com/1.mp4",
     choreographyUrl: "https://cdn.example.com/1.json",
   },
   {
@@ -31,8 +29,7 @@ const SAMPLE_TRACKS: BrowseTrack[] = [
     description: "High-tempo electro",
     duration: 210,
     keyPosesCount: 22,
-    videoUrl: null,
-    audioUrl: "https://cdn.example.com/2.mp3",
+    videoUrl: "https://cdn.example.com/2.mp4",
     choreographyUrl: "https://cdn.example.com/2.json",
   },
 ];
@@ -121,25 +118,4 @@ test("syncPreviewWithQueryChange stops active preview on page or search changes"
   });
   assert.equal(onSearchChange.activeTrackId, null);
   assert.equal(onSearchChange.muted, true);
-});
-
-test("resolveTrackPreviewUrl prefers videoUrl and falls back to audioUrl", () => {
-  assert.equal(
-    resolveTrackPreviewUrl({
-      videoUrl: "https://cdn.example.com/1.mp4",
-      audioUrl: "https://cdn.example.com/1.mp3",
-    }),
-    "https://cdn.example.com/1.mp4",
-  );
-  assert.equal(
-    resolveTrackPreviewUrl({
-      videoUrl: null,
-      audioUrl: "https://cdn.example.com/2.mp3",
-    }),
-    "https://cdn.example.com/2.mp3",
-  );
-  assert.equal(
-    resolveTrackPreviewUrl({ videoUrl: null, audioUrl: null }),
-    null,
-  );
 });

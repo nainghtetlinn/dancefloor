@@ -1,0 +1,129 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "9cd709c5-8904-4947-be33-148ac6798654",
+  "prevIds": [
+    "5d11218f-8057-46a5-83fa-29a75dc2003f"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "audio_key"
+      ],
+      "writes": [
+        "s|col|public.tracks.audio_key",
+        "n|col|public.tracks.audio_key",
+        "e|col|public.tracks.audio_key"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "audio_url"
+      ],
+      "writes": [
+        "s|col|public.tracks.audio_url",
+        "n|col|public.tracks.audio_url",
+        "e|col|public.tracks.audio_url"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "frames_count"
+      ],
+      "writes": [
+        "s|col|public.tracks.frames_count",
+        "n|col|public.tracks.frames_count",
+        "e|col|public.tracks.frames_count"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "video_key"
+      ],
+      "writes": [
+        "s|colprop|public.tracks.video_key.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.tracks.video_key"
+      ],
+      "sqlHash": "6f3bd573d80f3b02"
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "tracks",
+        "video_url"
+      ],
+      "writes": [
+        "s|colprop|public.tracks.video_url.notNull"
+      ],
+      "reads": [
+        "n|tbl|public.tracks",
+        "n|sch|public",
+        "n|col|public.tracks.video_url"
+      ],
+      "sqlHash": "62efe787ea262782"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"tracks\",\"audio_key\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"tracks\",\"audio_url\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"tracks\",\"frames_count\"]"
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"tracks\",\"video_key\"]",
+      "set": {
+        "notNull": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"tracks\",\"video_url\"]",
+      "set": {
+        "notNull": true
+      }
+    }
+  ]
+}

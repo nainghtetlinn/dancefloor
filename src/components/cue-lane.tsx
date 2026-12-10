@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { getKeyPoseTimestamp, type KeyPoseCue } from "@/lib/choreography";
+import type { KeyPoseCue } from "@/lib/choreography";
 import {
   CUE_ARRIVAL_OFFSET,
   CUE_TOTAL_DURATION_MS,
@@ -134,7 +134,7 @@ function KeyPoseCueItem({
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
 
-  const poseTimestamp = getKeyPoseTimestamp(cue.pose);
+  const poseTimestamp = cue.pose.timestamp;
 
   const projection = useMemo(
     () => projectCueSkeleton(cue.pose.keypoints, videoAspectRatio),

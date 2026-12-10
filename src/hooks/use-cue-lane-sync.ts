@@ -6,7 +6,7 @@ import {
   KEY_POSE_EXIT_SEC,
   KEY_POSE_LEAD_IN_SEC,
   type KeyPoseCue,
-  type TimedKeyPose,
+  type VideoKeyPose,
 } from "@/lib/choreography";
 import {
   hasCueArrivalCrossing,
@@ -35,7 +35,7 @@ export function useCueLaneSync(getPlaybackTime: () => number) {
   const syncCuesAtTime = useCallback(
     (
       timeSec: number,
-      keyPoses: readonly TimedKeyPose[] | undefined,
+      keyPoses: readonly VideoKeyPose[] | undefined,
       options?: SyncCuesOptions,
     ): KeyPoseCue[] => {
       const nextCues =

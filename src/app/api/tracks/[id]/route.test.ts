@@ -143,7 +143,6 @@ test("PATCH /api/tracks/[id] updates status for Admin", async () => {
     duration: 185,
     keyPosesCount: 24,
     videoUrl: "https://cdn.example.com/video.mp4",
-    audioUrl: "https://cdn.example.com/audio.mp3",
     choreographyUrl: "https://cdn.example.com/choreo.json",
   };
 
@@ -198,7 +197,7 @@ test("DELETE /api/tracks/[id] returns 403 when requester is not an Admin", async
           limit: async () => [
             {
               id: VALID_ID,
-              audioKey: `tracks/${VALID_ID}/audio.mp3`,
+              videoKey: `tracks/${VALID_ID}/video.mp4`,
               choreographyKey: `tracks/${VALID_ID}/choreography.json`,
             },
           ],
@@ -260,7 +259,6 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admi
           {
             id: VALID_ID,
             videoKey: `tracks/${VALID_ID}/video.mp4`,
-            audioKey: `tracks/${VALID_ID}/audio.mp3`,
             choreographyKey: `tracks/${VALID_ID}/choreography.json`,
           },
         ],
@@ -271,8 +269,7 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admi
   const events: string[] = [];
   let deletedKeys:
     | {
-        videoKey?: string | null;
-        audioKey?: string | null;
+        videoKey: string;
         choreographyKey: string;
       }
     | undefined;
@@ -280,11 +277,7 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admi
   mock.method(
     storage,
     "deleteTrackObjects",
-    async (keys: {
-      videoKey?: string | null;
-      audioKey?: string | null;
-      choreographyKey: string;
-    }) => {
+    async (keys: { videoKey: string; choreographyKey: string }) => {
       events.push("storage");
       deletedKeys = keys;
     },
@@ -307,7 +300,6 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admi
   assert.equal(response.status, 200);
   assert.deepEqual(deletedKeys, {
     videoKey: `tracks/${VALID_ID}/video.mp4`,
-    audioKey: `tracks/${VALID_ID}/audio.mp3`,
     choreographyKey: `tracks/${VALID_ID}/choreography.json`,
   });
   assert.deepEqual(events, ["storage", "db"]);
@@ -326,7 +318,7 @@ test("DELETE /api/tracks/[id] preserves DB row and returns 500 when storage clea
         limit: async () => [
           {
             id: VALID_ID,
-            audioKey: `tracks/${VALID_ID}/audio.mp3`,
+            videoKey: `tracks/${VALID_ID}/video.mp4`,
             choreographyKey: `tracks/${VALID_ID}/choreography.json`,
           },
         ],
