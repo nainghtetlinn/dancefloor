@@ -16,7 +16,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -86,9 +85,7 @@ export function VideoUploadStep({ onContinue }: VideoUploadStepProps) {
 
   const handleRejectedFiles = (rejections: FileRejection[]) => {
     const firstError = rejections[0]?.errors[0]?.message;
-    setErrorMessage(
-      firstError || "Only playable .mp4 video files are supported.",
-    );
+    setErrorMessage(firstError || "Only .mp4 files are supported.");
   };
 
   const handleClear = () => {
@@ -103,23 +100,19 @@ export function VideoUploadStep({ onContinue }: VideoUploadStepProps) {
           <Film className="size-5 text-primary" />
           Upload Green-Screen MP4
         </CardTitle>
-        <CardDescription>
-          Select a local .mp4 dance video. It stays in your browser while you
-          select and edit Key Poses—nothing is uploaded until Step 3.
-        </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-4">
         {errorMessage && (
           <Alert variant="destructive">
             <AlertCircle className="size-4" />
-            <AlertTitle>Invalid video file</AlertTitle>
+            <AlertTitle>Invalid video</AlertTitle>
             <AlertDescription>{errorMessage}</AlertDescription>
           </Alert>
         )}
 
         {videoUrl && videoFile ? (
-          <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate font-medium text-sm">{videoFile.name}</p>
@@ -177,18 +170,14 @@ export function VideoUploadStep({ onContinue }: VideoUploadStepProps) {
                   {isProbing ? (
                     <>
                       <Loader2 className="size-8 animate-spin text-primary" />
-                      <p className="font-medium text-sm">
-                        Reading MP4 metadata...
-                      </p>
+                      <p className="font-medium text-sm">Loading video...</p>
                     </>
                   ) : (
                     <>
                       <Upload className="size-9 text-primary" />
-                      <p className="font-semibold text-sm">
-                        Drag &amp; drop your green-screen .mp4 here
-                      </p>
+                      <p className="font-semibold text-sm">Drop .mp4 here</p>
                       <p className="text-muted-foreground text-xs">
-                        or click to browse local .mp4 files
+                        or click to browse
                       </p>
                     </>
                   )}
@@ -203,11 +192,11 @@ export function VideoUploadStep({ onContinue }: VideoUploadStepProps) {
         <CardFooter className="flex justify-between gap-2">
           <Button type="button" variant="outline" onClick={handleClear}>
             <Trash2 className="size-4" />
-            Replace Video
+            Replace
           </Button>
           {onContinue && (
             <Button type="button" onClick={onContinue}>
-              Select &amp; Edit Key Poses
+              Next
               <ArrowRight className="size-4" />
             </Button>
           )}
