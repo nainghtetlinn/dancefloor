@@ -1,11 +1,10 @@
 "use client";
 
-import { Pause, Play, User, VolumeX } from "lucide-react";
+import { Pause, Play, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { cn, formatDuration } from "@/lib/utils";
 import type { BrowseTrack } from "@/schemas/track";
-import { formatCreatorName } from "../_lib/track-list";
 
 interface TrackCardProps {
   track: BrowseTrack;
@@ -26,7 +25,6 @@ export function TrackCard({
     track.keyPosesCount === 1
       ? "1 Key Pose"
       : `${track.keyPosesCount} Key Poses`;
-  const creatorName = formatCreatorName(track.creatorName);
 
   return (
     <article
@@ -60,16 +58,9 @@ export function TrackCard({
         </p>
       </div>
 
-      {/* Creator Attribution & Actions */}
+      {/* Actions */}
       <div className="mt-5">
-        <p className="flex items-center gap-1.5 text-muted-foreground/80 text-xs">
-          <User aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate" title={`Created by ${creatorName}`}>
-            Created by {creatorName}
-          </span>
-        </p>
-
-        <div className="mt-3 flex items-center justify-between gap-3 border-white/10 border-t pt-4">
+        <div className="flex items-center justify-between gap-3 border-white/10 border-t pt-4">
           <Button
             type="button"
             variant="outline"

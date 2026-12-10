@@ -3,7 +3,6 @@
 import {
   getAuthCallbackURL,
   type AuthSocialProvider,
-  type AuthView,
   authMutationKeys,
   getProviderId,
   getProviderName,
@@ -28,7 +27,6 @@ import { LastUsedBadge } from "./last-login-method/last-used-badge"
 export type ProviderButtonProps = {
   provider: AuthSocialProvider
   display?: "full" | "name" | "icon"
-  view?: AuthView
 } & Omit<ComponentProps<typeof Button>, "onClick" | "children" | "disabled">
 
 /**
@@ -40,7 +38,6 @@ export type ProviderButtonProps = {
 export function ProviderButton({
   provider,
   display = "full",
-  view = "signIn",
   variant = "outline",
   className,
   ...props
@@ -70,10 +67,7 @@ export function ProviderButton({
   const signInMutating = useIsMutating({
     mutationKey: authMutationKeys.signIn.all
   })
-  const signUpMutating = useIsMutating({
-    mutationKey: authMutationKeys.signUp.all
-  })
-  const isPending = signInMutating + signUpMutating > 0
+  const isPending = signInMutating > 0
 
   const handleSignIn = () => {
     if (socialSignInMode === "popup") {
@@ -81,7 +75,7 @@ export function ProviderButton({
         {
           provider: providerId,
           callbackURL,
-          requestSignUp: view === "signUp"
+          requestSignUp: false
         },
         { onSuccess: () => navigate({ to: redirectTo }) }
       )
@@ -115,7 +109,7 @@ export function ProviderButton({
         <span className="sr-only">{getProviderName(provider)}</span>
       )}
 
-      {view !== "signUp" && <LastUsedBadge method={providerId} floating />}
+      <LastUsedBadge method={providerId} floating />
     </Button>
   )
 }

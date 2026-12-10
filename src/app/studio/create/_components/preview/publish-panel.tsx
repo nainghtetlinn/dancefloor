@@ -211,9 +211,6 @@ export const PublishPanel = ({
         void queryClient.invalidateQueries({
           queryKey: TRACK_QUERY_KEYS.published,
         });
-        void queryClient.invalidateQueries({
-          queryKey: TRACK_QUERY_KEYS.admin,
-        });
         setUploadedTrack(saveData.track);
         setUploadStage("done");
         toast.success(

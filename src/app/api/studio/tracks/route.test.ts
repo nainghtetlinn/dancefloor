@@ -24,7 +24,7 @@ function makeTrack(id: string, status: "draft" | "published") {
   return {
     id,
     title: `Track ${id.slice(0, 4)}`,
-    artist: "Creator",
+    artist: "Artist",
     description: "Choreography track",
     status,
     duration: 120,
@@ -41,81 +41,30 @@ test("GET /api/studio/tracks returns 401 when unauthenticated", async () => {
   assert.equal(response.status, 401);
 });
 
-test("GET /api/studio/tracks returns owned tracks and quota for non-admin Creator", async () => {
+test("GET /api/studio/tracks returns 403 when requester is not an Admin", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1", role: "user" } },
-  }));
-
-  const owned = [
-    makeTrack("550e8400-e29b-41d4-a716-446655440001", "draft"),
-    makeTrack("550e8400-e29b-41d4-a716-446655440002", "published"),
-  ];
-
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: () => ({
-        orderBy: async () => owned,
-      }),
-    }),
+    data: { user: { id: "user-1", role: "user" } },
   }));
 
   const response = await GET();
-  assert.equal(response.status, 200);
-
-  const body = (await response.json()) as {
-    tracks: unknown[];
-    quota: { count: number; limit: number | null; canCreate: boolean };
-  };
-  assert.deepEqual(body.tracks, owned);
-  assert.deepEqual(body.quota, { count: 2, limit: 3, canCreate: true });
+  assert.equal(response.status, 403);
 });
 
-test("GET /api/studio/tracks sets canCreate=false when non-admin Creator owns 3 tracks", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
-  }));
-
-  const owned = [
-    makeTrack("550e8400-e29b-41d4-a716-446655440001", "draft"),
-    makeTrack("550e8400-e29b-41d4-a716-446655440002", "published"),
-    makeTrack("550e8400-e29b-41d4-a716-446655440003", "published"),
-  ];
-
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: () => ({
-        orderBy: async () => owned,
-      }),
-    }),
-  }));
-
-  const response = await GET();
-  assert.equal(response.status, 200);
-
-  const body = (await response.json()) as {
-    tracks: unknown[];
-    quota: { count: number; limit: number | null; canCreate: boolean };
-  };
-  assert.deepEqual(body.quota, { count: 3, limit: 3, canCreate: false });
-});
-
-test("GET /api/studio/tracks exempts Admins from the 3-Track cap", async () => {
+test("GET /api/studio/tracks returns all tracks for Admin without quota", async () => {
   mock.method(auth, "getSession", async () => ({
     data: { user: { id: "admin-1", role: "admin" } },
   }));
 
-  const owned = [
+  const studioTracks = [
     makeTrack("550e8400-e29b-41d4-a716-446655440001", "published"),
-    makeTrack("550e8400-e29b-41d4-a716-446655440002", "published"),
-    makeTrack("550e8400-e29b-41d4-a716-446655440003", "draft"),
+    makeTrack("550e8400-e29b-41d4-a716-446655440002", "draft"),
+    makeTrack("550e8400-e29b-41d4-a716-446655440003", "published"),
     makeTrack("550e8400-e29b-41d4-a716-446655440004", "published"),
   ];
 
   mock.method(db, "select", () => ({
     from: () => ({
-      where: () => ({
-        orderBy: async () => owned,
-      }),
+      orderBy: async () => studioTracks,
     }),
   }));
 
@@ -124,23 +73,22 @@ test("GET /api/studio/tracks exempts Admins from the 3-Track cap", async () => {
 
   const body = (await response.json()) as {
     tracks: unknown[];
-    quota: { count: number; limit: number | null; canCreate: boolean };
+    quota?: unknown;
   };
-  assert.deepEqual(body.quota, { count: 4, limit: null, canCreate: true });
+  assert.deepEqual(body.tracks, studioTracks);
+  assert.equal("quota" in body, false);
 });
 
 test("GET /api/studio/tracks returns 500 when query fails", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   mock.method(db, "select", () => ({
     from: () => ({
-      where: () => ({
-        orderBy: async () => {
-          throw new Error("DB failure");
-        },
-      }),
+      orderBy: async () => {
+        throw new Error("DB failure");
+      },
     }),
   }));
 

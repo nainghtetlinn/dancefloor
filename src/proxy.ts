@@ -10,7 +10,6 @@ const neonAuthMiddleware = auth.middleware({
     "/pose-test",
     "/api/tracks",
     "/api/studio",
-    "/api/admin",
   ],
 });
 

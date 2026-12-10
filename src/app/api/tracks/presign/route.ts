@@ -1,14 +1,7 @@
-import { count, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { tracks } from "@/db/schema";
+import { isAdminUser } from "@/lib/auth/admin";
 import { auth } from "@/lib/auth/server";
 import { storage } from "@/lib/storage";
-import {
-  CREATOR_TRACK_LIMIT,
-  isAdminUser,
-  TRACK_LIMIT_REACHED_MESSAGE,
-} from "@/lib/track-quota";
 import { presignTrackUploadSchema } from "@/schemas/track";
 
 function sanitizeAudioExtension(fileName: string): string {
@@ -22,6 +15,9 @@ export async function POST(request: Request) {
     const { data: session } = await auth.getSession();
     if (!session?.user) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!isAdminUser(session.user)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const body = await request.json().catch(() => null);
@@ -42,20 +38,6 @@ export async function POST(request: Request) {
         { error: "Audio content type must be an audio/* MIME type" },
         { status: 400 },
       );
-    }
-
-    if (!isAdminUser(session.user)) {
-      const [row] = await db
-        .select({ count: count() })
-        .from(tracks)
-        .where(eq(tracks.createdBy, session.user.id));
-
-      if ((row?.count ?? 0) >= CREATOR_TRACK_LIMIT) {
-        return Response.json(
-          { error: TRACK_LIMIT_REACHED_MESSAGE },
-          { status: 403 },
-        );
-      }
     }
 
     const trackId = crypto.randomUUID();

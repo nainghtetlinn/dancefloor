@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, before, mock } from "node:test";
 import type { SQL } from "drizzle-orm";
-import {
-  getTableConfig,
-  PgDialect,
-  type PgTable,
-  QueryBuilder,
-} from "drizzle-orm/pg-core";
+import { getTableConfig, PgDialect, type PgTable } from "drizzle-orm/pg-core";
 
 let db: typeof import("@/db")["db"];
 let auth: typeof import("@/lib/auth/server")["auth"];
@@ -55,7 +50,6 @@ function makeDbTrackRow(
     keyPosesCount: number;
     audioUrl: string;
     choreographyUrl: string;
-    createdBy: string;
     createdAt: Date;
   }> = {},
 ) {
@@ -70,7 +64,6 @@ function makeDbTrackRow(
     audioUrl: overrides.audioUrl ?? VALID_TRACK_PAYLOAD.audioUrl,
     choreographyUrl:
       overrides.choreographyUrl ?? VALID_TRACK_PAYLOAD.choreographyUrl,
-    createdBy: overrides.createdBy ?? "creator-1",
     createdAt: overrides.createdAt ?? new Date("2026-12-01T00:00:00.000Z"),
   };
 }
@@ -142,14 +135,8 @@ function matchesPublicTracksPredicate(
 function mockPublicTracksDb(
   allTracks: readonly ReturnType<typeof makeDbTrackRow>[],
   options: {
-    users?: Array<{ id: string; name: string | null }>;
-    onUserQuery?: (params: {
-      tableConfig: { name: string; schema: string | undefined };
-      fields: Record<string, unknown>;
-      whereParams: unknown[];
-    }) => void;
     onTracksQuery?: (fields: Record<string, unknown>) => void;
-    failUserLookup?: boolean;
+    onAnyTableQuery?: (table: { name: string; schema?: string }) => void;
   } = {},
 ) {
   const sorted = [...allTracks].sort((a, b) => {
@@ -164,21 +151,10 @@ function mockPublicTracksDb(
     return {
       from: (table: PgTable) => {
         const config = getTableConfig(table);
-        if (config.schema === "neon_auth" && config.name === "user") {
-          return {
-            where: async (whereSql: SQL) => {
-              options.onUserQuery?.({
-                tableConfig: { name: config.name, schema: config.schema },
-                fields,
-                whereParams: sqlDialect.sqlToQuery(whereSql).params,
-              });
-              if (options.failUserLookup) {
-                throw new Error("neon_auth schema unavailable");
-              }
-              return options.users ?? [];
-            },
-          };
-        }
+        options.onAnyTableQuery?.({
+          name: config.name,
+          schema: config.schema,
+        });
 
         if (!isCountQuery) {
           options.onTracksQuery?.(fields);
@@ -196,9 +172,18 @@ function mockPublicTracksDb(
             if (isCountQuery) {
               return [{ count: matched.length }];
             }
-            return limitCount !== undefined
-              ? matched.slice(offsetCount, offsetCount + limitCount)
-              : matched.slice(offsetCount);
+            const pageRows =
+              limitCount !== undefined
+                ? matched.slice(offsetCount, offsetCount + limitCount)
+                : matched.slice(offsetCount);
+            return pageRows.map((row) =>
+              Object.fromEntries(
+                Object.keys(fields).map((key) => [
+                  key,
+                  row[key as keyof typeof row],
+                ]),
+              ),
+            );
           };
 
           const chain = {
@@ -244,10 +229,9 @@ test("GET /api/tracks returns 400 for invalid page query parameters", async () =
   }
 });
 
-test("GET /api/tracks returns published tracks with resolved creatorName and omits email, createdBy, and createdAt", async () => {
+test("GET /api/tracks returns published tracks without querying neon_auth.user or exposing creatorName, email, createdBy, or createdAt", async () => {
   const trackRows = [
     makeDbTrackRow({
-      createdBy: "creator-1",
       createdAt: new Date("2026-12-04T00:00:00.000Z"),
     }),
     makeDbTrackRow({
@@ -259,55 +243,19 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
       keyPosesCount: 16,
       audioUrl: "https://cdn.example.com/solar-pulse.mp3",
       choreographyUrl: "https://cdn.example.com/solar-pulse.json",
-      createdBy: "creator-2",
       createdAt: new Date("2026-12-03T00:00:00.000Z"),
-    }),
-    makeDbTrackRow({
-      id: "550e8400-e29b-41d4-a716-446655440002",
-      title: "Ghost Step",
-      artist: "Shadow",
-      description: "Mystery groove",
-      duration: 145,
-      keyPosesCount: 12,
-      audioUrl: "https://cdn.example.com/ghost-step.mp3",
-      choreographyUrl: "https://cdn.example.com/ghost-step.json",
-      createdBy: "creator-missing",
-      createdAt: new Date("2026-12-02T00:00:00.000Z"),
-    }),
-    makeDbTrackRow({
-      id: "550e8400-e29b-41d4-a716-446655440003",
-      title: "Echo Wave",
-      artist: "Synth Runner",
-      description: "Second track by creator-1",
-      duration: 200,
-      keyPosesCount: 20,
-      audioUrl: "https://cdn.example.com/echo-wave.mp3",
-      choreographyUrl: "https://cdn.example.com/echo-wave.json",
-      createdBy: "creator-1",
-      createdAt: new Date("2026-12-01T00:00:00.000Z"),
     }),
   ];
 
-  let userQueryTableConfig: {
-    name: string;
-    schema: string | undefined;
-  } | null = null;
-  let userSelectFields: Record<string, unknown> | null = null;
-  let userWhereParams: unknown[] | null = null;
+  const queriedTables: Array<{ name: string; schema?: string }> = [];
   let tracksSelectFields: Record<string, unknown> | null = null;
 
   mockPublicTracksDb(trackRows, {
-    users: [
-      { id: "creator-1", name: "  Ada Lovelace  " },
-      { id: "creator-2", name: "   " },
-    ],
+    onAnyTableQuery: (table) => {
+      queriedTables.push(table);
+    },
     onTracksQuery: (fields) => {
       tracksSelectFields = fields;
-    },
-    onUserQuery: ({ tableConfig, fields, whereParams }) => {
-      userQueryTableConfig = tableConfig;
-      userSelectFields = fields;
-      userWhereParams = whereParams;
     },
   });
 
@@ -316,18 +264,11 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
 
   assert.ok(tracksSelectFields);
   assert.equal("createdAt" in tracksSelectFields, false);
-  assert.deepEqual(userQueryTableConfig, {
-    schema: "neon_auth",
-    name: "user",
-  });
-  assert.ok(userSelectFields);
-  assert.equal("email" in userSelectFields, false);
-  assert.equal("name" in userSelectFields, true);
-  assert.deepEqual(userWhereParams, [
-    "creator-1",
-    "creator-2",
-    "creator-missing",
-  ]);
+  assert.equal("createdBy" in tracksSelectFields, false);
+  assert.equal(
+    queriedTables.some((table) => table.schema === "neon_auth"),
+    false,
+  );
 
   const body = (await response.json()) as {
     tracks: Array<Record<string, unknown>>;
@@ -339,10 +280,9 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
   };
   assert.equal(body.page, 1);
   assert.equal(body.pageSize, 12);
-  assert.equal(body.total, 4);
-  assert.equal(body.overallTotal, 4);
+  assert.equal(body.total, 2);
+  assert.equal(body.overallTotal, 2);
   assert.equal(body.totalPages, 1);
-  assert.equal(body.tracks.length, 4);
   assert.deepEqual(body.tracks[0], {
     id: VALID_TRACK_PAYLOAD.id,
     title: VALID_TRACK_PAYLOAD.title,
@@ -352,31 +292,21 @@ test("GET /api/tracks returns published tracks with resolved creatorName and omi
     keyPosesCount: VALID_TRACK_PAYLOAD.keyPosesCount,
     audioUrl: VALID_TRACK_PAYLOAD.audioUrl,
     choreographyUrl: VALID_TRACK_PAYLOAD.choreographyUrl,
-    creatorName: "Ada Lovelace",
   });
-  assert.equal(body.tracks[1]?.creatorName, null);
-  assert.equal(body.tracks[2]?.creatorName, null);
-  assert.equal(body.tracks[3]?.creatorName, "Ada Lovelace");
 
   for (const track of body.tracks) {
+    assert.equal("creatorName" in track, false);
     assert.equal("email" in track, false);
     assert.equal("createdBy" in track, false);
     assert.equal("createdAt" in track, false);
   }
 });
 
-test("GET /api/tracks skips neon_auth.user lookup when zero tracks are returned", async () => {
-  let userLookupCount = 0;
-
-  mockPublicTracksDb([], {
-    onUserQuery: () => {
-      userLookupCount += 1;
-    },
-  });
+test("GET /api/tracks returns empty array and zero totals when no published tracks exist", async () => {
+  mockPublicTracksDb([]);
 
   const response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(response.status, 200);
-  assert.equal(userLookupCount, 0);
 
   const body = (await response.json()) as {
     tracks: unknown[];
@@ -401,18 +331,11 @@ test("GET /api/tracks paginates 12 tracks per page newest-first and returns empt
     return makeDbTrackRow({
       id: `550e8400-e29b-41d4-a716-44665544${idNum}`,
       title: `Track ${index + 1}`,
-      createdBy: "creator-1",
       createdAt: new Date(baseTime + index * 60_000),
     });
   });
 
-  let userLookupCount = 0;
-  mockPublicTracksDb(trackRows, {
-    users: [{ id: "creator-1", name: "Ada" }],
-    onUserQuery: () => {
-      userLookupCount += 1;
-    },
-  });
+  mockPublicTracksDb(trackRows);
 
   const page1Response = await GET(new Request("http://localhost/api/tracks"));
   assert.equal(page1Response.status, 200);
@@ -435,7 +358,6 @@ test("GET /api/tracks paginates 12 tracks per page newest-first and returns empt
     page1Body.tracks[11]?.id,
     "550e8400-e29b-41d4-a716-446655440004",
   );
-  assert.equal(userLookupCount, 1);
 
   const page2Response = await GET(
     new Request("http://localhost/api/tracks?page=2"),
@@ -453,7 +375,6 @@ test("GET /api/tracks paginates 12 tracks per page newest-first and returns empt
       "550e8400-e29b-41d4-a716-446655440001",
     ],
   );
-  assert.equal(userLookupCount, 2);
 
   const outOfRangeResponse = await GET(
     new Request("http://localhost/api/tracks?page=5"),
@@ -466,7 +387,6 @@ test("GET /api/tracks paginates 12 tracks per page newest-first and returns empt
   assert.equal(outOfRangeBody.overallTotal, 15);
   assert.equal(outOfRangeBody.totalPages, 2);
   assert.deepEqual(outOfRangeBody.tracks, []);
-  assert.equal(userLookupCount, 2);
 });
 
 test("GET /api/tracks filters published tracks case-insensitively by title and artist with escaped wildcards and returns overallTotal", async () => {
@@ -477,7 +397,6 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       artist: "Laser Fox",
       description: "Published title match",
       status: "published",
-      createdBy: "creator-1",
       createdAt: new Date("2026-12-04T00:00:00.000Z"),
     }),
     makeDbTrackRow({
@@ -486,7 +405,6 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       artist: "100% Neon_Drop\\v1",
       description: "Draft should stay hidden",
       status: "draft",
-      createdBy: "creator-1",
       createdAt: new Date("2026-12-03T00:00:00.000Z"),
     }),
     makeDbTrackRow({
@@ -495,7 +413,6 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       artist: "Wildcard Trap",
       description: "100% Neon_Drop\\v1 in description must not match",
       status: "published",
-      createdBy: "creator-1",
       createdAt: new Date("2026-12-02T00:00:00.000Z"),
     }),
     makeDbTrackRow({
@@ -504,22 +421,11 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
       artist: "DJ 100% NEON_DROP\\v1",
       description: "Published artist match",
       status: "published",
-      createdBy: "creator-2",
       createdAt: new Date("2026-12-01T00:00:00.000Z"),
     }),
   ];
 
-  let userLookupCount = 0;
-
-  mockPublicTracksDb(allTracks, {
-    users: [
-      { id: "creator-1", name: "Ada" },
-      { id: "creator-2", name: "Grace" },
-    ],
-    onUserQuery: () => {
-      userLookupCount += 1;
-    },
-  });
+  mockPublicTracksDb(allTracks);
 
   const searchResponse = await GET(
     new Request("http://localhost/api/tracks?q=%20100%25%20neon_drop%5Cv1%20"),
@@ -527,7 +433,7 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
   assert.equal(searchResponse.status, 200);
 
   const searchBody = (await searchResponse.json()) as {
-    tracks: Array<{ id: string; creatorName: string | null }>;
+    tracks: Array<{ id: string }>;
     page: number;
     pageSize: number;
     total: number;
@@ -546,7 +452,6 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
   assert.equal(searchBody.total, 2);
   assert.equal(searchBody.overallTotal, 3);
   assert.equal(searchBody.totalPages, 1);
-  assert.equal(userLookupCount, 1);
 
   const noMatchResponse = await GET(
     new Request("http://localhost/api/tracks?q=nonexistent-choreo"),
@@ -557,35 +462,6 @@ test("GET /api/tracks filters published tracks case-insensitively by title and a
   assert.equal(noMatchBody.total, 0);
   assert.equal(noMatchBody.overallTotal, 3);
   assert.equal(noMatchBody.totalPages, 0);
-  assert.equal(userLookupCount, 1);
-});
-
-test("GET /api/tracks degrades to creatorName null when neon_auth.user lookup fails", async () => {
-  const trackRow = makeDbTrackRow({ createdBy: "creator-1" });
-
-  mockPublicTracksDb([trackRow], { failUserLookup: true });
-
-  const response = await GET(new Request("http://localhost/api/tracks"));
-  assert.equal(response.status, 200);
-
-  const body = (await response.json()) as {
-    tracks: Array<Record<string, unknown>>;
-    overallTotal: number;
-  };
-  assert.equal(body.overallTotal, 1);
-  assert.deepEqual(body.tracks, [
-    {
-      id: VALID_TRACK_PAYLOAD.id,
-      title: VALID_TRACK_PAYLOAD.title,
-      artist: VALID_TRACK_PAYLOAD.artist,
-      description: VALID_TRACK_PAYLOAD.description,
-      duration: VALID_TRACK_PAYLOAD.duration,
-      keyPosesCount: VALID_TRACK_PAYLOAD.keyPosesCount,
-      audioUrl: VALID_TRACK_PAYLOAD.audioUrl,
-      choreographyUrl: VALID_TRACK_PAYLOAD.choreographyUrl,
-      creatorName: null,
-    },
-  ]);
 });
 
 test("GET /api/tracks returns 500 when query fails", async () => {
@@ -623,9 +499,35 @@ test("POST /api/tracks returns 401 when unauthenticated", async () => {
   assert.equal(response.status, 401);
 });
 
+test("POST /api/tracks returns 403 when requester is not an Admin", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "user-1", role: "user" } },
+  }));
+
+  let dbInsertCalled = false;
+  mock.method(db, "insert", () => {
+    dbInsertCalled = true;
+    return {
+      values: () => ({
+        returning: async () => [],
+      }),
+    };
+  });
+
+  const request = new Request("http://localhost/api/tracks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(VALID_TRACK_PAYLOAD),
+  });
+
+  const response = await POST(request);
+  assert.equal(response.status, 403);
+  assert.equal(dbInsertCalled, false);
+});
+
 test("POST /api/tracks returns 400 for invalid payload", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const request = new Request("http://localhost/api/tracks", {
@@ -645,66 +547,7 @@ test("POST /api/tracks returns 400 for invalid payload", async () => {
   assert.ok(body.details.id);
 });
 
-test("POST /api/tracks inserts track atomically for non-admin Creator under 3-Track limit and returns 201", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1", role: "user" } },
-  }));
-
-  let builtQuery: unknown;
-  mock.method(db, "insert", () => ({
-    select: (builder: (qb: QueryBuilder) => unknown) => {
-      builtQuery = builder(new QueryBuilder());
-      return {
-        returning: async () => [
-          { ...VALID_TRACK_PAYLOAD, createdBy: "creator-1" },
-        ],
-      };
-    },
-  }));
-
-  const request = new Request("http://localhost/api/tracks", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(VALID_TRACK_PAYLOAD),
-  });
-
-  const response = await POST(request);
-  assert.equal(response.status, 201);
-  assert.ok(builtQuery);
-
-  const body = (await response.json()) as { track: Record<string, unknown> };
-  assert.equal(body.track.id, VALID_TRACK_PAYLOAD.id);
-  assert.equal(body.track.createdBy, "creator-1");
-});
-
-test("POST /api/tracks returns 403 when non-admin Creator is at 3-Track limit", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1", role: "user" } },
-  }));
-
-  mock.method(db, "insert", () => ({
-    select: (builder: (qb: QueryBuilder) => unknown) => {
-      builder(new QueryBuilder());
-      return {
-        returning: async () => [],
-      };
-    },
-  }));
-
-  const request = new Request("http://localhost/api/tracks", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(VALID_TRACK_PAYLOAD),
-  });
-
-  const response = await POST(request);
-  assert.equal(response.status, 403);
-
-  const body = (await response.json()) as { error: string };
-  assert.match(body.error, /limit/i);
-});
-
-test("POST /api/tracks exempts Admins from the 3-Track limit and returns 201", async () => {
+test("POST /api/tracks inserts track for Admin without quota limits and records createdBy audit metadata", async () => {
   mock.method(auth, "getSession", async () => ({
     data: { user: { id: "admin-1", role: "admin" } },
   }));

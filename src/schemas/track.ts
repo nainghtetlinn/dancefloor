@@ -65,9 +65,7 @@ const positiveIntQueryParamSchema = z.preprocess((value) => {
   return Number.NaN;
 }, z.number().int().positive().max(Number.MAX_SAFE_INTEGER));
 
-export const browseTrackSchema = publishedTrackSchema.extend({
-  creatorName: z.string().nullable(),
-});
+export const browseTrackSchema = publishedTrackSchema;
 
 export const browseTracksQuerySchema = z.object({
   page: positiveIntQueryParamSchema,
@@ -92,49 +90,12 @@ export const studioTrackSchema = publishedTrackSchema.extend({
   status: z.enum(trackStatusEnum.enumValues),
 });
 
-export const adminTrackCreatorSchema = z.object({
-  id: z.string(),
-  name: z.string().nullable(),
-  email: z.string().nullable(),
-});
-
-export const adminTrackSchema = studioTrackSchema.extend({
-  createdBy: z.string(),
-  createdAt: z.string(),
-  creator: adminTrackCreatorSchema,
-});
-
-export const ADMIN_TRACKS_PAGE_SIZE = 12;
-
-export const adminTrackStatusFilterSchema = z.enum([
-  "all",
-  ...trackStatusEnum.enumValues,
-]);
-
-export const adminTracksQuerySchema = z.object({
-  page: positiveIntQueryParamSchema,
-  status: adminTrackStatusFilterSchema.default("all"),
-  q: z.string().trim().default(""),
-});
-
-export const adminTracksResponseSchema = z.object({
-  tracks: z.array(adminTrackSchema),
-  ...paginatedTracksResponseFields,
-});
-
 export const updateTrackStatusSchema = z.object({
   status: z.enum(trackStatusEnum.enumValues),
 });
 
-export const trackQuotaSchema = z.object({
-  count: z.number().int().nonnegative(),
-  limit: z.number().int().positive().nullable(),
-  canCreate: z.boolean(),
-});
-
 export const studioTracksResponseSchema = z.object({
   tracks: z.array(studioTrackSchema),
-  quota: trackQuotaSchema,
 });
 
 export type PublishTrackInput = z.infer<typeof publishTrackSchema>;
@@ -148,13 +109,5 @@ export type BrowseTrack = z.infer<typeof browseTrackSchema>;
 export type BrowseTracksQuery = z.infer<typeof browseTracksQuerySchema>;
 export type BrowseTracksResponse = z.infer<typeof browseTracksResponseSchema>;
 export type StudioTrack = z.infer<typeof studioTrackSchema>;
-export type AdminTrackCreator = z.infer<typeof adminTrackCreatorSchema>;
-export type AdminTrack = z.infer<typeof adminTrackSchema>;
-export type AdminTrackStatusFilter = z.infer<
-  typeof adminTrackStatusFilterSchema
->;
-export type AdminTracksQuery = z.infer<typeof adminTracksQuerySchema>;
-export type AdminTracksResponse = z.infer<typeof adminTracksResponseSchema>;
 export type UpdateTrackStatusInput = z.infer<typeof updateTrackStatusSchema>;
-export type TrackQuota = z.infer<typeof trackQuotaSchema>;
 export type StudioTracksResponse = z.infer<typeof studioTracksResponseSchema>;

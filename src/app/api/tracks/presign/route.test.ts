@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test, { afterEach, before, mock } from "node:test";
 
-let db: typeof import("@/db")["db"];
 let auth: typeof import("@/lib/auth/server")["auth"];
 let storage: typeof import("@/lib/storage")["storage"];
 let POST: typeof import("./route")["POST"];
@@ -17,7 +16,6 @@ before(async () => {
   process.env.AWS_REGION ??= "us-east-2";
   process.env.NEON_STORAGE_BUCKET ??= "dancefloor-test";
 
-  ({ db } = await import("@/db"));
   ({ auth } = await import("@/lib/auth/server"));
   ({ storage } = await import("@/lib/storage"));
   ({ POST } = await import("./route"));
@@ -34,7 +32,7 @@ test("POST /api/tracks/presign returns 401 when unauthenticated", async () => {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      audioFileName: "song.mp3",
+      audioFileName: "track.mp3",
       audioContentType: "audio/mpeg",
     }),
   });
@@ -43,9 +41,37 @@ test("POST /api/tracks/presign returns 401 when unauthenticated", async () => {
   assert.equal(response.status, 401);
 });
 
+test("POST /api/tracks/presign returns 403 when requester is not an Admin", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "user-1", role: "user" } },
+  }));
+
+  let presignCalled = false;
+  mock.method(storage, "createPresignedPutUrl", async () => {
+    presignCalled = true;
+    return {
+      uploadUrl: "https://storage.example.com/upload",
+      publicUrl: "https://storage.example.com/public",
+    };
+  });
+
+  const request = new Request("http://localhost/api/tracks/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      audioFileName: "track.mp3",
+      audioContentType: "audio/mpeg",
+    }),
+  });
+
+  const response = await POST(request);
+  assert.equal(response.status, 403);
+  assert.equal(presignCalled, false);
+});
+
 test("POST /api/tracks/presign returns 400 for invalid payload", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const request = new Request("http://localhost/api/tracks/presign", {
@@ -63,7 +89,7 @@ test("POST /api/tracks/presign returns 400 for invalid payload", async () => {
 
 test("POST /api/tracks/presign rejects non-audio MIME types", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const request = new Request("http://localhost/api/tracks/presign", {
@@ -82,14 +108,9 @@ test("POST /api/tracks/presign rejects non-audio MIME types", async () => {
   assert.equal(body.error, "Audio content type must be an audio/* MIME type");
 });
 
-test("POST /api/tracks/presign returns presigned URLs for non-admin Creator with 2 owned Tracks", async () => {
+test("POST /api/tracks/presign returns presigned URLs for Admin without quota limits", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1", role: "user" } },
-  }));
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: async () => [{ count: 2 }],
-    }),
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const request = new Request("http://localhost/api/tracks/presign", {
@@ -121,60 +142,4 @@ test("POST /api/tracks/presign returns presigned URLs for non-admin Creator with
   );
   assert.ok(body.audio.uploadUrl.startsWith("https://"));
   assert.ok(body.choreography.uploadUrl.startsWith("https://"));
-});
-
-test("POST /api/tracks/presign returns 403 before presigning when non-admin Creator owns 3 Tracks", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1", role: "user" } },
-  }));
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: async () => [{ count: 3 }],
-    }),
-  }));
-
-  let presignCalled = false;
-  mock.method(storage, "createPresignedPutUrl", async () => {
-    presignCalled = true;
-    return {
-      uploadUrl: "https://storage.example.com/upload",
-      publicUrl: "https://storage.example.com/public",
-    };
-  });
-
-  const request = new Request("http://localhost/api/tracks/presign", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      audioFileName: "song.mp3",
-      audioContentType: "audio/mpeg",
-    }),
-  });
-
-  const response = await POST(request);
-  assert.equal(response.status, 403);
-  assert.equal(presignCalled, false);
-});
-
-test("POST /api/tracks/presign exempts Admins from the 3-Track limit", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "admin-1", role: "admin" } },
-  }));
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: async () => [{ count: 5 }],
-    }),
-  }));
-
-  const request = new Request("http://localhost/api/tracks/presign", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      audioFileName: "admin-track.mp3",
-      audioContentType: "audio/mpeg",
-    }),
-  });
-
-  const response = await POST(request);
-  assert.equal(response.status, 200);
 });

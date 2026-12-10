@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   buildBrowseTracksUrl,
   clampBrowseTracksPage,
-  formatCreatorName,
   getPaginationItems,
   normalizeBrowseTracksQuery,
   parseBrowseTracksSearchParams,
@@ -135,12 +134,4 @@ test("getPaginationItems handles small counts and inserts ellipses without hidin
   ]);
   assert.deepEqual(getPaginationItems(10, 10), [1, "ellipsis", 9, 10]);
   assert.deepEqual(getPaginationItems(99, 10), [1, "ellipsis", 9, 10]);
-});
-
-test("formatCreatorName returns trimmed display name or Unknown Creator fallback", () => {
-  assert.equal(formatCreatorName("  Ada Lovelace  "), "Ada Lovelace");
-  assert.equal(formatCreatorName(null), "Unknown Creator");
-  assert.equal(formatCreatorName(undefined), "Unknown Creator");
-  assert.equal(formatCreatorName(""), "Unknown Creator");
-  assert.equal(formatCreatorName("   \t\n  "), "Unknown Creator");
 });

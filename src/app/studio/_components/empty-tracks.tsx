@@ -2,7 +2,7 @@ import { Disc3, Plus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
-export const EmptyTracks = ({ canCreate }: { canCreate: boolean }) => {
+export const EmptyTracks = () => {
   return (
     <div className="mx-auto flex max-w-sm flex-col items-center py-16 text-center">
       <Disc3 aria-hidden="true" className="mb-3 size-8 text-muted-foreground" />
@@ -11,16 +11,14 @@ export const EmptyTracks = ({ canCreate }: { canCreate: boolean }) => {
         Create your first Track to record choreography and publish it to the
         floor.
       </p>
-      {canCreate && (
-        <Button
-          nativeButton={false}
-          render={<Link href="/studio/create" />}
-          className="mt-5"
-        >
-          <Plus data-icon="inline-start" className="size-4" />
-          Create Track
-        </Button>
-      )}
+      <Button
+        nativeButton={false}
+        render={<Link href="/studio/create" />}
+        className="mt-5"
+      >
+        <Plus data-icon="inline-start" className="size-4" />
+        Create Track
+      </Button>
     </div>
   );
 };

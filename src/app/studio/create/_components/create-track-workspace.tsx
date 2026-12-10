@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { useWebcamStore } from "@/stores/useWebcamStore";
-import { useFetchStudioTracks } from "../../_hooks/use-fetch-studio-tracks";
 import { useAudioStore } from "../_lib/useAudioStore";
 import { useEditingStore } from "../_lib/useEditingStore";
 import { useRecordingStore } from "../_lib/useRecordingStore";
@@ -10,7 +9,6 @@ import { AudioUploadCard } from "./audio-upload-card";
 import { Editor } from "./editor";
 import { Preview } from "./preview";
 import { Recorder } from "./recorder";
-import { LimitReached, LoadingStudio, LoadingStudioError } from "./ui";
 import { Waveform } from "./waveform";
 
 function resetCreateTrackState() {
@@ -25,22 +23,12 @@ export function CreateTrackWorkspace() {
   const recordedTake = useRecordingStore((s) => s.take);
   const stage = useRecordingStore((s) => s.stage);
 
-  const { data, isLoading, isError, refetch } = useFetchStudioTracks();
-
   useEffect(() => {
     resetCreateTrackState();
     return () => {
       resetCreateTrackState();
     };
   }, []);
-
-  if (isLoading) return <LoadingStudio />;
-
-  if (isError) return <LoadingStudioError refetch={refetch} />;
-
-  const quota = data?.quota;
-  if (quota && !quota.canCreate && quota.limit !== null)
-    return <LimitReached count={quota.count} limit={quota.limit} />;
 
   if (!audio) {
     return (
