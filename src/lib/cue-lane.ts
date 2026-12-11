@@ -22,23 +22,26 @@ const TORSO_EDGE_PAIRS: readonly [number, number][] = [
 ];
 
 const JOINT_RADII: Record<number, number> = {
-  5: 2.2, // Left Shoulder
-  6: 2.2, // Right Shoulder
-  7: 1.7, // Left Elbow
-  8: 1.7, // Right Elbow
-  9: 1.35, // Left Wrist
-  10: 1.35, // Right Wrist
-  11: 2.5, // Left Hip
-  12: 2.5, // Right Hip
-  13: 1.9, // Left Knee
-  14: 1.9, // Right Knee
-  15: 1.35, // Left Ankle
-  16: 1.35, // Right Ankle
+  5: 1.4, // Left Shoulder
+  6: 1.4, // Right Shoulder
+  7: 1.1, // Left Elbow
+  8: 1.1, // Right Elbow
+  9: 0.82, // Left Wrist
+  10: 0.82, // Right Wrist
+  11: 1.65, // Left Hip
+  12: 1.65, // Right Hip
+  13: 1.2, // Left Knee
+  14: 1.2, // Right Knee
+  15: 0.85, // Left Ankle
+  16: 0.85, // Right Ankle
 };
 
-const LIMB_CHAINS: readonly (readonly [number, number, number])[] = [
+const LEG_CHAINS: readonly (readonly [number, number, number])[] = [
   [11, 13, 15], // Left Leg
   [12, 14, 16], // Right Leg
+];
+
+const ARM_CHAINS: readonly (readonly [number, number, number])[] = [
   [5, 7, 9], // Left Arm
   [6, 8, 10], // Right Arm
 ];
@@ -46,12 +49,16 @@ const LIMB_CHAINS: readonly (readonly [number, number, number])[] = [
 const REFERENCE_TORSO_HEIGHT = 16;
 const REFERENCE_SHOULDER_WIDTH = 11;
 const MIN_BODY_SCALE = 0.75;
-const MAX_BODY_SCALE = 1.35;
+const MAX_BODY_SCALE = 1.3;
+const TORSO_EXPAND_BASE_WIDTH = 2.6;
+const WAIST_TAPER_RATIO = 0.16;
+const BASE_HEAD_RADIUS = 3.2;
+const MIN_HEAD_RADIUS = 2.6;
+const MAX_HEAD_RADIUS = 3.9;
 
 export const CUE_TOTAL_DURATION_SEC = KEY_POSE_LEAD_IN_SEC + KEY_POSE_EXIT_SEC;
 export const CUE_TOTAL_DURATION_MS = CUE_TOTAL_DURATION_SEC * 1000;
 export const CUE_ARRIVAL_OFFSET = KEY_POSE_LEAD_IN_SEC / CUE_TOTAL_DURATION_SEC;
-export const CUE_ENTER_END_OFFSET = 0.22 * CUE_ARRIVAL_OFFSET;
 export const CUE_DRIFT_THRESHOLD_MS = 32;
 
 export interface CueSkeletonHead {
@@ -74,9 +81,14 @@ export interface CueSkeletonSegment {
   y2: number;
 }
 
+export interface CueSkeletonPath {
+  d: string;
+  expandWidth?: number;
+}
+
 export interface CueSkeletonBodyLayer {
-  outlinePaths: string[];
-  fillPaths: string[];
+  outlinePaths: CueSkeletonPath[];
+  fillPaths: CueSkeletonPath[];
 }
 
 export interface CueSkeletonProjection {
@@ -85,6 +97,7 @@ export interface CueSkeletonProjection {
   aspectRatio: number;
   viewBox: string;
   head: CueSkeletonHead | null;
+  headRadius: number;
   joints: CueSkeletonJoint[];
   segments: CueSkeletonSegment[];
   bodyLayers: CueSkeletonBodyLayer[];
@@ -92,13 +105,14 @@ export interface CueSkeletonProjection {
 
 function isVisibleKeypoint(
   point: Keypoints[number] | undefined,
+  threshold: number = CUE_POSE_THRESHOLD,
 ): point is [number, number, number] {
   return (
     point !== undefined &&
     Number.isFinite(point[0]) &&
     Number.isFinite(point[1]) &&
     Number.isFinite(point[2]) &&
-    point[2] >= CUE_POSE_THRESHOLD
+    point[2] >= threshold
   );
 }
 
@@ -226,40 +240,156 @@ function computeBodyScale(
   return Math.max(MIN_BODY_SCALE, Math.min(MAX_BODY_SCALE, rawScale));
 }
 
+function buildCurvedTorsoPath(
+  jointMap: ReadonlyMap<number, CueSkeletonJoint>,
+  scale: number,
+): { paths: CueSkeletonPath[]; anchoredJoints: Set<number> } {
+  const anchoredJoints = new Set<number>();
+  const ls = jointMap.get(5);
+  const rs = jointMap.get(6);
+  const rh = jointMap.get(12);
+  const lh = jointMap.get(11);
+  const expandWidth = roundViewBoxDimension(TORSO_EXPAND_BASE_WIDTH * scale);
+
+  if (ls && rs && rh && lh) {
+    for (const idx of TORSO_CONTOUR_INDICES) {
+      anchoredJoints.add(idx);
+    }
+
+    const smx = (ls.cx + rs.cx) * 0.5;
+    const smy = (ls.cy + rs.cy) * 0.5;
+    const hmx = (lh.cx + rh.cx) * 0.5;
+    const hmy = (lh.cy + rh.cy) * 0.5;
+    const axisX = hmx - smx;
+    const axisY = hmy - smy;
+    const axisLen = Math.hypot(axisX, axisY);
+
+    let useWaistCurve = false;
+    if (axisLen > 2) {
+      const px = -axisY / axisLen;
+      const py = axisX / axisLen;
+      const signedWidthS = (rs.cx - ls.cx) * px + (rs.cy - ls.cy) * py;
+      const signedWidthH = (rh.cx - lh.cx) * px + (rh.cy - lh.cy) * py;
+      useWaistCurve =
+        Math.abs(signedWidthS) > 3 * scale &&
+        Math.abs(signedWidthH) > 2 * scale &&
+        signedWidthS * signedWidthH > 0;
+    }
+
+    const fmt = (x: number, y: number) =>
+      `${roundViewBoxDimension(x)},${roundViewBoxDimension(y)}`;
+
+    if (useWaistCurve) {
+      const wcx = (smx + hmx) * 0.5;
+      const wcy = (smy + hmy) * 0.5;
+      const rwMidX = (rs.cx + rh.cx) * 0.5;
+      const rwMidY = (rs.cy + rh.cy) * 0.5;
+      const lwMidX = (ls.cx + lh.cx) * 0.5;
+      const lwMidY = (ls.cy + lh.cy) * 0.5;
+      const pull = 2 * WAIST_TAPER_RATIO;
+      const rwCtrlX = rwMidX + pull * (wcx - rwMidX);
+      const rwCtrlY = rwMidY + pull * (wcy - rwMidY);
+      const lwCtrlX = lwMidX + pull * (wcx - lwMidX);
+      const lwCtrlY = lwMidY + pull * (wcy - lwMidY);
+
+      return {
+        paths: [
+          {
+            d: `M${fmt(ls.cx, ls.cy)} L${fmt(rs.cx, rs.cy)} Q${fmt(rwCtrlX, rwCtrlY)} ${fmt(rh.cx, rh.cy)} L${fmt(lh.cx, lh.cy)} Q${fmt(lwCtrlX, lwCtrlY)} ${fmt(ls.cx, ls.cy)} Z`,
+            expandWidth,
+          },
+        ],
+        anchoredJoints,
+      };
+    }
+
+    return {
+      paths: [
+        {
+          d: `M${fmt(ls.cx, ls.cy)} L${fmt(rs.cx, rs.cy)} L${fmt(rh.cx, rh.cy)} L${fmt(lh.cx, lh.cy)} Z`,
+          expandWidth,
+        },
+      ],
+      anchoredJoints,
+    };
+  }
+
+  const visibleTorso: CueSkeletonJoint[] = [];
+  for (const idx of TORSO_CONTOUR_INDICES) {
+    const joint = jointMap.get(idx);
+    if (joint) visibleTorso.push(joint);
+  }
+
+  if (visibleTorso.length === 3) {
+    for (const joint of visibleTorso) {
+      anchoredJoints.add(joint.index);
+    }
+    const polygonPoints = visibleTorso
+      .map(
+        (joint) =>
+          `${roundViewBoxDimension(joint.cx)},${roundViewBoxDimension(joint.cy)}`,
+      )
+      .join(" L");
+    return {
+      paths: [{ d: `M${polygonPoints} Z`, expandWidth }],
+      anchoredJoints,
+    };
+  }
+
+  const edgePaths: CueSkeletonPath[] = [];
+  for (const [from, to] of TORSO_EDGE_PAIRS) {
+    const a = jointMap.get(from);
+    const b = jointMap.get(to);
+    if (!a || !b) continue;
+    anchoredJoints.add(from);
+    anchoredJoints.add(to);
+    const ra = (JOINT_RADII[from] ?? 1.1) * scale;
+    const rb = (JOINT_RADII[to] ?? 1.1) * scale;
+    const d = buildTaperedCapsulePath(a.cx, a.cy, ra, b.cx, b.cy, rb);
+    if (d) edgePaths.push({ d });
+  }
+  return { paths: edgePaths, anchoredJoints };
+}
+
 function buildLimbLayer(
   jointMap: ReadonlyMap<number, CueSkeletonJoint>,
   torsoAnchoredJoints: ReadonlySet<number>,
   chain: readonly [number, number, number],
   scale: number,
+  openAtAnchoredRoot: boolean,
 ): CueSkeletonBodyLayer | null {
   const [rootIdx, midIdx, tipIdx] = chain;
   const root = jointMap.get(rootIdx);
   const mid = jointMap.get(midIdx);
   const tip = jointMap.get(tipIdx);
 
-  const outlinePaths: string[] = [];
-  const fillPaths: string[] = [];
+  const outlinePaths: CueSkeletonPath[] = [];
+  const fillPaths: CueSkeletonPath[] = [];
 
   const pushSegment = (
     a: CueSkeletonJoint,
     b: CueSkeletonJoint,
     openStart: boolean,
   ) => {
-    const ra = (JOINT_RADII[a.index] ?? 1.8) * scale;
-    const rb = (JOINT_RADII[b.index] ?? 1.4) * scale;
-    const fillPath = buildTaperedCapsulePath(a.cx, a.cy, ra, b.cx, b.cy, rb);
-    if (fillPath) fillPaths.push(fillPath);
+    const ra = (JOINT_RADII[a.index] ?? 1.0) * scale;
+    const rb = (JOINT_RADII[b.index] ?? 0.7) * scale;
+    const fillD = buildTaperedCapsulePath(a.cx, a.cy, ra, b.cx, b.cy, rb);
+    if (fillD) fillPaths.push({ d: fillD });
 
-    const outlinePath = openStart
+    const outlineD = openStart
       ? buildTaperedCapsulePath(a.cx, a.cy, ra, b.cx, b.cy, rb, true)
-      : fillPath;
-    if (outlinePath) outlinePaths.push(outlinePath);
+      : fillD;
+    if (outlineD) outlinePaths.push({ d: outlineD });
   };
 
   if (root && mid) {
-    pushSegment(root, mid, torsoAnchoredJoints.has(rootIdx));
+    pushSegment(
+      root,
+      mid,
+      openAtAnchoredRoot && torsoAnchoredJoints.has(rootIdx),
+    );
     if (tip) {
-      pushSegment(mid, tip, true);
+      pushSegment(mid, tip, openAtAnchoredRoot);
     }
   } else if (mid && tip) {
     pushSegment(mid, tip, false);
@@ -268,10 +398,13 @@ function buildLimbLayer(
   return fillPaths.length > 0 ? { outlinePaths, fillPaths } : null;
 }
 
-function buildHumanBodyLayers(
-  joints: readonly CueSkeletonJoint[],
-): CueSkeletonBodyLayer[] {
-  if (joints.length === 0) return [];
+function buildHumanBodyLayers(joints: readonly CueSkeletonJoint[]): {
+  bodyLayers: CueSkeletonBodyLayer[];
+  headRadius: number;
+} {
+  if (joints.length === 0) {
+    return { bodyLayers: [], headRadius: BASE_HEAD_RADIUS };
+  }
 
   const jointMap = new Map<number, CueSkeletonJoint>();
   for (const joint of joints) {
@@ -279,83 +412,84 @@ function buildHumanBodyLayers(
   }
 
   const scale = computeBodyScale(jointMap);
+  const headRadius = roundViewBoxDimension(
+    Math.max(
+      MIN_HEAD_RADIUS,
+      Math.min(MAX_HEAD_RADIUS, BASE_HEAD_RADIUS * scale),
+    ),
+  );
   const layers: CueSkeletonBodyLayer[] = [];
-  const torsoAnchoredJoints = new Set<number>();
 
-  const visibleTorso: CueSkeletonJoint[] = [];
-  for (const idx of TORSO_CONTOUR_INDICES) {
-    const joint = jointMap.get(idx);
-    if (joint) visibleTorso.push(joint);
-  }
+  const { paths: torsoPaths, anchoredJoints: torsoAnchoredJoints } =
+    buildCurvedTorsoPath(jointMap, scale);
 
-  const torsoPaths: string[] = [];
-  if (visibleTorso.length >= 3) {
-    const polygonPoints = visibleTorso
-      .map(
-        (joint) =>
-          `${roundViewBoxDimension(joint.cx)},${roundViewBoxDimension(joint.cy)}`,
-      )
-      .join(" L");
-    torsoPaths.push(`M${polygonPoints} Z`);
+  // Unify torso + legs in the base layer so hips flow smoothly into thighs
+  const baseOutlinePaths: CueSkeletonPath[] = [...torsoPaths];
+  const baseFillPaths: CueSkeletonPath[] = [...torsoPaths];
 
-    for (let i = 0; i < visibleTorso.length; i++) {
-      const a = visibleTorso[i];
-      const b = visibleTorso[(i + 1) % visibleTorso.length];
-      torsoAnchoredJoints.add(a.index);
-      torsoAnchoredJoints.add(b.index);
-      const ra = (JOINT_RADII[a.index] ?? 2.2) * scale;
-      const rb = (JOINT_RADII[b.index] ?? 2.2) * scale;
-      const path = buildTaperedCapsulePath(a.cx, a.cy, ra, b.cx, b.cy, rb);
-      if (path) torsoPaths.push(path);
-    }
-  } else {
-    for (const [from, to] of TORSO_EDGE_PAIRS) {
-      const a = jointMap.get(from);
-      const b = jointMap.get(to);
-      if (!a || !b) continue;
-      torsoAnchoredJoints.add(from);
-      torsoAnchoredJoints.add(to);
-      const ra = (JOINT_RADII[from] ?? 2.2) * scale;
-      const rb = (JOINT_RADII[to] ?? 2.2) * scale;
-      const path = buildTaperedCapsulePath(a.cx, a.cy, ra, b.cx, b.cy, rb);
-      if (path) torsoPaths.push(path);
+  for (const chain of LEG_CHAINS) {
+    const legLayer = buildLimbLayer(
+      jointMap,
+      torsoAnchoredJoints,
+      chain,
+      scale,
+      false,
+    );
+    if (legLayer) {
+      baseOutlinePaths.push(...legLayer.fillPaths);
+      baseFillPaths.push(...legLayer.fillPaths);
     }
   }
 
-  if (torsoPaths.length > 0) {
-    layers.push({ outlinePaths: torsoPaths, fillPaths: torsoPaths });
+  if (baseFillPaths.length > 0) {
+    layers.push({
+      outlinePaths: baseOutlinePaths,
+      fillPaths: baseFillPaths,
+    });
   }
 
-  for (const chain of LIMB_CHAINS) {
-    const layer = buildLimbLayer(jointMap, torsoAnchoredJoints, chain, scale);
-    if (layer) layers.push(layer);
+  // Layer arms above the base body so crossed arms/hands stay outlined over torso
+  for (const chain of ARM_CHAINS) {
+    const armLayer = buildLimbLayer(
+      jointMap,
+      torsoAnchoredJoints,
+      chain,
+      scale,
+      true,
+    );
+    if (armLayer) layers.push(armLayer);
   }
 
-  return layers;
+  return { bodyLayers: layers, headRadius };
 }
 
 /**
  * Projects normalized `[y, x, score]` MoveNet keypoints into an aspect-correct
  * SVG coordinate space matching `aspectRatio` (defaulting to `4:3`) using
- * `0.5` confidence thresholding without extra horizontal mirroring. Nose (`0`)
- * is projected separately as `head`, eyes/ears (`1..4`) and facial edges are
- * omitted, body joints/segments (`5..16`) follow `SKELETON_EDGES`, and
- * `bodyLayers` orders torso, legs, and arms so overlapping hands and limbs stay
- * outlined over the body.
+ * `threshold` confidence thresholding (defaulting to `0.5`) without extra
+ * horizontal mirroring. Nose (`0`) is projected separately as `head`,
+ * eyes/ears (`1..4`) and facial edges are omitted, body joints/segments
+ * (`5..16`) follow `SKELETON_EDGES`, and `bodyLayers` orders torso, legs, and
+ * arms so overlapping hands and limbs stay outlined over the body.
  */
 export function projectCueSkeleton(
   keypoints: Keypoints,
   aspectRatio: number = DEFAULT_CUE_ASPECT_RATIO,
+  threshold: number = CUE_POSE_THRESHOLD,
 ): CueSkeletonProjection {
   const safeAspect =
     Number.isFinite(aspectRatio) && aspectRatio > 0
       ? aspectRatio
       : DEFAULT_CUE_ASPECT_RATIO;
+  const safeThreshold =
+    Number.isFinite(threshold) && threshold >= 0
+      ? threshold
+      : CUE_POSE_THRESHOLD;
   const height = CUE_SVG_HEIGHT;
   const width = roundViewBoxDimension(height * safeAspect);
 
   const nose = keypoints[NOSE_KEYPOINT_INDEX];
-  const head: CueSkeletonHead | null = isVisibleKeypoint(nose)
+  const head: CueSkeletonHead | null = isVisibleKeypoint(nose, safeThreshold)
     ? {
         cx: nose[1] * width,
         cy: nose[0] * height,
@@ -365,7 +499,7 @@ export function projectCueSkeleton(
   const joints: CueSkeletonJoint[] = [];
   for (let i = FIRST_BODY_KEYPOINT_INDEX; i < keypoints.length; i++) {
     const point = keypoints[i];
-    if (isVisibleKeypoint(point)) {
+    if (isVisibleKeypoint(point, safeThreshold)) {
       joints.push({
         index: i,
         cx: point[1] * width,
@@ -382,7 +516,10 @@ export function projectCueSkeleton(
     }
     const kp1 = keypoints[from];
     const kp2 = keypoints[to];
-    if (isVisibleKeypoint(kp1) && isVisibleKeypoint(kp2)) {
+    if (
+      isVisibleKeypoint(kp1, safeThreshold) &&
+      isVisibleKeypoint(kp2, safeThreshold)
+    ) {
       segments.push({
         from,
         to,
@@ -394,15 +531,18 @@ export function projectCueSkeleton(
     }
   }
 
+  const { bodyLayers, headRadius } = buildHumanBodyLayers(joints);
+
   return {
     width,
     height,
     aspectRatio: safeAspect,
     viewBox: `0 0 ${width} ${height}`,
     head,
+    headRadius,
     joints,
     segments,
-    bodyLayers: buildHumanBodyLayers(joints),
+    bodyLayers,
   };
 }
 
@@ -472,17 +612,14 @@ export function hasCueArrivalCrossing(
   return false;
 }
 
+// Offset past the centered (-50%) cue anchor so the entire SVG + stroke/head overhang (even on 9:16 portrait cues) starts outside right-0.
+const CUE_SPAWN_X_OFFSET = "65%";
+
 const CUE_FULL_MOTION_KEYFRAMES: Keyframe[] = [
   {
-    opacity: 0,
-    transform: "translate3d(0, 8px, 0) scale(0.8)",
-    offset: 0,
-    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-  },
-  {
     opacity: 1,
-    transform: "translate3d(0, 0, 0) scale(1)",
-    offset: CUE_ENTER_END_OFFSET,
+    transform: `translate3d(${CUE_SPAWN_X_OFFSET}, 0, 0) scale(1)`,
+    offset: 0,
   },
   {
     opacity: 1,
@@ -498,16 +635,28 @@ const CUE_FULL_MOTION_KEYFRAMES: Keyframe[] = [
 ];
 
 const CUE_REDUCED_MOTION_KEYFRAMES: Keyframe[] = [
-  { opacity: 0, offset: 0 },
-  { opacity: 1, offset: CUE_ENTER_END_OFFSET },
-  { opacity: 1, offset: CUE_ARRIVAL_OFFSET },
-  { opacity: 0, offset: 1 },
+  {
+    opacity: 1,
+    transform: `translate3d(${CUE_SPAWN_X_OFFSET}, 0, 0)`,
+    offset: 0,
+  },
+  {
+    opacity: 1,
+    transform: "translate3d(0, 0, 0)",
+    offset: CUE_ARRIVAL_OFFSET,
+  },
+  {
+    opacity: 0,
+    transform: "translate3d(0, 0, 0)",
+    offset: 1,
+  },
 ];
 
 /**
- * Selects WAAPI enter/exit keyframes for a Key Pose Cue, preserving opacity
- * fade-in/out under `prefers-reduced-motion: reduce` while suppressing
- * decorative `8px` vertical drop-in and `0.8 -> 1.0 -> 1.32` scaling.
+ * Selects WAAPI motion keyframes for a Key Pose Cue: spawns just outside the
+ * rightmost edge at full opacity and glides linearly to the Hit-Zone, keeping
+ * the `1.32x` arrival burst under normal motion while suppressing decorative
+ * scaling under `prefers-reduced-motion: reduce`.
  */
 export function selectCueMotionKeyframes(
   prefersReducedMotion: boolean,

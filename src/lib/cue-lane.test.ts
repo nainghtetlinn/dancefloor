@@ -131,7 +131,7 @@ test("projectCueSkeleton preserves aspect-correct viewBox proportions across lan
   assert.equal(projectCueSkeleton(keypoints, Number.NaN).viewBox, "0 0 80 60");
 });
 
-test("projectCueSkeleton builds layered torso, legs, and arms so overlapping hands stay outlined over the body", () => {
+test("projectCueSkeleton builds unified lower-body base layer and layered arms with curved waist and proportional head", () => {
   const keypoints = makeEmptyKeypoints();
   keypoints[0] = [0.18, 0.5, 0.95];
   keypoints[5] = [0.32, 0.6, 0.95];
@@ -148,70 +148,87 @@ test("projectCueSkeleton builds layered torso, legs, and arms so overlapping han
   keypoints[16] = [0.9, 0.4, 0.95];
 
   const projection = projectCueSkeleton(keypoints);
-  // 5 layers in order: torso, left leg, right leg, left arm, right arm
-  assert.equal(projection.bodyLayers.length, 5);
+  assert.ok(projection.headRadius >= 2.6 && projection.headRadius <= 3.9);
 
-  const [torso, leftLeg, rightLeg, leftArm, rightArm] = projection.bodyLayers;
-  // Torso: 1 polygon + 4 perimeter capsules
-  assert.equal(torso.outlinePaths.length, 5);
-  assert.equal(torso.fillPaths.length, 5);
-  for (const path of torso.fillPaths) {
-    assert.ok(path.startsWith("M"));
-    assert.ok(path.endsWith("Z"));
-    assert.ok(!path.includes("NaN"));
+  // 3 layers in order: base (torso + both legs), left arm, right arm
+  assert.equal(projection.bodyLayers.length, 3);
+
+  const [baseBody, leftArm, rightArm] = projection.bodyLayers;
+  // Base body: 1 curved-waist torso path + 4 leg capsules (2 per leg)
+  assert.equal(baseBody.outlinePaths.length, 5);
+  assert.equal(baseBody.fillPaths.length, 5);
+  assert.ok(baseBody.fillPaths[0].d.includes("Q")); // curved waist
+  assert.ok((baseBody.fillPaths[0].expandWidth ?? 0) > 0);
+  for (const path of baseBody.fillPaths) {
+    assert.ok(path.d.startsWith("M"));
+    assert.ok(path.d.endsWith("Z"));
+    assert.ok(!path.d.includes("NaN"));
   }
 
-  // Attached limbs use open-start outlines (no arc across shoulder/hip/elbow/knee) and closed fills
-  for (const limb of [leftLeg, rightLeg, leftArm, rightArm]) {
-    assert.equal(limb.outlinePaths.length, 2);
-    assert.equal(limb.fillPaths.length, 2);
-    for (const path of limb.outlinePaths) {
-      assert.ok(path.startsWith("M"));
-      assert.ok(!path.endsWith("Z"));
-      assert.ok(!path.includes("NaN"));
+  // Arms use open-start outlines (no arc across shoulder/elbow) and closed fills
+  for (const arm of [leftArm, rightArm]) {
+    assert.equal(arm.outlinePaths.length, 2);
+    assert.equal(arm.fillPaths.length, 2);
+    for (const path of arm.outlinePaths) {
+      assert.ok(path.d.startsWith("M"));
+      assert.ok(!path.d.endsWith("Z"));
+      assert.ok(!path.d.includes("NaN"));
     }
-    for (const path of limb.fillPaths) {
-      assert.ok(path.startsWith("M"));
-      assert.ok(path.endsWith("Z"));
-      assert.ok(!path.includes("NaN"));
+    for (const path of arm.fillPaths) {
+      assert.ok(path.d.startsWith("M"));
+      assert.ok(path.d.endsWith("Z"));
+      assert.ok(!path.d.includes("NaN"));
     }
   }
 });
 
 test("projectCueSkeleton handles partial torso, floating limbs, and overlapping endpoints cleanly", () => {
-  // 3 visible torso corners + 1 coincident upper arm + floating right forearm (elbow+wrist only)
+  // 3 visible torso corners + 1 coincident upper arm + floating right forearm (knee+ankle only)
   const partial = makeEmptyKeypoints();
   partial[5] = [0.3, 0.6, 0.9];
   partial[6] = [0.3, 0.4, 0.9];
   partial[11] = [0.55, 0.55, 0.9];
   partial[7] = [0.3, 0.6, 0.9]; // coincident with shoulder 5
   partial[8] = [0.45, 0.3, 0.9];
-  // Detached shin (knee + ankle only, no hip 12) tests closed root outline on floating limb
+  // Detached shin (knee + ankle only, no hip 12) stays in base layer with closed contour
   partial[14] = [0.7, 0.4, 0.9];
   partial[16] = [0.9, 0.4, 0.9];
 
   const projection = projectCueSkeleton(partial);
-  // Torso (triangle + 3 capsules), floating right leg shin, torso-anchored left arm (coincident fill only), right arm upper
-  assert.equal(projection.bodyLayers.length, 4);
+  // Base layer (torso triangle + floating shin), left arm (coincident fill only), right arm upper
+  assert.equal(projection.bodyLayers.length, 3);
 
-  const [torso, floatingShin, coincidentArm, rightUpperArm] =
-    projection.bodyLayers;
-  assert.equal(torso.fillPaths.length, 4);
-  // Floating shin has no torso anchor -> closed outline at knee
-  assert.equal(floatingShin.outlinePaths.length, 1);
-  assert.ok(floatingShin.outlinePaths[0].endsWith("Z"));
+  const [baseBody, coincidentArm, rightUpperArm] = projection.bodyLayers;
+  assert.equal(baseBody.fillPaths.length, 2);
+  assert.ok(baseBody.outlinePaths[1].d.endsWith("Z"));
   // Coincident open-start upper arm omits inner ring outline while preserving closed fill circle
   assert.equal(coincidentArm.outlinePaths.length, 0);
   assert.equal(coincidentArm.fillPaths.length, 1);
-  assert.ok(coincidentArm.fillPaths[0].endsWith("Z"));
+  assert.ok(coincidentArm.fillPaths[0].d.endsWith("Z"));
   // Torso-anchored right upper arm uses open-start outline
   assert.equal(rightUpperArm.outlinePaths.length, 1);
-  assert.ok(!rightUpperArm.outlinePaths[0].endsWith("Z"));
+  assert.ok(!rightUpperArm.outlinePaths[0].d.endsWith("Z"));
 
   // Only nose visible -> no bodyLayers
   const headOnly = makeEmptyKeypoints();
   headOnly[0] = [0.25, 0.5, 0.9];
   assert.deepEqual(projectCueSkeleton(headOnly).bodyLayers, []);
+});
+
+test("projectCueSkeleton respects custom confidence threshold for live editor preview", () => {
+  const keypoints = makeEmptyKeypoints();
+  keypoints[0] = [0.2, 0.5, 0.35];
+  keypoints[5] = [0.35, 0.4, 0.9];
+  keypoints[7] = [0.5, 0.35, 0.38]; // visible at 0.3 editor threshold, hidden at default 0.5
+
+  const defaultProjection = projectCueSkeleton(keypoints);
+  assert.equal(defaultProjection.head, null);
+  assert.equal(defaultProjection.bodyLayers.length, 0);
+
+  const editorProjection = projectCueSkeleton(keypoints, 4 / 3, 0.3);
+  assert.deepEqual(editorProjection.head, { cx: 40, cy: 12 });
+  assert.equal(editorProjection.bodyLayers.length, 1);
+  assert.equal(editorProjection.bodyLayers[0].fillPaths.length, 1);
 });
 
 test("computeCueAnimationOffsetMs positions early-Track and mid-window cues along the 2850ms timeline", () => {
@@ -370,27 +387,35 @@ test("hasCueArrivalCrossing triggers only when an active cue crosses timeRemaini
   );
 });
 
-test("selectCueMotionKeyframes includes 8px settle and 0.8..1.32 scale normally and strips them under reduced motion", () => {
+test("selectCueMotionKeyframes enters at full opacity from outside the right edge with 1.32x arrival burst and strips decorative scale under reduced motion", () => {
   const full = selectCueMotionKeyframes(false);
-  assert.equal(full.length, 4);
-  assert.equal(full[0].opacity, 0);
-  assert.equal(full[0].transform, "translate3d(0, 8px, 0) scale(0.8)");
-  assert.ok(Math.abs((full[1].offset ?? 0) - (0.22 * 2.5) / 2.85) < 1e-6);
+  assert.equal(full.length, 3);
+  assert.equal(full[0].offset, 0);
+  assert.equal(full[0].opacity, 1);
+  assert.equal(full[0].transform, "translate3d(65%, 0, 0) scale(1)");
+  assert.ok(Math.abs((full[1].offset ?? 0) - 2.5 / 2.85) < 1e-6);
   assert.equal(full[1].opacity, 1);
   assert.equal(full[1].transform, "translate3d(0, 0, 0) scale(1)");
-  assert.ok(Math.abs((full[2].offset ?? 0) - 2.5 / 2.85) < 1e-6);
-  assert.equal(full[2].opacity, 1);
-  assert.equal(full[3].offset, 1);
-  assert.equal(full[3].opacity, 0);
-  assert.equal(full[3].transform, "translate3d(0, 0, 0) scale(1.32)");
+  assert.equal(full[1].easing, "cubic-bezier(0.22, 1, 0.36, 1)");
+  assert.equal(full[2].offset, 1);
+  assert.equal(full[2].opacity, 0);
+  assert.equal(full[2].transform, "translate3d(0, 0, 0) scale(1.32)");
 
   const reduced = selectCueMotionKeyframes(true);
-  assert.equal(reduced.length, 4);
+  assert.equal(reduced.length, 3);
   for (const frame of reduced) {
-    assert.equal(frame.transform, undefined);
+    assert.ok(
+      typeof frame.transform === "string" &&
+        !frame.transform.includes("scale("),
+    );
   }
-  assert.equal(reduced[0].opacity, 0);
+  assert.equal(reduced[0].offset, 0);
+  assert.equal(reduced[0].opacity, 1);
+  assert.equal(reduced[0].transform, "translate3d(65%, 0, 0)");
+  assert.ok(Math.abs((reduced[1].offset ?? 0) - 2.5 / 2.85) < 1e-6);
   assert.equal(reduced[1].opacity, 1);
-  assert.equal(reduced[2].opacity, 1);
-  assert.equal(reduced[3].opacity, 0);
+  assert.equal(reduced[1].transform, "translate3d(0, 0, 0)");
+  assert.equal(reduced[2].offset, 1);
+  assert.equal(reduced[2].opacity, 0);
+  assert.equal(reduced[2].transform, "translate3d(0, 0, 0)");
 });

@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { KeyPoseCue } from "@/lib/choreography";
 import {
   CUE_ARRIVAL_OFFSET,
+  CUE_POSE_THRESHOLD,
   CUE_TOTAL_DURATION_MS,
   type CueAnimationOffsetInput,
   computeCueAnimationOffsetMs,
@@ -12,6 +13,7 @@ import {
   selectCueMotionKeyframes,
   shouldResyncCueDrift,
 } from "@/lib/cue-lane";
+import type { Keypoints } from "@/stores/useMoveNetStore";
 
 const CUE_TRAVEL_KEYFRAMES: Keyframe[] = [
   { transform: "translate3d(100%, 0, 0)", offset: 0 },
@@ -43,11 +45,11 @@ const HIT_ZONE_PULSE_OPTIONS: KeyframeAnimationOptions = {
 };
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
-const CUE_HEAD_RADIUS = 4.5;
 const CUE_HEAD_FILL = "#22d3ee";
-const CUE_BODY_FILL = "#701a75";
+const CUE_BODY_FILL = "#86198f";
 const CUE_BODY_OUTLINE = "#e879f9";
-const CUE_BODY_OUTLINE_STROKE_WIDTH = 2;
+const CUE_BODY_OUTLINE_STROKE_WIDTH = 1.35;
+const HIT_ZONE_WIDTH_CLASS = "w-16 sm:w-17 md:w-20 lg:w-25 xl:w-29";
 
 function subscribeReducedMotion(onStoreChange: () => void): () => void {
   if (
@@ -114,6 +116,77 @@ function syncAnimationPlayState(
   }
 }
 
+export interface CueSkeletonSvgProps {
+  keypoints: Keypoints;
+  videoAspectRatio?: number;
+  threshold?: number;
+  className?: string;
+}
+
+/**
+ * Renders the human-shaped Cue silhouette SVG (layered torso, legs, arms, and
+ * filled head circle) shared by the live Cue Lane and Studio Key Pose editor.
+ */
+export function CueSkeletonSvg({
+  keypoints,
+  videoAspectRatio = DEFAULT_CUE_ASPECT_RATIO,
+  threshold = CUE_POSE_THRESHOLD,
+  className,
+}: CueSkeletonSvgProps) {
+  const projection = useMemo(
+    () => projectCueSkeleton(keypoints, videoAspectRatio, threshold),
+    [keypoints, videoAspectRatio, threshold],
+  );
+
+  return (
+    <svg
+      viewBox={projection.viewBox}
+      aria-hidden="true"
+      style={{ aspectRatio: String(projection.aspectRatio) }}
+      className={className}
+    >
+      {projection.bodyLayers.map((layer, layerIndex) => (
+        <g key={`layer-${layerIndex}`}>
+          <g
+            fill="none"
+            stroke={CUE_BODY_OUTLINE}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          >
+            {layer.outlinePaths.map((path, pathIndex) => (
+              <path
+                key={`outline-${pathIndex}`}
+                d={path.d}
+                strokeWidth={
+                  (path.expandWidth ?? 0) + CUE_BODY_OUTLINE_STROKE_WIDTH
+                }
+              />
+            ))}
+          </g>
+          <g fill={CUE_BODY_FILL} strokeLinejoin="round" strokeLinecap="round">
+            {layer.fillPaths.map((path, pathIndex) => (
+              <path
+                key={`fill-${pathIndex}`}
+                d={path.d}
+                stroke={path.expandWidth ? CUE_BODY_FILL : "none"}
+                strokeWidth={path.expandWidth ?? 0}
+              />
+            ))}
+          </g>
+        </g>
+      ))}
+      {projection.head ? (
+        <circle
+          cx={projection.head.cx}
+          cy={projection.head.cy}
+          r={projection.headRadius}
+          fill={CUE_HEAD_FILL}
+        />
+      ) : null}
+    </svg>
+  );
+}
+
 interface KeyPoseCueItemProps {
   cue: KeyPoseCue;
   videoAspectRatio: number;
@@ -138,11 +211,6 @@ function KeyPoseCueItem({
   isPlayingRef.current = isPlaying;
 
   const poseTimestamp = cue.pose.timestamp;
-
-  const projection = useMemo(
-    () => projectCueSkeleton(cue.pose.keypoints, videoAspectRatio),
-    [cue.pose.keypoints, videoAspectRatio],
-  );
 
   // Create compositor-thread WAAPI animations and cancel synchronously before unmount / <Activity> hide
   useLayoutEffect(() => {
@@ -213,49 +281,12 @@ function KeyPoseCueItem({
       className="pointer-events-none absolute inset-0 will-change-transform"
     >
       <div className="absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2">
-        <div
-          ref={motionRef}
-          className={
-            prefersReducedMotion
-              ? "will-change-[opacity]"
-              : "will-change-[transform,opacity]"
-          }
-        >
-          <svg
-            viewBox={projection.viewBox}
-            aria-hidden="true"
-            style={{ aspectRatio: String(projection.aspectRatio) }}
-            className="block h-18 w-auto max-w-36 overflow-visible sm:h-20 sm:max-w-44 md:h-24 md:max-w-48 lg:h-30 lg:max-w-56 xl:h-34 xl:max-w-64"
-          >
-            {projection.bodyLayers.map((layer, layerIndex) => (
-              <g key={`layer-${layerIndex}`}>
-                <g
-                  fill="none"
-                  stroke={CUE_BODY_OUTLINE}
-                  strokeWidth={CUE_BODY_OUTLINE_STROKE_WIDTH}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                >
-                  {layer.outlinePaths.map((d, pathIndex) => (
-                    <path key={`outline-${pathIndex}`} d={d} />
-                  ))}
-                </g>
-                <g fill={CUE_BODY_FILL}>
-                  {layer.fillPaths.map((d, pathIndex) => (
-                    <path key={`fill-${pathIndex}`} d={d} />
-                  ))}
-                </g>
-              </g>
-            ))}
-            {projection.head ? (
-              <circle
-                cx={projection.head.cx}
-                cy={projection.head.cy}
-                r={CUE_HEAD_RADIUS}
-                fill={CUE_HEAD_FILL}
-              />
-            ) : null}
-          </svg>
+        <div ref={motionRef} className="will-change-[transform,opacity]">
+          <CueSkeletonSvg
+            keypoints={cue.pose.keypoints}
+            videoAspectRatio={videoAspectRatio}
+            className="block h-15 w-auto max-w-30 overflow-visible sm:h-17 sm:max-w-34 md:h-20 md:max-w-40 lg:h-24 lg:max-w-45 xl:h-27 xl:max-w-50"
+          />
         </div>
       </div>
     </div>
@@ -322,21 +353,21 @@ export function CueLane({
     <div
       aria-hidden="true"
       data-cue-lane="true"
-      className="pointer-events-none absolute inset-x-0 bottom-3 z-20 h-24 select-none sm:bottom-4 sm:h-26 md:h-28 lg:h-36 xl:h-40"
+      className="pointer-events-none absolute inset-x-0 bottom-3 z-20 h-17 select-none sm:bottom-4 sm:h-19 md:h-22 lg:h-26 xl:h-29"
     >
-      {/* Runway span: left edge aligns with Hit-Zone center (0%), right edge with cue spawn (100%) */}
-      <div className="absolute inset-y-0 right-11 left-[max(47%,11rem)] sm:right-14 sm:left-1/2 md:right-16 md:left-[65%] lg:right-20 xl:right-24">
-        <div className="absolute right-[-1.5rem] bottom-0 left-0 h-px bg-gradient-to-r from-cyan-400/60 via-fuchsia-400/30 to-transparent" />
+      {/* Runway span: left edge aligns with Hit-Zone center (0%), right edge flush with container (100%) */}
+      <div className="absolute inset-y-0 right-0 left-[max(47%,11rem)] sm:left-1/2 md:left-[65%]">
+        <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-cyan-400/60 via-fuchsia-400/30 to-transparent" />
 
         <div
           ref={hitZonePulseRef}
           data-cue-hit-zone-pulse="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-22 origin-bottom -translate-x-1/2 bg-gradient-to-t from-cyan-400/55 via-fuchsia-500/25 to-transparent opacity-0 will-change-[transform,opacity] sm:w-24 md:w-28 lg:w-36 xl:w-42"
+          className={`pointer-events-none absolute inset-y-0 left-0 ${HIT_ZONE_WIDTH_CLASS} origin-bottom -translate-x-1/2 bg-gradient-to-t from-cyan-400/55 via-fuchsia-500/25 to-transparent opacity-0 will-change-[transform,opacity]`}
         />
 
         <div
           data-cue-hit-zone="true"
-          className="absolute bottom-0 left-0 h-1 w-22 -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-300/60 via-cyan-300 to-fuchsia-400/70 shadow-[0_0_16px_rgba(34,211,238,0.6),0_0_8px_rgba(217,70,239,0.4)] sm:h-1.5 sm:w-24 md:w-28 lg:w-36 xl:w-42"
+          className={`absolute bottom-0 left-0 h-1 ${HIT_ZONE_WIDTH_CLASS} -translate-x-1/2 rounded-full bg-gradient-to-r from-cyan-300/60 via-cyan-300 to-fuchsia-400/70 shadow-[0_0_16px_rgba(34,211,238,0.6),0_0_8px_rgba(217,70,239,0.4)] sm:h-1.5`}
         />
 
         {activeCues.map((cue) => (
