@@ -190,11 +190,14 @@ export function analyzeAudioFrame(
   state: StageAudioAnalyzerState,
   input: AnalyzeAudioFrameInput,
 ): StageAudioAnalyzerState {
+  const previousColumns = Array.isArray(state.spectrumColumns)
+    ? state.spectrumColumns
+    : [];
   const {
     bins,
     sampleRate = DEFAULT_FFT_SAMPLE_RATE,
     mode,
-    spectrumColumnCount = state.spectrumColumns.length ||
+    spectrumColumnCount = previousColumns.length ||
       DEFAULT_SPECTRUM_COLUMN_COUNT,
   } = input;
   const dt = clampDt(input.dtSec);
@@ -203,13 +206,14 @@ export function analyzeAudioFrame(
     return {
       ...state,
       beatDetected: false,
+      spectrumColumns: previousColumns,
     };
   }
 
   if (mode === "idle") {
     const decayFactor = Math.exp(-6 * dt);
     const colDecay = Math.exp(-8 * dt);
-    const decayedCols = state.spectrumColumns.map((val) => {
+    const decayedCols = previousColumns.map((val) => {
       const next = val * colDecay;
       return next < 0.004 ? 0 : next;
     });
@@ -266,6 +270,6 @@ export function analyzeAudioFrame(
     beatPulse,
     beatDetected,
     beatIntensity,
-    spectrumColumns: smoothColumns(state.spectrumColumns, rawColumns, dt),
+    spectrumColumns: smoothColumns(previousColumns, rawColumns, dt),
   };
 }

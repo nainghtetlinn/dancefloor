@@ -318,11 +318,14 @@ function advanceFloorEffects(
     mode === "playing" && audio ? audio.beatPulse : state.beatPulse * decay;
 
   let floorSpectrumColumns: readonly number[];
+  const prevCols = Array.isArray(state.floorSpectrumColumns)
+    ? state.floorSpectrumColumns
+    : [];
   if (mode === "playing" && audio?.spectrumColumns) {
     floorSpectrumColumns = audio.spectrumColumns;
   } else {
     const colDecay = Math.exp(-8 * clampedDt);
-    floorSpectrumColumns = state.floorSpectrumColumns.map((val) => {
+    floorSpectrumColumns = prevCols.map((val) => {
       const next = val * colDecay;
       return next < 0.004 ? 0 : next;
     });
@@ -359,13 +362,16 @@ export function stepStageRoomState(
     prefersReducedMotion,
     audio,
   );
-  const cosmicSky = stepCosmicSkyState(state.cosmicSky, {
-    dtSec: clampedDt,
-    mode,
-    prefersReducedMotion,
-    midEnergy: mode === "playing" && audio ? (audio.mid ?? 0) : 0,
-    highEnergy: mode === "playing" && audio ? (audio.high ?? 0) : 0,
-  });
+  const cosmicSky = stepCosmicSkyState(
+    state.cosmicSky ?? createCosmicSkyState(),
+    {
+      dtSec: clampedDt,
+      mode,
+      prefersReducedMotion,
+      midEnergy: mode === "playing" && audio ? (audio.mid ?? 0) : 0,
+      highEnergy: mode === "playing" && audio ? (audio.high ?? 0) : 0,
+    },
+  );
 
   return {
     mode,
@@ -445,7 +451,7 @@ function drawStageWall(
     width,
     wallHeight: seamY,
     elapsedSec: state.elapsedSec,
-    skyState: state.cosmicSky,
+    skyState: state.cosmicSky ?? createCosmicSkyState(),
     mode: state.mode,
     prefersReducedMotion: state.prefersReducedMotion,
   });
@@ -606,7 +612,7 @@ function drawStageFloor(
 
   // Glossy Stage Wall sky/aurora reflection washes near the rear corner seam
   const auroraReflectStrength =
-    (0.75 + state.cosmicSky.auroraSwell * 0.55) * state.seamGlow;
+    (0.75 + (state.cosmicSky?.auroraSwell ?? 0) * 0.55) * state.seamGlow;
   const reflectionSources: readonly {
     x: number;
     color: RgbColor;
@@ -662,7 +668,7 @@ function drawStageFloor(
     ctx,
     geometry,
     grid,
-    state.floorSpectrumColumns,
+    state.floorSpectrumColumns ?? [],
     state.mode,
   );
 

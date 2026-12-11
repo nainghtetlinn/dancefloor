@@ -221,4 +221,17 @@ test("extractSpectrumColumns maps FFT bins into normalized grid columns, freezes
     spectrumColumnCount: columnCount,
   });
   assert.ok(idle.spectrumColumns[0] <= state.spectrumColumns[0]);
+
+  // Tolerates stale HMR state objects missing spectrumColumns without throwing
+  const staleState = {
+    ...createStageAudioAnalyzerState(),
+    spectrumColumns: undefined as unknown as readonly number[],
+  };
+  const recovered = analyzeAudioFrame(staleState, {
+    bins: bassHeavy,
+    dtSec: 0,
+    sampleRate,
+    mode: "idle",
+  });
+  assert.deepEqual(recovered.spectrumColumns, []);
 });
