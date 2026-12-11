@@ -2,6 +2,12 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
+  analyzeAudioFrame,
+  createStageAudioAnalyzerState,
+  type StageAudioAnalyzerState,
+} from "../_lib/stage-audio-analyzer";
+import type { AudioFrequencySample } from "../_lib/stage-audio-graph";
+import {
   computeRoomGeometry,
   createStageRoomState,
   renderStageRoomFrame,
@@ -13,6 +19,7 @@ import {
 } from "../_lib/stage-room-scene";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const EMPTY_FREQUENCY_BINS = new Uint8Array(0);
 
 function subscribeReducedMotion(onStoreChange: () => void): () => void {
   if (
@@ -42,19 +49,29 @@ function getReducedMotionServerSnapshot(): boolean {
 
 interface StageRoomBackdropProps {
   mode?: StageAtmosphereMode;
+  sampleAudioFrequencyData?: () => AudioFrequencySample | null;
 }
 
 /**
  * Play-Stage-scoped full-viewport 2D canvas rendering an open two-plane room
- * (deep midnight-indigo Stage Wall meeting an anchored perspective Stage Floor
- * along a glowing rear corner seam, with no side walls or ceiling).
+ * (deep midnight-indigo Stage Wall meeting a beat-reactive anchored perspective
+ * Stage Floor along a glowing rear corner seam, with no side walls or ceiling).
  */
-export function StageRoomBackdrop({ mode = "idle" }: StageRoomBackdropProps) {
+export function StageRoomBackdrop({
+  mode = "idle",
+  sampleAudioFrequencyData,
+}: StageRoomBackdropProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const geometryRef = useRef<StageRoomGeometry>(computeRoomGeometry(0, 0));
   const stateRef = useRef<StageRoomState>(createStageRoomState({ mode }));
+  const analyzerRef = useRef<StageAudioAnalyzerState>(
+    createStageAudioAnalyzerState(),
+  );
+  const sampleAudioRef = useRef(sampleAudioFrequencyData);
+  sampleAudioRef.current = sampleAudioFrequencyData;
+
   const prefersReducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
@@ -129,11 +146,37 @@ export function StageRoomBackdrop({ mode = "idle" }: StageRoomBackdropProps) {
       renderStageRoomFrame(ctx, stateRef.current, geometryRef.current);
     };
 
-    stateRef.current = stepStageRoomState(stateRef.current, {
-      dtSec: 0,
-      mode,
-      prefersReducedMotion,
-    });
+    const stepWithAudio = (dtSec: number) => {
+      if (prefersReducedMotion) {
+        analyzerRef.current = createStageAudioAnalyzerState();
+        stateRef.current = stepStageRoomState(stateRef.current, {
+          dtSec: 0,
+          mode,
+          prefersReducedMotion: true,
+        });
+        return;
+      }
+
+      const sample =
+        mode === "playing" ? (sampleAudioRef.current?.() ?? null) : null;
+      const analyzerMode =
+        mode === "playing" && sample === null ? "idle" : mode;
+      analyzerRef.current = analyzeAudioFrame(analyzerRef.current, {
+        bins: sample?.bins ?? EMPTY_FREQUENCY_BINS,
+        dtSec,
+        sampleRate: sample?.sampleRate,
+        mode: analyzerMode,
+      });
+
+      stateRef.current = stepStageRoomState(stateRef.current, {
+        dtSec,
+        mode,
+        prefersReducedMotion: false,
+        audio: analyzerRef.current,
+      });
+    };
+
+    stepWithAudio(0);
     renderCurrentFrame();
 
     if (mode === "paused" || prefersReducedMotion) {
@@ -148,11 +191,7 @@ export function StageRoomBackdrop({ mode = "idle" }: StageRoomBackdropProps) {
         lastTimestampMs === null ? 0 : (timestampMs - lastTimestampMs) / 1000;
       lastTimestampMs = timestampMs;
 
-      stateRef.current = stepStageRoomState(stateRef.current, {
-        dtSec,
-        mode,
-        prefersReducedMotion,
-      });
+      stepWithAudio(dtSec);
       renderCurrentFrame();
 
       rafId = requestAnimationFrame(tick);

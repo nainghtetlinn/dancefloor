@@ -43,6 +43,10 @@ import {
   resolveStageAtmosphereMode,
   transitionPlayStageSession,
 } from "../_lib/play-stage-session";
+import {
+  createStageAudioGraphController,
+  type StageAudioGraphController,
+} from "../_lib/stage-audio-graph";
 import { usePlayStagePose } from "./use-play-stage-pose";
 import { useTrackAssets } from "./use-track-assets";
 
@@ -72,6 +76,9 @@ export function usePlayStage(track: PublishedTrack) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageBoundsRef = useRef<HTMLDivElement | null>(null);
   const trackVideoRef = useRef<HTMLVideoElement | null>(null);
+  const stageAudioControllerRef = useRef<StageAudioGraphController | null>(
+    null,
+  );
   const chromaRendererRef = useRef<ChromaKeyRenderer | null>(null);
   const ignoreNextPauseOnFinishRef = useRef(false);
 
@@ -423,6 +430,7 @@ export function usePlayStage(track: PublishedTrack) {
 
     const handlePlay = () => {
       ignoreNextPauseOnFinishRef.current = false;
+      void stageAudioControllerRef.current?.ensureActive();
       applySessionEvent("PLAY_START");
     };
 
@@ -492,8 +500,34 @@ export function usePlayStage(track: PublishedTrack) {
     applySessionEvent,
   ]);
 
-  // Sync persisted settings store volume & mute directly to Track <video>
+  // Manage Web Audio AnalyserNode + downstream GainNode lifecycle for Track <video>
   useEffect(() => {
+    const video = trackVideoRef.current;
+    if (!video) return;
+
+    const controller = createStageAudioGraphController({
+      mediaElement: video,
+    });
+    const { musicVolume: initialVolume, muted: initialMuted } =
+      useSettingsStore.getState();
+    controller.setVolume(initialVolume, initialMuted);
+    stageAudioControllerRef.current = controller;
+
+    return () => {
+      controller.dispose();
+      if (stageAudioControllerRef.current === controller) {
+        stageAudioControllerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Sync persisted settings store volume & mute downstream (or natively on fallback)
+  useEffect(() => {
+    const controller = stageAudioControllerRef.current;
+    if (controller) {
+      controller.setVolume(musicVolume, muted);
+      return;
+    }
     const video = trackVideoRef.current;
     if (!video) return;
     video.muted = muted;
@@ -652,6 +686,7 @@ export function usePlayStage(track: PublishedTrack) {
 
     rewindIfFinished(video);
 
+    void stageAudioControllerRef.current?.ensureActive();
     applySessionEvent("COUNTDOWN_COMPLETE");
     void video.play().catch((err) => {
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -679,6 +714,7 @@ export function usePlayStage(track: PublishedTrack) {
       if (!video || !isStageReady) return;
       ignoreNextPauseOnFinishRef.current = false;
 
+      void stageAudioControllerRef.current?.ensureActive();
       rewindIfFinished(video);
 
       setCountdownValue(PLAY_COUNTDOWN_SECONDS);
@@ -743,6 +779,7 @@ export function usePlayStage(track: PublishedTrack) {
       return;
     }
     ignoreNextPauseOnFinishRef.current = false;
+    void stageAudioControllerRef.current?.ensureActive();
     rewindStageToStart(video);
     setCountdownValue(PLAY_COUNTDOWN_SECONDS);
     applySessionEvent("REPLAY_REQUEST");
@@ -829,6 +866,10 @@ export function usePlayStage(track: PublishedTrack) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleStart, handlePause, handleResume, handleCancelCountdown]);
 
+  const sampleAudioFrequencyData = useCallback(() => {
+    return stageAudioControllerRef.current?.sampleFrequencyData() ?? null;
+  }, []);
+
   return {
     canvasRef,
     stageBoundsRef,
@@ -881,6 +922,7 @@ export function usePlayStage(track: PublishedTrack) {
       session.status === "complete",
     isPlaying: session.status === "playing",
     atmosphereMode: resolveStageAtmosphereMode(session.status),
+    sampleAudioFrequencyData,
     showCompleteOverlay:
       session.status === "complete" && isStageReady && !stageError,
     handleStart,

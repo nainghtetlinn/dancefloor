@@ -1,0 +1,180 @@
+import type { StageAtmosphereMode } from "./stage-room-scene";
+
+export const DEFAULT_FFT_SAMPLE_RATE = 44100;
+export const DEFAULT_ANALYSER_FFT_SIZE = 1024;
+export const BEAT_REFRACTORY_SEC = 0.22;
+export const MIN_BEAT_BASS_ENERGY = 0.16;
+
+const BASS_RANGE_HZ: readonly [number, number] = [20, 250];
+const MID_RANGE_HZ: readonly [number, number] = [250, 2500];
+const HIGH_RANGE_HZ: readonly [number, number] = [2500, 12000];
+
+const MAX_ANALYZER_DT_SEC = 0.1;
+
+export interface AudioFrequencyBands {
+  bass: number;
+  mid: number;
+  high: number;
+}
+
+export interface StageAudioAnalyzerState extends AudioFrequencyBands {
+  bassBaseline: number;
+  beatCooldownSec: number;
+  beatPulse: number;
+  beatDetected: boolean;
+  beatIntensity: number;
+}
+
+export interface AnalyzeAudioFrameInput {
+  bins: Uint8Array;
+  dtSec: number;
+  sampleRate?: number;
+  mode: StageAtmosphereMode;
+}
+
+function averageBandEnergy(
+  bins: Uint8Array,
+  hzPerBin: number,
+  [minHz, maxHz]: readonly [number, number],
+): number {
+  let sum = 0;
+  let count = 0;
+
+  // Skip DC bin 0 so low-frequency offset does not bias bass energy
+  for (let i = 1; i < bins.length; i++) {
+    const centerHz = (i + 0.5) * hzPerBin;
+    if (centerHz >= minHz && centerHz < maxHz) {
+      sum += bins[i];
+      count += 1;
+    }
+  }
+
+  return count > 0 ? sum / (count * 255) : 0;
+}
+
+/**
+ * Extracts normalized `[0, 1]` `bass`, `mid`, and `high` energy bands from
+ * byte FFT frequency magnitudes.
+ */
+export function extractFrequencyBands(
+  bins: Uint8Array,
+  sampleRate = DEFAULT_FFT_SAMPLE_RATE,
+): AudioFrequencyBands {
+  if (bins.length === 0 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+    return { bass: 0, mid: 0, high: 0 };
+  }
+
+  const nyquist = sampleRate * 0.5;
+  const hzPerBin = nyquist / bins.length;
+
+  return {
+    bass: averageBandEnergy(bins, hzPerBin, BASS_RANGE_HZ),
+    mid: averageBandEnergy(bins, hzPerBin, MID_RANGE_HZ),
+    high: averageBandEnergy(bins, hzPerBin, HIGH_RANGE_HZ),
+  };
+}
+
+/**
+ * Creates the initial rolling audio analyzer state.
+ */
+export function createStageAudioAnalyzerState(): StageAudioAnalyzerState {
+  return {
+    bass: 0,
+    mid: 0,
+    high: 0,
+    bassBaseline: 0,
+    beatCooldownSec: 0,
+    beatPulse: 0,
+    beatDetected: false,
+    beatIntensity: 0,
+  };
+}
+
+function clampDt(dtSec: number): number {
+  return Number.isFinite(dtSec) && dtSec > 0
+    ? Math.min(dtSec, MAX_ANALYZER_DT_SEC)
+    : 0;
+}
+
+function smoothToward(
+  current: number,
+  target: number,
+  dtSec: number,
+  attackRate: number,
+  decayRate: number,
+): number {
+  if (dtSec <= 0) return current;
+  const rate = target >= current ? attackRate : decayRate;
+  const alpha = 1 - Math.exp(-rate * dtSec);
+  return current + (target - current) * alpha;
+}
+
+/**
+ * Advances audio band smoothing, adaptive rolling bass baseline tracking, and
+ * refractory beat-onset detection for one frame.
+ */
+export function analyzeAudioFrame(
+  state: StageAudioAnalyzerState,
+  input: AnalyzeAudioFrameInput,
+): StageAudioAnalyzerState {
+  const { bins, sampleRate = DEFAULT_FFT_SAMPLE_RATE, mode } = input;
+  const dt = clampDt(input.dtSec);
+
+  if (mode === "paused" || dt <= 0) {
+    return {
+      ...state,
+      beatDetected: false,
+    };
+  }
+
+  if (mode === "idle") {
+    const decayFactor = Math.exp(-6 * dt);
+    return {
+      bass: state.bass * decayFactor,
+      mid: state.mid * decayFactor,
+      high: state.high * decayFactor,
+      bassBaseline: state.bassBaseline * decayFactor,
+      beatCooldownSec: Math.max(0, state.beatCooldownSec - dt),
+      beatPulse: state.beatPulse * Math.exp(-5.5 * dt),
+      beatDetected: false,
+      beatIntensity: 0,
+    };
+  }
+
+  const raw = extractFrequencyBands(bins, sampleRate);
+  const nextCooldown = Math.max(0, state.beatCooldownSec - dt);
+  const adaptiveThreshold = Math.max(
+    MIN_BEAT_BASS_ENERGY,
+    state.bassBaseline * 1.28 + 0.055,
+  );
+  const beatDetected = nextCooldown <= 0 && raw.bass > adaptiveThreshold;
+
+  const beatExcess = beatDetected
+    ? Math.min(1, (raw.bass - adaptiveThreshold) / 0.32)
+    : 0;
+  const beatIntensity = beatDetected ? 0.4 + 0.6 * beatExcess : 0;
+
+  // Adapt rolling baseline slowly enough that sudden kicks exceed it, while sustained bass catches up
+  const baselineAlpha = 1 - Math.exp(-2.2 * dt);
+  const nextBaseline =
+    state.bassBaseline + (raw.bass - state.bassBaseline) * baselineAlpha;
+
+  const bass = smoothToward(state.bass, raw.bass, dt, 28, 9);
+  const mid = smoothToward(state.mid, raw.mid, dt, 20, 8);
+  const high = smoothToward(state.high, raw.high, dt, 22, 10);
+  const decayedPulse = state.beatPulse * Math.exp(-5.2 * dt);
+  const beatPulse = beatDetected
+    ? Math.max(decayedPulse, beatIntensity)
+    : decayedPulse;
+
+  return {
+    bass,
+    mid,
+    high,
+    bassBaseline: nextBaseline,
+    beatCooldownSec: beatDetected ? BEAT_REFRACTORY_SEC : nextCooldown,
+    beatPulse,
+    beatDetected,
+    beatIntensity,
+  };
+}

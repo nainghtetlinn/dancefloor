@@ -24,7 +24,10 @@ export function PlayStage({ track }: PlayStageProps) {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden">
-      <StageRoomBackdrop mode={stage.atmosphereMode} />
+      <StageRoomBackdrop
+        mode={stage.atmosphereMode}
+        sampleAudioFrequencyData={stage.sampleAudioFrequencyData}
+      />
 
       <PlayHud
         title={track.title}

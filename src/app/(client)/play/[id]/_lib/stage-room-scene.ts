@@ -19,6 +19,31 @@ export const STAGE_VANISHING_Y_OFFSET_RATIO = 0.145;
 export const CUE_LANE_FADE_START_FLOOR_RATIO = 0.36;
 export const FLOOR_DEPTH_LINE_COUNT = 8;
 export const MAX_FRAME_DELTA_SEC = 0.1;
+export const MAX_ACTIVE_SHOCKWAVES = 4;
+export const SHOCKWAVE_DURATION_SEC = 0.78;
+export const SEAM_TILE_DECAY_RATE = 2.2;
+
+export type StageAccentVariant = "cyan" | "magenta";
+
+export interface FloorShockwave {
+  id: number;
+  progress: number;
+  intensity: number;
+  variant: StageAccentVariant;
+}
+
+export interface FloorSeamTile {
+  columnOffset: number;
+  intensity: number;
+  variant: StageAccentVariant;
+}
+
+export interface StageAudioFrameInput {
+  bass: number;
+  beatPulse: number;
+  beatDetected: boolean;
+  beatIntensity: number;
+}
 
 export interface StageRoomState {
   mode: StageAtmosphereMode;
@@ -28,12 +53,18 @@ export interface StageRoomState {
   seamGlow: number;
   lightingOpacity: number;
   gridOpacity: number;
+  bassEnergy: number;
+  beatPulse: number;
+  nextBeatId: number;
+  shockwaves: readonly FloorShockwave[];
+  seamTiles: readonly FloorSeamTile[];
 }
 
 export interface StageRoomStepInput {
   dtSec: number;
   mode: StageAtmosphereMode;
   prefersReducedMotion: boolean;
+  audio?: StageAudioFrameInput;
 }
 
 export interface StageRoomCanvas2DContext {
@@ -51,6 +82,15 @@ export interface StageRoomCanvas2DContext {
   closePath(): void;
   stroke(): void;
   fill(): void;
+  ellipse(
+    x: number,
+    y: number,
+    radiusX: number,
+    radiusY: number,
+    rotation: number,
+    startAngle: number,
+    endAngle: number,
+  ): void;
   createLinearGradient(
     x0: number,
     y0: number,
@@ -227,10 +267,19 @@ export function projectFloorGrid(geometry: StageRoomGeometry): StageFloorGrid {
   return { depthLines, radialLines };
 }
 
+const SEAM_TILE_PATTERNS: readonly (readonly number[])[] = [
+  [-4, -1, 2],
+  [-3, 0, 3],
+  [-5, -2, 1, 4],
+  [-2, 0, 2],
+];
+
 function resolveAtmosphereIntensities(
   mode: StageAtmosphereMode,
   elapsedSec: number,
   prefersReducedMotion: boolean,
+  bassEnergy: number,
+  beatPulse: number,
 ): Pick<
   StageRoomState,
   "isAnimating" | "seamGlow" | "lightingOpacity" | "gridOpacity"
@@ -260,12 +309,13 @@ function resolveAtmosphereIntensities(
 
   const waveRate = isPlaying ? 2.1 : 1.1;
   const breath = Math.sin(elapsedSec * waveRate);
+  const audioGridBoost = isPlaying ? bassEnergy * 0.24 + beatPulse * 0.34 : 0;
 
   return {
     isAnimating: true,
     seamGlow: baseSeam + breath * (isPlaying ? 0.06 : 0.07),
     lightingOpacity: baseLighting + breath * (isPlaying ? 0.07 : 0.08),
-    gridOpacity: baseGrid + breath * (isPlaying ? 0.05 : 0.04),
+    gridOpacity: baseGrid + breath * (isPlaying ? 0.05 : 0.04) + audioGridBoost,
   };
 }
 
@@ -283,7 +333,109 @@ export function createStageRoomState(
     mode,
     prefersReducedMotion,
     elapsedSec,
-    ...resolveAtmosphereIntensities(mode, elapsedSec, prefersReducedMotion),
+    bassEnergy: 0,
+    beatPulse: 0,
+    nextBeatId: 0,
+    shockwaves: [],
+    seamTiles: [],
+    ...resolveAtmosphereIntensities(
+      mode,
+      elapsedSec,
+      prefersReducedMotion,
+      0,
+      0,
+    ),
+  };
+}
+
+function advanceFloorEffects(
+  state: StageRoomState,
+  clampedDt: number,
+  mode: StageAtmosphereMode,
+  prefersReducedMotion: boolean,
+  audio?: StageAudioFrameInput,
+): Pick<
+  StageRoomState,
+  "nextBeatId" | "shockwaves" | "seamTiles" | "bassEnergy" | "beatPulse"
+> {
+  if (prefersReducedMotion) {
+    return {
+      nextBeatId: state.nextBeatId,
+      shockwaves: [],
+      seamTiles: [],
+      bassEnergy: 0,
+      beatPulse: 0,
+    };
+  }
+
+  if (mode === "paused") {
+    return {
+      nextBeatId: state.nextBeatId,
+      shockwaves: state.shockwaves,
+      seamTiles: state.seamTiles,
+      bassEnergy: state.bassEnergy,
+      beatPulse: state.beatPulse,
+    };
+  }
+
+  const progressStep = clampedDt / SHOCKWAVE_DURATION_SEC;
+  const nextShockwaves: FloorShockwave[] = [];
+  for (const ring of state.shockwaves) {
+    const nextProgress = ring.progress + progressStep;
+    if (nextProgress < 1) {
+      nextShockwaves.push({ ...ring, progress: nextProgress });
+    }
+  }
+
+  const tileMap = new Map<number, FloorSeamTile>();
+  for (const tile of state.seamTiles) {
+    const decayed = tile.intensity - clampedDt * SEAM_TILE_DECAY_RATE;
+    if (decayed > 0.02) {
+      tileMap.set(tile.columnOffset, { ...tile, intensity: decayed });
+    }
+  }
+
+  let nextBeatId = state.nextBeatId;
+  if (mode === "playing" && audio?.beatDetected) {
+    const variant: StageAccentVariant =
+      nextBeatId % 2 === 0 ? "cyan" : "magenta";
+    const beatIntensity = Math.min(1, Math.max(0.3, audio.beatIntensity));
+
+    nextShockwaves.push({
+      id: nextBeatId,
+      progress: 0,
+      intensity: beatIntensity,
+      variant,
+    });
+    if (nextShockwaves.length > MAX_ACTIVE_SHOCKWAVES) {
+      nextShockwaves.splice(0, nextShockwaves.length - MAX_ACTIVE_SHOCKWAVES);
+    }
+
+    const pattern = SEAM_TILE_PATTERNS[nextBeatId % SEAM_TILE_PATTERNS.length];
+    for (let i = 0; i < pattern.length; i++) {
+      const col = pattern[i];
+      tileMap.set(col, {
+        columnOffset: col,
+        intensity: Math.min(1, 0.65 + beatIntensity * 0.35),
+        variant: (nextBeatId + i) % 2 === 0 ? "cyan" : "magenta",
+      });
+    }
+
+    nextBeatId += 1;
+  }
+
+  const decay = Math.exp(-6 * clampedDt);
+  const bassEnergy =
+    mode === "playing" && audio ? audio.bass : state.bassEnergy * decay;
+  const beatPulse =
+    mode === "playing" && audio ? audio.beatPulse : state.beatPulse * decay;
+
+  return {
+    nextBeatId,
+    shockwaves: nextShockwaves,
+    seamTiles: Array.from(tileMap.values()),
+    bassEnergy,
+    beatPulse,
   };
 }
 
@@ -295,7 +447,7 @@ export function stepStageRoomState(
   state: StageRoomState,
   input: StageRoomStepInput,
 ): StageRoomState {
-  const { mode, prefersReducedMotion } = input;
+  const { mode, prefersReducedMotion, audio } = input;
   const clampedDt =
     Number.isFinite(input.dtSec) && input.dtSec > 0
       ? Math.min(input.dtSec, MAX_FRAME_DELTA_SEC)
@@ -304,12 +456,26 @@ export function stepStageRoomState(
   const elapsedSec = shouldAdvance
     ? state.elapsedSec + clampedDt
     : state.elapsedSec;
+  const effects = advanceFloorEffects(
+    state,
+    clampedDt,
+    mode,
+    prefersReducedMotion,
+    audio,
+  );
 
   return {
     mode,
     prefersReducedMotion,
     elapsedSec,
-    ...resolveAtmosphereIntensities(mode, elapsedSec, prefersReducedMotion),
+    ...effects,
+    ...resolveAtmosphereIntensities(
+      mode,
+      elapsedSec,
+      prefersReducedMotion,
+      effects.bassEnergy,
+      effects.beatPulse,
+    ),
   };
 }
 
@@ -412,6 +578,73 @@ function drawStageLightingWashes(
   }
 }
 
+function drawSeamAdjacentTiles(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+  grid: StageFloorGrid,
+  seamTiles: readonly FloorSeamTile[],
+): void {
+  if (seamTiles.length === 0 || grid.depthLines.length === 0) return;
+
+  const { seamY, height } = geometry;
+  const targetRowY = grid.depthLines[0].y;
+  const rowFraction = (targetRowY - seamY) / Math.max(1, height - seamY);
+  const centerIndex = Math.floor(grid.radialLines.length / 2);
+
+  for (const tile of seamTiles) {
+    const leftIndex = centerIndex + tile.columnOffset;
+    const rightIndex = leftIndex + 1;
+    const leftRay = grid.radialLines[leftIndex];
+    const rightRay = grid.radialLines[rightIndex];
+    if (!leftRay || !rightRay) continue;
+
+    const leftBottomX = leftRay.x1 + (leftRay.x2 - leftRay.x1) * rowFraction;
+    const rightBottomX =
+      rightRay.x1 + (rightRay.x2 - rightRay.x1) * rowFraction;
+    const color = tile.variant === "cyan" ? CYAN_RGB : MAGENTA_RGB;
+
+    ctx.beginPath();
+    ctx.moveTo(leftRay.x1, seamY);
+    ctx.lineTo(rightRay.x1, seamY);
+    ctx.lineTo(rightBottomX, targetRowY);
+    ctx.lineTo(leftBottomX, targetRowY);
+    ctx.closePath();
+    ctx.fillStyle = rgba(color, 0.34 * tile.intensity);
+    ctx.fill();
+  }
+}
+
+function drawFloorShockwaves(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+  shockwaves: readonly FloorShockwave[],
+): void {
+  if (shockwaves.length === 0) return;
+
+  const { width, seamY, floorHeight, vanishingX } = geometry;
+  const originY = seamY + floorHeight * 0.22;
+
+  for (const wave of shockwaves) {
+    const eased = 1 - (1 - wave.progress) * (1 - wave.progress);
+    const fade = (1 - wave.progress) * wave.intensity;
+    const radiusX = width * (0.055 + 0.56 * eased);
+    const radiusY = floorHeight * (0.025 + 0.48 * eased);
+    const color = wave.variant === "cyan" ? CYAN_RGB : MAGENTA_RGB;
+
+    ctx.beginPath();
+    ctx.lineWidth = Math.max(1.25, 3.2 * (1 - wave.progress * 0.65));
+    ctx.strokeStyle = rgba(color, 0.58 * fade);
+    ctx.ellipse(vanishingX, originY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.lineWidth = Math.max(2.5, 6.5 * (1 - wave.progress * 0.5));
+    ctx.strokeStyle = rgba(color, 0.16 * fade);
+    ctx.ellipse(vanishingX, originY, radiusX, radiusY, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
 function drawStageFloor(
   ctx: StageRoomCanvas2DContext,
   geometry: StageRoomGeometry,
@@ -451,6 +684,9 @@ function drawStageFloor(
     ctx.fillRect(0, seamY, width, floorHeight);
   }
 
+  // Sparse beat-illuminated floor cells along the rear corner seam
+  drawSeamAdjacentTiles(ctx, geometry, grid, state.seamTiles);
+
   // Anchored perspective radial grid lines
   ctx.lineWidth = 1;
   for (const ray of grid.radialLines) {
@@ -472,6 +708,9 @@ function drawStageFloor(
     ctx.lineTo(width, depthLine.y);
     ctx.stroke();
   }
+
+  // Expanding perspective shockwave rings emitted on bass beat hits
+  drawFloorShockwaves(ctx, geometry, state.shockwaves);
 
   // Dark fade beneath the Cue Lane zone to keep Key Pose Cues legible
   const cueFadeHeight = height - cueFadeTopY;

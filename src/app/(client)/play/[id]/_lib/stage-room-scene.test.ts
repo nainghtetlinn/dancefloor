@@ -200,6 +200,13 @@ function createMockCanvas2DContext() {
   const fillRects: Array<{ x: number; y: number; w: number; h: number }> = [];
   const clipRects: Array<{ x: number; y: number; w: number; h: number }> = [];
   const strokeSegments: RecordedStrokeSegment[] = [];
+  const ellipses: Array<{
+    x: number;
+    y: number;
+    rx: number;
+    ry: number;
+  }> = [];
+  const fillCalls: number[] = [];
   const gradients: Array<{
     type: "linear" | "radial";
     stops: Array<[number, string]>;
@@ -260,7 +267,12 @@ function createMockCanvas2DContext() {
     stroke() {
       strokeSegments.push(...currentSegments);
     },
-    fill() {},
+    fill() {
+      fillCalls.push(1);
+    },
+    ellipse(x, y, rx, ry) {
+      ellipses.push({ x, y, rx, ry });
+    },
     createLinearGradient() {
       return makeGradient("linear");
     },
@@ -277,6 +289,10 @@ function createMockCanvas2DContext() {
     fillRects,
     clipRects,
     strokeSegments,
+    ellipses,
+    get fillCallCount() {
+      return fillCalls.length;
+    },
     gradients,
   };
 }
@@ -347,4 +363,96 @@ test("renderStageRoomFrame draws open two-plane room, glowing seam, clipped floo
   renderStageRoomFrame(emptyMock.ctx, state, computeRoomGeometry(0, 0));
   assert.equal(emptyMock.fillRects.length, 0);
   assert.equal(emptyMock.strokeSegments.length, 0);
+});
+
+test("beat hits emit expanding floor shockwaves and sparse seam tiles, freeze when paused, and stay disabled under reduced motion", () => {
+  const geom = computeRoomGeometry(1280, 800);
+  let state = createStageRoomState({
+    mode: "playing",
+    prefersReducedMotion: false,
+  });
+  const baseGridOpacity = state.gridOpacity;
+
+  // Beat hit spawns a shockwave ring, illuminates sparse seam tiles, and boosts grid brightness
+  state = stepStageRoomState(state, {
+    dtSec: 0.016,
+    mode: "playing",
+    prefersReducedMotion: false,
+    audio: {
+      bass: 0.85,
+      beatPulse: 0.9,
+      beatDetected: true,
+      beatIntensity: 0.9,
+    },
+  });
+  assert.equal(state.shockwaves.length, 1);
+  assert.ok(state.seamTiles.length >= 2);
+  assert.ok(state.gridOpacity > baseGridOpacity);
+
+  // Shockwave expands over subsequent frames and renders a perspective ellipse
+  const progressed = stepStageRoomState(state, {
+    dtSec: 0.08,
+    mode: "playing",
+    prefersReducedMotion: false,
+    audio: {
+      bass: 0.3,
+      beatPulse: 0.4,
+      beatDetected: false,
+      beatIntensity: 0,
+    },
+  });
+  assert.ok(progressed.shockwaves[0].progress > state.shockwaves[0].progress);
+
+  const activeMock = createMockCanvas2DContext();
+  renderStageRoomFrame(activeMock.ctx, progressed, geom);
+  assert.ok(
+    activeMock.ellipses.some((e) => e.rx > e.ry && e.y > geom.seamY),
+    "Expected perspective floor shockwave ellipse below seamY",
+  );
+
+  // Paused mode freezes shockwave progress and seam tile decay
+  const paused = stepStageRoomState(progressed, {
+    dtSec: 0.1,
+    mode: "paused",
+    prefersReducedMotion: false,
+    audio: {
+      bass: 0.9,
+      beatPulse: 1,
+      beatDetected: true,
+      beatIntensity: 1,
+    },
+  });
+  assert.equal(paused.shockwaves.length, 1);
+  assert.equal(
+    paused.shockwaves[0].progress,
+    progressed.shockwaves[0].progress,
+  );
+  assert.equal(paused.seamTiles.length, progressed.seamTiles.length);
+
+  // Shockwaves and seam tiles expire after advancing past duration in playing/idle
+  let expired = progressed;
+  for (let i = 0; i < 20; i++) {
+    expired = stepStageRoomState(expired, {
+      dtSec: 0.08,
+      mode: "playing",
+      prefersReducedMotion: false,
+    });
+  }
+  assert.equal(expired.shockwaves.length, 0);
+  assert.equal(expired.seamTiles.length, 0);
+
+  // Reduced motion disables shockwaves and seam tiles even on beat hits
+  const reduced = stepStageRoomState(progressed, {
+    dtSec: 0.016,
+    mode: "playing",
+    prefersReducedMotion: true,
+    audio: {
+      bass: 0.95,
+      beatPulse: 1,
+      beatDetected: true,
+      beatIntensity: 1,
+    },
+  });
+  assert.equal(reduced.shockwaves.length, 0);
+  assert.equal(reduced.seamTiles.length, 0);
 });
