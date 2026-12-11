@@ -1,13 +1,13 @@
 "use client";
 
 import { CueLane } from "@/components/cue-lane";
-import { StageAtmosphere } from "@/components/stage-atmosphere";
 import type { PublishedTrack } from "@/schemas/track";
 import { usePlayStage } from "../_hooks/use-play-stage";
 import { MenuDialog } from "./menu-dialog";
 import { PlayHud } from "./play-hud";
 import { StageCanvas } from "./stage-canvas";
 import { StageOverlays } from "./stage-overlays";
+import { StageRoomBackdrop } from "./stage-room-backdrop";
 
 interface PlayStageProps {
   track: PublishedTrack;
@@ -24,7 +24,7 @@ export function PlayStage({ track }: PlayStageProps) {
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden">
-      <StageAtmosphere mode={stage.atmosphereMode} />
+      <StageRoomBackdrop mode={stage.atmosphereMode} />
 
       <PlayHud
         title={track.title}
