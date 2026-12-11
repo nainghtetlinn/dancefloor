@@ -10,6 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
+import { StageFloor } from "@/components/stage-floor";
 import { Button } from "@/components/ui/button";
 import type { StageDimensions } from "@/lib/chroma-key";
 import { cn, formatDuration } from "@/lib/utils";
@@ -31,13 +32,6 @@ import type { PoseJudgment } from "../_lib/pose-comparison";
 
 const STAGE_TELEMETRY_CLASS =
   "pointer-events-none absolute top-1 z-20 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
-
-const FLOOR_ANIMATION_BY_MODE: Record<StageAtmosphereMode, string> = {
-  idle: "animate-[stage-floor-idle_5s_ease-in-out_infinite] motion-reduce:animate-none",
-  playing:
-    "animate-[stage-floor-playing_1.6s_ease-in-out_infinite] motion-reduce:animate-none",
-  paused: "opacity-55",
-};
 
 const JUDGMENT_POPUP_STYLES: Record<PoseJudgment, string> = {
   "Perfect!":
@@ -111,13 +105,12 @@ export function StageCanvas({
   onStart,
   onRetrySetup,
 }: StageCanvasProps) {
-  const floorAnimationClass = FLOOR_ANIMATION_BY_MODE[atmosphereMode];
   const hasMeasuredStage = stageSize.width > 0 && stageSize.height > 0;
 
   return (
     <div
       data-stage-atmosphere={atmosphereMode}
-      className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 sm:pb-9"
+      className="relative z-10 flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 sm:pb-9"
     >
       {/* Hidden cross-origin Track MP4 element driving WebGL frames & audio */}
       {/* biome-ignore lint/a11y/useMediaCaption: Dance Track MP4 provides music audio and WebGL chroma-key frames */}
@@ -170,22 +163,7 @@ export function StageCanvas({
               : undefined
           }
         >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-[12%] top-[calc(100%-10px)] z-0 h-11 sm:inset-x-[14%] sm:h-12"
-            style={{ perspective: "260px" }}
-          >
-            <div
-              className={cn(
-                "relative size-full border border-cyan-300/45 bg-[linear-gradient(90deg,rgba(34,211,238,0.18)_0%,rgba(217,70,239,0.2)_50%,rgba(34,211,238,0.16)_100%)] shadow-[0_0_24px_rgba(217,70,239,0.35),0_0_12px_rgba(34,211,238,0.22)]",
-                floorAnimationClass,
-              )}
-              style={{
-                transform: "rotateX(58deg)",
-                transformOrigin: "top center",
-              }}
-            />
-          </div>
+          <StageFloor atmosphereMode={atmosphereMode} />
 
           <canvas
             ref={canvasRef}

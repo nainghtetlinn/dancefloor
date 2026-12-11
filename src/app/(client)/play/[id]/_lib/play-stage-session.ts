@@ -1,4 +1,7 @@
+import type { StageAtmosphereMode } from "@/components/stage-floor";
 import type { ModelVariant } from "@/stores/useMoveNetStore";
+
+export type { StageAtmosphereMode };
 
 export type PlayStageStatus =
   | "pre-play"
@@ -372,8 +375,6 @@ export function isCueLaneVisible(status: PlayStageStatus): boolean {
       return true;
   }
 }
-
-export type StageAtmosphereMode = "idle" | "playing" | "paused";
 
 /**
  * Derives the CSS Stage Floor and Stage Lighting atmosphere mode from `PlayStageStatus`

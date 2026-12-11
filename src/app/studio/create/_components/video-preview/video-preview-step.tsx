@@ -163,6 +163,11 @@ export function VideoPreviewStep({
   if (!videoUrl) return null;
 
   const sliderMax = Math.max(duration, 0.01);
+  const atmosphereMode = isPlaying
+    ? "playing"
+    : currentTime > 0 && (duration <= 0 || currentTime < duration - 0.01)
+      ? "paused"
+      : "idle";
 
   return (
     <section
@@ -260,6 +265,7 @@ export function VideoPreviewStep({
               videoHeight={videoHeight}
               keyPoses={previewKeyPoses}
               isPlaying={isPlaying}
+              atmosphereMode={atmosphereMode}
               cueSeekVersion={cueSeekVersion}
             />
 

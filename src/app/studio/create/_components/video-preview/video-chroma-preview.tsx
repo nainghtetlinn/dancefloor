@@ -10,6 +10,8 @@ import {
   useState,
 } from "react";
 import { CueLane } from "@/components/cue-lane";
+import { StageAtmosphere } from "@/components/stage-atmosphere";
+import { type StageAtmosphereMode, StageFloor } from "@/components/stage-floor";
 import { useCueLaneSync } from "@/hooks/use-cue-lane-sync";
 import type { VideoKeyPose } from "@/lib/choreography";
 import {
@@ -18,7 +20,6 @@ import {
   fitStageDimensions,
   type StageDimensions,
 } from "@/lib/chroma-key";
-import { cn } from "@/lib/utils";
 
 interface VideoChromaPreviewProps {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -27,6 +28,7 @@ interface VideoChromaPreviewProps {
   videoHeight: number;
   keyPoses: readonly VideoKeyPose[];
   isPlaying: boolean;
+  atmosphereMode?: StageAtmosphereMode;
   cueSeekVersion: number;
 }
 
@@ -37,6 +39,7 @@ export function VideoChromaPreview({
   videoHeight,
   keyPoses,
   isPlaying,
+  atmosphereMode: atmosphereModeProp,
   cueSeekVersion,
 }: VideoChromaPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -190,8 +193,10 @@ export function VideoChromaPreview({
     };
   }, [isPlaying, videoRef, keyPoses, resetCueCrossing, syncCuesAtTime]);
 
+  const atmosphereMode = atmosphereModeProp ?? (isPlaying ? "playing" : "idle");
+
   return (
-    <div className="relative flex h-[420px] w-full flex-1 flex-col items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-[#090915] p-3 pb-10 shadow-inner sm:h-[480px]">
+    <div className="relative flex h-[420px] w-full flex-1 flex-col items-center justify-center overflow-hidden rounded-lg border border-border/70 bg-[#09081a] p-3 pb-10 shadow-inner sm:h-[480px]">
       {/* Hidden local MP4 <video> element driving WebGL frames & audio */}
       {/* biome-ignore lint/a11y/useMediaCaption: Local green-screen MP4 preview */}
       <video
@@ -204,11 +209,7 @@ export function VideoChromaPreview({
         className="pointer-events-none absolute size-px opacity-0"
       />
 
-      {/* Ambient Stage Lighting backdrop */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(circle_at_25%_15%,rgba(34,211,238,0.16),transparent_55%),radial-gradient(circle_at_75%_15%,rgba(217,70,239,0.16),transparent_55%)]"
-      />
+      <StageAtmosphere mode={atmosphereMode} />
 
       {/* Padding-free bounds container for natural-aspect Main Stage sizing */}
       <div
@@ -226,23 +227,7 @@ export function VideoChromaPreview({
               : { width: "100%", height: "100%" }
           }
         >
-          {/* Neon Stage Floor */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-[14%] top-[calc(100%-8px)] z-0 h-9"
-            style={{ perspective: "220px" }}
-          >
-            <div
-              className={cn(
-                "size-full border border-cyan-300/45 bg-[linear-gradient(90deg,rgba(34,211,238,0.18)_0%,rgba(217,70,239,0.2)_50%,rgba(34,211,238,0.16)_100%)] shadow-[0_0_20px_rgba(217,70,239,0.3)]",
-                isPlaying ? "opacity-95" : "opacity-65",
-              )}
-              style={{
-                transform: "rotateX(58deg)",
-                transformOrigin: "top center",
-              }}
-            />
-          </div>
+          <StageFloor atmosphereMode={atmosphereMode} size="compact" />
 
           <canvas
             ref={canvasRef}
