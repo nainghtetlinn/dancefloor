@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   computeCueAnimationOffsetMs,
+  getCachedCueSkeletonProjection,
   hasCueArrivalCrossing,
   haveSameActiveCueIndices,
   projectCueSkeleton,
@@ -387,35 +388,49 @@ test("hasCueArrivalCrossing triggers only when an active cue crosses timeRemaini
   );
 });
 
-test("selectCueMotionKeyframes enters at full opacity from outside the right edge with 1.32x arrival burst and strips decorative scale under reduced motion", () => {
+test("selectCueMotionKeyframes fades in smoothly at entry with 1.32x arrival burst and strips decorative scale under reduced motion", () => {
   const full = selectCueMotionKeyframes(false);
-  assert.equal(full.length, 3);
+  assert.equal(full.length, 4);
   assert.equal(full[0].offset, 0);
-  assert.equal(full[0].opacity, 1);
-  assert.equal(full[0].transform, "translate3d(65%, 0, 0) scale(1)");
-  assert.ok(Math.abs((full[1].offset ?? 0) - 2.5 / 2.85) < 1e-6);
+  assert.equal(full[0].opacity, 0);
+  assert.equal(full[0].transform, "scale(0.86)");
+  assert.equal(full[1].offset, 0.16);
   assert.equal(full[1].opacity, 1);
-  assert.equal(full[1].transform, "translate3d(0, 0, 0) scale(1)");
-  assert.equal(full[1].easing, "cubic-bezier(0.22, 1, 0.36, 1)");
-  assert.equal(full[2].offset, 1);
-  assert.equal(full[2].opacity, 0);
-  assert.equal(full[2].transform, "translate3d(0, 0, 0) scale(1.32)");
+  assert.equal(full[1].transform, "scale(1)");
+  assert.ok(Math.abs((full[2].offset ?? 0) - 2.5 / 2.85) < 1e-6);
+  assert.equal(full[2].opacity, 1);
+  assert.equal(full[2].transform, "scale(1)");
+  assert.equal(full[2].easing, "cubic-bezier(0.22, 1, 0.36, 1)");
+  assert.equal(full[3].offset, 1);
+  assert.equal(full[3].opacity, 0);
+  assert.equal(full[3].transform, "scale(1.32)");
 
   const reduced = selectCueMotionKeyframes(true);
-  assert.equal(reduced.length, 3);
+  assert.equal(reduced.length, 4);
   for (const frame of reduced) {
-    assert.ok(
-      typeof frame.transform === "string" &&
-        !frame.transform.includes("scale("),
-    );
+    assert.equal(frame.transform, undefined);
   }
   assert.equal(reduced[0].offset, 0);
-  assert.equal(reduced[0].opacity, 1);
-  assert.equal(reduced[0].transform, "translate3d(65%, 0, 0)");
-  assert.ok(Math.abs((reduced[1].offset ?? 0) - 2.5 / 2.85) < 1e-6);
+  assert.equal(reduced[0].opacity, 0);
+  assert.equal(reduced[1].offset, 0.16);
   assert.equal(reduced[1].opacity, 1);
-  assert.equal(reduced[1].transform, "translate3d(0, 0, 0)");
-  assert.equal(reduced[2].offset, 1);
-  assert.equal(reduced[2].opacity, 0);
-  assert.equal(reduced[2].transform, "translate3d(0, 0, 0)");
+  assert.ok(Math.abs((reduced[2].offset ?? 0) - 2.5 / 2.85) < 1e-6);
+  assert.equal(reduced[2].opacity, 1);
+  assert.equal(reduced[3].offset, 1);
+  assert.equal(reduced[3].opacity, 0);
+});
+
+test("getCachedCueSkeletonProjection reuses projection per keypoints reference and parameter tuple", () => {
+  const keypoints = makeEmptyKeypoints();
+  keypoints[0] = [0.2, 0.5, 0.9];
+  keypoints[5] = [0.35, 0.4, 0.9];
+  keypoints[6] = [0.35, 0.6, 0.9];
+
+  const first = getCachedCueSkeletonProjection(keypoints, 16 / 9, 0.5);
+  const second = getCachedCueSkeletonProjection(keypoints, 16 / 9, 0.5);
+  const differentAspect = getCachedCueSkeletonProjection(keypoints, 4 / 3, 0.5);
+
+  assert.equal(first, second);
+  assert.notEqual(first, differentAspect);
+  assert.deepEqual(first, projectCueSkeleton(keypoints, 16 / 9, 0.5));
 });

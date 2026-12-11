@@ -63,6 +63,32 @@ test("getActiveKeyPoseCues retains cues during exitSec for scale-and-fade effect
   assert.equal(getActiveKeyPoseCues(keyPoses, 5.4, 2.5, 0.4).length, 0);
 });
 
+test("getActiveKeyPoseCues handles sorted multi-pose binary search and unsorted arrays accurately", () => {
+  const sortedPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makeKeypoints() },
+    { timestamp: 3.0, keypoints: makeKeypoints() },
+    { timestamp: 5.0, keypoints: makeKeypoints() },
+    { timestamp: 5.0, keypoints: makeKeypoints() },
+    { timestamp: 10.0, keypoints: makeKeypoints() },
+  ];
+
+  const cues = getActiveKeyPoseCues(sortedPoses, 4.8, 2.5, 0.35);
+  assert.deepEqual(
+    cues.map((c) => c.index),
+    [2, 3],
+  );
+  assert.equal(getActiveKeyPoseCues(sortedPoses, 20.0, 2.5, 0.35).length, 0);
+
+  const unsortedPoses: VideoKeyPose[] = [
+    { timestamp: 8.0, keypoints: makeKeypoints() },
+    { timestamp: 2.0, keypoints: makeKeypoints() },
+  ];
+  assert.deepEqual(
+    getActiveKeyPoseCues(unsortedPoses, 1.0, 2.5, 0.35).map((c) => c.index),
+    [1],
+  );
+});
+
 test("prepareChoreographyExportV2 sorts keyPoses by timestamp, binarizes scores, omits frames, and never mirrors", () => {
   const keyPoses: VideoKeyPose[] = [
     {

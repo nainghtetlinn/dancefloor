@@ -155,17 +155,22 @@ export function VideoChromaPreview({
       });
     };
 
+    const handleSeeked = () => {
+      resetCueCrossing();
+      renderCurrent();
+    };
+
     if (video.readyState >= 2) {
       renderCurrent();
     }
 
     video.addEventListener("loadeddata", renderCurrent);
-    video.addEventListener("seeked", renderCurrent);
+    video.addEventListener("seeked", handleSeeked);
     return () => {
       video.removeEventListener("loadeddata", renderCurrent);
-      video.removeEventListener("seeked", renderCurrent);
+      video.removeEventListener("seeked", handleSeeked);
     };
-  }, [videoRef, videoUrl, keyPoses, syncCuesAtTime]);
+  }, [videoRef, videoUrl, keyPoses, resetCueCrossing, syncCuesAtTime]);
 
   // Smooth rAF WebGL + CueLane render loop while playing
   useEffect(() => {

@@ -10,7 +10,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { StageFloor } from "@/components/stage-floor";
 import { Button } from "@/components/ui/button";
 import type { StageDimensions } from "@/lib/chroma-key";
 import { cn, formatDuration } from "@/lib/utils";
@@ -74,10 +73,9 @@ interface StageCanvasProps {
 }
 
 /**
- * Remaining-viewport Play Stage container with perspective neon Stage Floor
- * anchored beneath the natural-aspect WebGL chroma-keyed Main Stage canvas,
- * text-only Pose Judgment pop-ups, top-left Camera Monitor, absolute telemetry
- * readouts, and Pre-Play controls.
+ * Remaining-viewport Play Stage container for the natural-aspect WebGL
+ * chroma-keyed Main Stage canvas, text-only Pose Judgment pop-ups, top-left
+ * Camera Monitor, absolute telemetry readouts, and Pre-Play controls.
  */
 export function StageCanvas({
   canvasRef,
@@ -147,7 +145,7 @@ export function StageCanvas({
         ref={stageBoundsRef}
         className="relative flex size-full min-h-0 items-center justify-center [container-type:size]"
       >
-        {/* Natural-aspect Main Stage + anchored perspective neon Stage Floor */}
+        {/* Natural-aspect Main Stage */}
         <div
           className={cn(
             "relative z-10 max-h-full max-w-full",
@@ -163,8 +161,6 @@ export function StageCanvas({
               : undefined
           }
         >
-          <StageFloor atmosphereMode={atmosphereMode} />
-
           <canvas
             ref={canvasRef}
             aria-label={`${title} choreography stage`}

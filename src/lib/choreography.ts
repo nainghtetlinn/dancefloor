@@ -35,6 +35,41 @@ function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
+const EMPTY_ACTIVE_CUES: KeyPoseCue[] = [];
+const sortedKeyPosesCache = new WeakMap<readonly VideoKeyPose[], boolean>();
+
+function isKeyPosesSorted(keyPoses: readonly VideoKeyPose[]): boolean {
+  const cached = sortedKeyPosesCache.get(keyPoses);
+  if (cached !== undefined) return cached;
+
+  let sorted = true;
+  for (let i = 1; i < keyPoses.length; i++) {
+    if (keyPoses[i].timestamp < keyPoses[i - 1].timestamp) {
+      sorted = false;
+      break;
+    }
+  }
+  sortedKeyPosesCache.set(keyPoses, sorted);
+  return sorted;
+}
+
+function findFirstPoseAfter(
+  keyPoses: readonly VideoKeyPose[],
+  minTimestamp: number,
+): number {
+  let lo = 0;
+  let hi = keyPoses.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (keyPoses[mid].timestamp <= minTimestamp) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 /**
  * Returns upcoming key poses within `[currentTime, currentTime + leadInSec]`
  * (plus recently hit poses within `exitSec` after their timestamp)
@@ -46,9 +81,22 @@ export function getActiveKeyPoseCues(
   leadInSec: number = KEY_POSE_LEAD_IN_SEC,
   exitSec: number = 0,
 ): KeyPoseCue[] {
+  if (keyPoses.length === 0 || !Number.isFinite(currentTime)) {
+    return EMPTY_ACTIVE_CUES;
+  }
+
   const cues: KeyPoseCue[] = [];
-  for (let i = 0; i < keyPoses.length; i++) {
+  const sorted = isKeyPosesSorted(keyPoses);
+  const minTimestamp = exitSec > 0 ? currentTime - exitSec : currentTime;
+  const maxTimestamp = currentTime + leadInSec;
+  const startIndex = sorted ? findFirstPoseAfter(keyPoses, minTimestamp) : 0;
+
+  for (let i = startIndex; i < keyPoses.length; i++) {
     const pose = keyPoses[i];
+    if (sorted && pose.timestamp > maxTimestamp) {
+      break;
+    }
+
     const timeRemaining = pose.timestamp - currentTime;
     if (timeRemaining > 0 && timeRemaining <= leadInSec) {
       cues.push({
@@ -68,7 +116,8 @@ export function getActiveKeyPoseCues(
       });
     }
   }
-  return cues;
+
+  return cues.length === 0 ? EMPTY_ACTIVE_CUES : cues;
 }
 
 /**

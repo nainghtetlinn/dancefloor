@@ -13,23 +13,28 @@ import {
   haveSameActiveCueIndices,
 } from "@/lib/cue-lane";
 
+export type CueSyncListener = (
+  playbackTimeSec: number,
+  forceSync?: boolean,
+) => void;
+
 export interface SyncCuesOptions {
-  /** Emit Hit-Zone arrival pulse and WAAPI drift-sync ticks during playback. */
+  /** Emit Hit-Zone arrival pulse and soft drift-sync ticks during playback. */
   emitPlaybackSync?: boolean;
 }
+
+const EMPTY_CUES: KeyPoseCue[] = [];
 
 /**
  * Shared Cue Lane synchronization controller for Play Stage and Studio Preview.
  * Tracks active Key Pose Cues, Hit-Zone arrival pulses, and WAAPI drift listeners.
  */
 export function useCueLaneSync(getPlaybackTime: () => number) {
-  const activeCuesRef = useRef<KeyPoseCue[]>([]);
-  const prevPlayingCuesRef = useRef<KeyPoseCue[]>([]);
-  const [activeCues, setActiveCues] = useState<KeyPoseCue[]>([]);
+  const activeCuesRef = useRef<KeyPoseCue[]>(EMPTY_CUES);
+  const prevPlayingCuesRef = useRef<KeyPoseCue[]>(EMPTY_CUES);
+  const [activeCues, setActiveCues] = useState<KeyPoseCue[]>(EMPTY_CUES);
   const [cueRunKey, setCueRunKey] = useState(0);
-  const cueSyncListenersRef = useRef(
-    new Set<(playbackTimeSec: number) => void>(),
-  );
+  const cueSyncListenersRef = useRef(new Set<CueSyncListener>());
   const hitZonePulseListenersRef = useRef(new Set<() => void>());
 
   const syncCuesAtTime = useCallback(
@@ -46,25 +51,29 @@ export function useCueLaneSync(getPlaybackTime: () => number) {
               KEY_POSE_LEAD_IN_SEC,
               KEY_POSE_EXIT_SEC,
             )
-          : [];
+          : EMPTY_CUES;
 
       if (!haveSameActiveCueIndices(activeCuesRef.current, nextCues)) {
         activeCuesRef.current = nextCues;
         setActiveCues(nextCues);
       }
 
-      if (options?.emitPlaybackSync) {
+      const emitPlaybackSync = Boolean(options?.emitPlaybackSync);
+      if (emitPlaybackSync) {
         if (hasCueArrivalCrossing(prevPlayingCuesRef.current, nextCues)) {
           for (const triggerPulse of hitZonePulseListenersRef.current) {
             triggerPulse();
           }
         }
         prevPlayingCuesRef.current = nextCues;
-        for (const syncCue of cueSyncListenersRef.current) {
-          syncCue(timeSec);
-        }
       } else {
-        prevPlayingCuesRef.current = [];
+        prevPlayingCuesRef.current = EMPTY_CUES;
+      }
+
+      // Sync WAAPI cue positions on both playback ticks (soft drift check) and
+      // paused/scrub ticks (force exact snap).
+      for (const syncCue of cueSyncListenersRef.current) {
+        syncCue(timeSec, !emitPlaybackSync);
       }
 
       return nextCues;
@@ -73,15 +82,15 @@ export function useCueLaneSync(getPlaybackTime: () => number) {
   );
 
   const clearActiveCues = useCallback(() => {
-    prevPlayingCuesRef.current = [];
+    prevPlayingCuesRef.current = EMPTY_CUES;
     if (activeCuesRef.current.length > 0) {
-      activeCuesRef.current = [];
-      setActiveCues([]);
+      activeCuesRef.current = EMPTY_CUES;
+      setActiveCues(EMPTY_CUES);
     }
   }, []);
 
   const resetCueCrossing = useCallback(() => {
-    prevPlayingCuesRef.current = [];
+    prevPlayingCuesRef.current = EMPTY_CUES;
   }, []);
 
   const resetCueRun = useCallback(() => {
@@ -89,15 +98,12 @@ export function useCueLaneSync(getPlaybackTime: () => number) {
     setCueRunKey((prev) => prev + 1);
   }, [clearActiveCues]);
 
-  const registerCueSync = useCallback(
-    (listener: (playbackTimeSec: number) => void) => {
-      cueSyncListenersRef.current.add(listener);
-      return () => {
-        cueSyncListenersRef.current.delete(listener);
-      };
-    },
-    [],
-  );
+  const registerCueSync = useCallback((listener: CueSyncListener) => {
+    cueSyncListenersRef.current.add(listener);
+    return () => {
+      cueSyncListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const registerHitZonePulse = useCallback((listener: () => void) => {
     hitZonePulseListenersRef.current.add(listener);

@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Music, SlidersHorizontal } from "lucide-react";
+import { Camera, HardDrive, Music, SlidersHorizontal } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AudioTab } from "./audio-tab";
+import { CacheTab } from "./cache-tab";
 import { InputTab } from "./input-tab";
 import { PerformanceTab } from "./performance-tab";
 
@@ -22,11 +23,11 @@ export function SettingsModal({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Configure camera, audio, graphics, and controls.
+            Configure camera, audio, graphics, controls, and cached tracks.
           </DialogDescription>
         </DialogHeader>
 
@@ -44,6 +45,10 @@ export function SettingsModal({
               <SlidersHorizontal data-icon="inline-start" />
               Performance
             </TabsTrigger>
+            <TabsTrigger value="cache">
+              <HardDrive data-icon="inline-start" />
+              Cache
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="hardware" className="pt-4">
@@ -54,6 +59,9 @@ export function SettingsModal({
           </TabsContent>
           <TabsContent value="performance" className="pt-4">
             <PerformanceTab />
+          </TabsContent>
+          <TabsContent value="cache" className="pt-4">
+            <CacheTab open={open} />
           </TabsContent>
         </Tabs>
       </DialogContent>

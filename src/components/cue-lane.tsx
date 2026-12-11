@@ -1,7 +1,14 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { KeyPoseCue } from "@/lib/choreography";
+import {
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import type { CueSyncListener } from "@/hooks/use-cue-lane-sync";
+import type { KeyPoseCue, VideoKeyPose } from "@/lib/choreography";
 import {
   CUE_ARRIVAL_OFFSET,
   CUE_POSE_THRESHOLD,
@@ -9,7 +16,7 @@ import {
   type CueAnimationOffsetInput,
   computeCueAnimationOffsetMs,
   DEFAULT_CUE_ASPECT_RATIO,
-  projectCueSkeleton,
+  getCachedCueSkeletonProjection,
   selectCueMotionKeyframes,
   shouldResyncCueDrift,
 } from "@/lib/cue-lane";
@@ -49,7 +56,7 @@ const CUE_HEAD_FILL = "#22d3ee";
 const CUE_BODY_FILL = "#86198f";
 const CUE_BODY_OUTLINE = "#e879f9";
 const CUE_BODY_OUTLINE_STROKE_WIDTH = 1.35;
-const HIT_ZONE_WIDTH_CLASS = "w-16 sm:w-17 md:w-20 lg:w-25 xl:w-29";
+const HIT_ZONE_WIDTH_CLASS = "w-20 sm:w-22 md:w-25 lg:w-28 xl:w-32";
 
 function subscribeReducedMotion(onStoreChange: () => void): () => void {
   if (
@@ -80,6 +87,8 @@ function getReducedMotionServerSnapshot(): boolean {
 function syncAnimationListDrift(
   animations: readonly Animation[],
   offsetInput: CueAnimationOffsetInput,
+  forceSync = false,
+  ensurePlaying = false,
 ): void {
   const expectedOffsetMs = computeCueAnimationOffsetMs(offsetInput);
 
@@ -87,12 +96,16 @@ function syncAnimationListDrift(
     const currentMs =
       typeof anim.currentTime === "number" ? anim.currentTime : null;
     if (
+      forceSync ||
       shouldResyncCueDrift({
         animationCurrentTimeMs: currentMs,
         expectedOffsetMs,
       })
     ) {
       anim.currentTime = expectedOffsetMs;
+    }
+    if (ensurePlaying && anim.playState !== "running") {
+      anim.play();
     }
   }
 }
@@ -105,11 +118,9 @@ function syncAnimationPlayState(
   if (animations.length === 0) return;
 
   if (isPlaying) {
-    syncAnimationListDrift(animations, offsetInput);
-    for (const anim of animations) {
-      anim.play();
-    }
+    syncAnimationListDrift(animations, offsetInput, true, true);
   } else {
+    syncAnimationListDrift(animations, offsetInput, true, false);
     for (const anim of animations) {
       anim.pause();
     }
@@ -127,14 +138,15 @@ export interface CueSkeletonSvgProps {
  * Renders the human-shaped Cue silhouette SVG (layered torso, legs, arms, and
  * filled head circle) shared by the live Cue Lane and Studio Key Pose editor.
  */
-export function CueSkeletonSvg({
+export const CueSkeletonSvg = memo(function CueSkeletonSvg({
   keypoints,
   videoAspectRatio = DEFAULT_CUE_ASPECT_RATIO,
   threshold = CUE_POSE_THRESHOLD,
   className,
 }: CueSkeletonSvgProps) {
   const projection = useMemo(
-    () => projectCueSkeleton(keypoints, videoAspectRatio, threshold),
+    () =>
+      getCachedCueSkeletonProjection(keypoints, videoAspectRatio, threshold),
     [keypoints, videoAspectRatio, threshold],
   );
 
@@ -185,19 +197,21 @@ export function CueSkeletonSvg({
       ) : null}
     </svg>
   );
-}
+});
 
 interface KeyPoseCueItemProps {
-  cue: KeyPoseCue;
+  pose: VideoKeyPose;
+  cueIndex: number;
   videoAspectRatio: number;
   isPlaying: boolean;
   prefersReducedMotion: boolean;
   getPlaybackTime: () => number;
-  registerCueSync: (listener: (playbackTimeSec: number) => void) => () => void;
+  registerCueSync: (listener: CueSyncListener) => () => void;
 }
 
-function KeyPoseCueItem({
-  cue,
+const KeyPoseCueItem = memo(function KeyPoseCueItem({
+  pose,
+  cueIndex,
   videoAspectRatio,
   isPlaying,
   prefersReducedMotion,
@@ -208,9 +222,10 @@ function KeyPoseCueItem({
   const motionRef = useRef<HTMLDivElement | null>(null);
   const animationsRef = useRef<Animation[]>([]);
   const isPlayingRef = useRef(isPlaying);
+  const lastAppliedPlayStateRef = useRef<boolean | null>(null);
   isPlayingRef.current = isPlaying;
 
-  const poseTimestamp = cue.pose.timestamp;
+  const poseTimestamp = pose.timestamp;
 
   // Create compositor-thread WAAPI animations and cancel synchronously before unmount / <Activity> hide
   useLayoutEffect(() => {
@@ -245,16 +260,22 @@ function KeyPoseCueItem({
 
     const animations = [travelAnim, motionAnim];
     animationsRef.current = animations;
+    lastAppliedPlayStateRef.current = isPlayingRef.current;
     syncAnimationPlayState(animations, isPlayingRef.current, {
       playbackTimeSec,
       poseAudioTimestampSec: poseTimestamp,
     });
 
-    const unregisterSync = registerCueSync((nextPlaybackTimeSec) => {
-      syncAnimationListDrift(animationsRef.current, {
-        playbackTimeSec: nextPlaybackTimeSec,
-        poseAudioTimestampSec: poseTimestamp,
-      });
+    const unregisterSync = registerCueSync((nextPlaybackTimeSec, forceSync) => {
+      syncAnimationListDrift(
+        animationsRef.current,
+        {
+          playbackTimeSec: nextPlaybackTimeSec,
+          poseAudioTimestampSec: poseTimestamp,
+        },
+        Boolean(forceSync),
+        isPlayingRef.current,
+      );
     });
 
     return () => {
@@ -263,11 +284,16 @@ function KeyPoseCueItem({
         anim.cancel();
       }
       animationsRef.current = [];
+      lastAppliedPlayStateRef.current = null;
     };
   }, [poseTimestamp, prefersReducedMotion, getPlaybackTime, registerCueSync]);
 
   // Pause/resume WAAPI animations synchronously on session transitions without jumps
   useLayoutEffect(() => {
+    if (lastAppliedPlayStateRef.current === isPlaying) {
+      return;
+    }
+    lastAppliedPlayStateRef.current = isPlaying;
     syncAnimationPlayState(animationsRef.current, isPlaying, {
       playbackTimeSec: getPlaybackTime(),
       poseAudioTimestampSec: poseTimestamp,
@@ -277,21 +303,21 @@ function KeyPoseCueItem({
   return (
     <div
       ref={travelRef}
-      data-cue-index={cue.index}
-      className="pointer-events-none absolute inset-0 will-change-transform"
+      data-cue-index={cueIndex}
+      className="pointer-events-none absolute inset-x-0 top-1/2 h-0 will-change-transform"
     >
-      <div className="absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2">
+      <div className="absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2">
         <div ref={motionRef} className="will-change-[transform,opacity]">
           <CueSkeletonSvg
-            keypoints={cue.pose.keypoints}
+            keypoints={pose.keypoints}
             videoAspectRatio={videoAspectRatio}
-            className="block h-15 w-auto max-w-30 overflow-visible sm:h-17 sm:max-w-34 md:h-20 md:max-w-40 lg:h-24 lg:max-w-45 xl:h-27 xl:max-w-50"
+            className="block h-20 w-auto max-w-38 overflow-visible sm:h-22 sm:max-w-42 md:h-25 md:max-w-48 lg:h-28 lg:max-w-54 xl:h-32 xl:max-w-60"
           />
         </div>
       </div>
     </div>
   );
-}
+});
 
 interface CueLaneProps {
   activeCues: readonly KeyPoseCue[];
@@ -299,7 +325,7 @@ interface CueLaneProps {
   videoAspectRatio?: number;
   isPlaying: boolean;
   getPlaybackTime: () => number;
-  registerCueSync: (listener: (playbackTimeSec: number) => void) => () => void;
+  registerCueSync: (listener: CueSyncListener) => () => void;
   registerHitZonePulse: (listener: () => void) => () => void;
 }
 
@@ -308,7 +334,7 @@ interface CueLaneProps {
  * containing a guide rail, cyan/fuchsia Hit-Zone ring with arrival pulse,
  * and compositor-animated aspect-preserving inline SVG Key Pose Cues.
  */
-export function CueLane({
+export const CueLane = memo(function CueLane({
   activeCues,
   cueRunKey,
   videoAspectRatio = DEFAULT_CUE_ASPECT_RATIO,
@@ -353,10 +379,10 @@ export function CueLane({
     <div
       aria-hidden="true"
       data-cue-lane="true"
-      className="pointer-events-none absolute inset-x-0 bottom-3 z-20 h-17 select-none sm:bottom-4 sm:h-19 md:h-22 lg:h-26 xl:h-29"
+      className="pointer-events-none absolute inset-x-0 bottom-3 z-20 h-22 select-none sm:bottom-4 sm:h-24 md:h-27 lg:h-30 xl:h-34"
     >
-      {/* Runway span: left edge aligns with Hit-Zone center (0%), right edge flush with container (100%) */}
-      <div className="absolute inset-y-0 right-0 left-[max(47%,11rem)] sm:left-1/2 md:left-[65%]">
+      {/* Runway span: centered Hit-Zone below md, extending into a longer right-side runway from md up */}
+      <div className="absolute inset-y-0 right-4 left-1/2 sm:right-6 md:right-6 md:left-[62%] lg:right-[5%] lg:left-[64%] xl:right-[6%] xl:left-[66%] xl:max-w-[32rem]">
         <div className="absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-cyan-400/60 via-fuchsia-400/30 to-transparent" />
 
         <div
@@ -373,7 +399,8 @@ export function CueLane({
         {activeCues.map((cue) => (
           <KeyPoseCueItem
             key={`${cueRunKey}-${cue.index}`}
-            cue={cue}
+            pose={cue.pose}
+            cueIndex={cue.index}
             videoAspectRatio={videoAspectRatio}
             isPlaying={isPlaying}
             prefersReducedMotion={prefersReducedMotion}
@@ -384,4 +411,4 @@ export function CueLane({
       </div>
     </div>
   );
-}
+});

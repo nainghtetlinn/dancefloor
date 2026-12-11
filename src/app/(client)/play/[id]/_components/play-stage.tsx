@@ -78,6 +78,8 @@ export function PlayStage({ track }: PlayStageProps) {
         artist={track.artist}
         isLoading={stage.isLoading}
         choreographyLoading={stage.choreographyLoading}
+        videoLoading={stage.videoLoading}
+        videoProgress={stage.videoProgress}
         videoReady={stage.videoReady}
         modelSetupSettled={stage.modelSetupSettled}
         cameraSetupSettled={stage.cameraSetupSettled}

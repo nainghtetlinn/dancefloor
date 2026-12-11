@@ -120,14 +120,21 @@ export function usePlayStage(track: PublishedTrack) {
     choreographyLoading,
     choreographyError,
     reloadChoreography,
+    videoBlobUrl,
+    videoLoading,
+    videoProgress,
+    videoDownloadError,
+    reloadVideo,
   } = useTrackAssets({
+    trackId: track.id,
+    title: track.title,
+    artist: track.artist,
     choreographyUrl: track.choreographyUrl,
+    videoUrl: track.videoUrl,
   });
 
   const [videoReady, setVideoReady] = useState(false);
-  const [videoError, setVideoError] = useState<string | null>(
-    track.videoUrl ? null : "Track video is unavailable.",
-  );
+  const [videoError, setVideoError] = useState<string | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [videoNaturalSize, setVideoNaturalSize] = useState<{
     width: number;
@@ -163,7 +170,8 @@ export function usePlayStage(track: PublishedTrack) {
     DEFAULT_SETTINGS.muted,
   );
 
-  const stageError = choreographyError ?? videoError ?? webglError;
+  const stageError =
+    choreographyError ?? videoDownloadError ?? videoError ?? webglError;
   const isStageReady = choreography !== null && videoReady && poseSetupSettled;
   const choreographyRef = useRef(choreography);
   choreographyRef.current = choreography;
@@ -265,16 +273,10 @@ export function usePlayStage(track: PublishedTrack) {
     setVideoReady(false);
     setVideoNaturalSize({ width: 0, height: 0 });
     setVideoDuration(null);
-    setVideoError(track.videoUrl ? null : "Track video is unavailable.");
+    setVideoError(null);
     setCountdownValue(PLAY_COUNTDOWN_SECONDS);
     applySessionEvent("RESET");
-  }, [
-    track.videoUrl,
-    resetScoringSession,
-    resetCueRun,
-    syncElapsedSeconds,
-    applySessionEvent,
-  ]);
+  }, [resetScoringSession, resetCueRun, syncElapsedSeconds, applySessionEvent]);
 
   const renderCurrentVideoFrame = useCallback(() => {
     const renderer = chromaRendererRef.current;
@@ -393,7 +395,7 @@ export function usePlayStage(track: PublishedTrack) {
     if (!video) return;
 
     resetVideoPlaybackState();
-    if (!track.videoUrl) {
+    if (!videoBlobUrl) {
       return;
     }
 
@@ -482,7 +484,7 @@ export function usePlayStage(track: PublishedTrack) {
       video.pause();
     };
   }, [
-    track.videoUrl,
+    videoBlobUrl,
     resetVideoPlaybackState,
     renderCurrentVideoFrame,
     finalizeScoringOnComplete,
@@ -552,7 +554,9 @@ export function usePlayStage(track: PublishedTrack) {
       }
 
       syncElapsedSeconds(time);
-      syncCuesAtTime(time, choreography.keyPoses, { emitPlaybackSync: true });
+      syncCuesAtTime(time, choreography.keyPoses, {
+        emitPlaybackSync: !video.paused,
+      });
 
       if (cameraModeRef.current === "ready") {
         applyScoringState(
@@ -752,19 +756,27 @@ export function usePlayStage(track: PublishedTrack) {
     if (choreographyError) {
       void reloadChoreography();
     }
-    if (videoError && track.videoUrl) {
-      resetVideoPlaybackState();
-      trackVideoRef.current?.load();
+    if (videoDownloadError) {
+      void reloadVideo();
+    } else if (videoError) {
+      if (videoBlobUrl) {
+        resetVideoPlaybackState();
+        trackVideoRef.current?.load();
+      } else {
+        void reloadVideo();
+      }
     }
     if (webglError) {
       initWebGLRenderer();
     }
   }, [
     choreographyError,
+    videoDownloadError,
     videoError,
+    videoBlobUrl,
     webglError,
-    track.videoUrl,
     reloadChoreography,
+    reloadVideo,
     resetVideoPlaybackState,
     initWebGLRenderer,
   ]);
@@ -822,15 +834,18 @@ export function usePlayStage(track: PublishedTrack) {
     stageBoundsRef,
     stageSize,
     trackVideoRef,
-    trackVideoUrl: track.videoUrl,
+    trackVideoUrl: videoBlobUrl,
     cameraVideoRef: videoRef,
     isLoading:
-      !stageError && (choreographyLoading || !videoReady || !poseSetupSettled),
+      !stageError &&
+      (choreographyLoading || videoLoading || !videoReady || !poseSetupSettled),
     choreographyLoading,
+    videoLoading,
+    videoProgress,
     videoReady,
     modelSetupSettled,
     cameraSetupSettled,
-    videoError,
+    videoError: videoDownloadError ?? videoError,
     stageError,
     cameraMode,
     cameraReadiness,

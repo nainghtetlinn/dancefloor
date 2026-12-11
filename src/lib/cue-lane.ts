@@ -546,6 +546,46 @@ export function projectCueSkeleton(
   };
 }
 
+const projectionCache = new WeakMap<
+  Keypoints,
+  Map<string, CueSkeletonProjection>
+>();
+
+/**
+ * Memoizes `projectCueSkeleton` per immutable `Keypoints` reference and
+ * `(aspectRatio, threshold)` key so Cue Lane mounts, replays, and scrubs
+ * reuse precomputed SVG geometry in O(1).
+ */
+export function getCachedCueSkeletonProjection(
+  keypoints: Keypoints,
+  aspectRatio: number = DEFAULT_CUE_ASPECT_RATIO,
+  threshold: number = CUE_POSE_THRESHOLD,
+): CueSkeletonProjection {
+  const safeAspect =
+    Number.isFinite(aspectRatio) && aspectRatio > 0
+      ? aspectRatio
+      : DEFAULT_CUE_ASPECT_RATIO;
+  const safeThreshold =
+    Number.isFinite(threshold) && threshold >= 0
+      ? threshold
+      : CUE_POSE_THRESHOLD;
+  const cacheKey = `${safeAspect}:${safeThreshold}`;
+
+  let byParams = projectionCache.get(keypoints);
+  const existing = byParams?.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+
+  const projection = projectCueSkeleton(keypoints, safeAspect, safeThreshold);
+  if (!byParams) {
+    byParams = new Map();
+    projectionCache.set(keypoints, byParams);
+  }
+  byParams.set(cacheKey, projection);
+  return projection;
+}
+
 export interface CueAnimationOffsetInput {
   playbackTimeSec: number;
   poseAudioTimestampSec: number;
@@ -612,51 +652,57 @@ export function hasCueArrivalCrossing(
   return false;
 }
 
-// Offset past the centered (-50%) cue anchor so the entire SVG + stroke/head overhang (even on 9:16 portrait cues) starts outside right-0.
-const CUE_SPAWN_X_OFFSET = "65%";
+const CUE_FADE_IN_OFFSET = 0.16;
 
 const CUE_FULL_MOTION_KEYFRAMES: Keyframe[] = [
   {
-    opacity: 1,
-    transform: `translate3d(${CUE_SPAWN_X_OFFSET}, 0, 0) scale(1)`,
+    opacity: 0,
+    transform: "scale(0.86)",
     offset: 0,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
   {
     opacity: 1,
-    transform: "translate3d(0, 0, 0) scale(1)",
+    transform: "scale(1)",
+    offset: CUE_FADE_IN_OFFSET,
+  },
+  {
+    opacity: 1,
+    transform: "scale(1)",
     offset: CUE_ARRIVAL_OFFSET,
     easing: "cubic-bezier(0.22, 1, 0.36, 1)",
   },
   {
     opacity: 0,
-    transform: "translate3d(0, 0, 0) scale(1.32)",
+    transform: "scale(1.32)",
     offset: 1,
   },
 ];
 
 const CUE_REDUCED_MOTION_KEYFRAMES: Keyframe[] = [
   {
-    opacity: 1,
-    transform: `translate3d(${CUE_SPAWN_X_OFFSET}, 0, 0)`,
+    opacity: 0,
     offset: 0,
   },
   {
     opacity: 1,
-    transform: "translate3d(0, 0, 0)",
+    offset: CUE_FADE_IN_OFFSET,
+  },
+  {
+    opacity: 1,
     offset: CUE_ARRIVAL_OFFSET,
   },
   {
     opacity: 0,
-    transform: "translate3d(0, 0, 0)",
     offset: 1,
   },
 ];
 
 /**
- * Selects WAAPI motion keyframes for a Key Pose Cue: spawns just outside the
- * rightmost edge at full opacity and glides linearly to the Hit-Zone, keeping
- * the `1.32x` arrival burst under normal motion while suppressing decorative
- * scaling under `prefers-reduced-motion: reduce`.
+ * Selects WAAPI motion keyframes for a Key Pose Cue: fades in smoothly near the
+ * right tail of the runway and glides to the Hit-Zone, keeping the `1.32x`
+ * arrival burst under normal motion while stripping decorative scaling under
+ * `prefers-reduced-motion: reduce`.
  */
 export function selectCueMotionKeyframes(
   prefersReducedMotion: boolean,
