@@ -4,6 +4,7 @@ import {
   analyzeAudioFrame,
   createStageAudioAnalyzerState,
   extractFrequencyBands,
+  extractSpectrumColumns,
 } from "./stage-audio-analyzer";
 
 function makeFftBins(
@@ -157,4 +158,67 @@ test("analyzeAudioFrame pauses reactivity in paused mode and decays cleanly in i
   });
   assert.equal(idle.beatDetected, false);
   assert.ok(idle.beatPulse < state.beatPulse);
+});
+
+test("extractSpectrumColumns maps FFT bins into normalized grid columns, freezes when paused, and decays when idle", () => {
+  const sampleRate = 48000;
+  const binCount = 512;
+  const columnCount = 16;
+
+  // Empty or silent input produces zeroed columns
+  assert.deepEqual(
+    extractSpectrumColumns(new Uint8Array(0), columnCount, sampleRate),
+    Array(columnCount).fill(0),
+  );
+
+  const bassHeavy = makeFftBins(binCount, sampleRate, [
+    { minHz: 45, maxHz: 180, value: 255 },
+  ]);
+  const bassCols = extractSpectrumColumns(bassHeavy, columnCount, sampleRate);
+  assert.equal(bassCols.length, columnCount);
+  assert.ok(
+    bassCols[0] > 0.6 || bassCols[1] > 0.6,
+    "Expected lower columns to light up for bass frequencies",
+  );
+  assert.equal(bassCols[columnCount - 1], 0);
+
+  const highHeavy = makeFftBins(binCount, sampleRate, [
+    { minHz: 2800, maxHz: 6000, value: 230 },
+  ]);
+  const highCols = extractSpectrumColumns(highHeavy, columnCount, sampleRate);
+  assert.equal(highCols[0], 0);
+  assert.ok(
+    highCols[columnCount - 2] > 0.5 || highCols[columnCount - 1] > 0.5,
+    "Expected upper columns to light up for high frequencies",
+  );
+
+  // analyzeAudioFrame exposes smoothed spectrumColumns that freeze on paused and decay on idle
+  let state = createStageAudioAnalyzerState();
+  state = analyzeAudioFrame(state, {
+    bins: bassHeavy,
+    dtSec: 0.03,
+    sampleRate,
+    mode: "playing",
+    spectrumColumnCount: columnCount,
+  });
+  assert.equal(state.spectrumColumns.length, columnCount);
+  assert.ok(state.spectrumColumns[0] > 0.2 || state.spectrumColumns[1] > 0.2);
+
+  const paused = analyzeAudioFrame(state, {
+    bins: new Uint8Array(binCount),
+    dtSec: 0.08,
+    sampleRate,
+    mode: "paused",
+    spectrumColumnCount: columnCount,
+  });
+  assert.deepEqual(paused.spectrumColumns, state.spectrumColumns);
+
+  const idle = analyzeAudioFrame(state, {
+    bins: bassHeavy,
+    dtSec: 0.08,
+    sampleRate,
+    mode: "idle",
+    spectrumColumnCount: columnCount,
+  });
+  assert.ok(idle.spectrumColumns[0] <= state.spectrumColumns[0]);
 });

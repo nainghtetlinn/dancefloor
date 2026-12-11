@@ -46,6 +46,7 @@ function createMockCosmicSkyContext() {
       currentSegments = [];
     },
     clip() {},
+    fillRect() {},
     moveTo(x, y) {
       cursorX = x;
       cursorY = y;

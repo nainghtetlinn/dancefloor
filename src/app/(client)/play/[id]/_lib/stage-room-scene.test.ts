@@ -374,15 +374,27 @@ test("renderStageRoomFrame draws open two-plane room, glowing seam, clipped floo
   assert.equal(emptyMock.strokeSegments.length, 0);
 });
 
-test("beat hits emit expanding floor shockwaves and sparse seam tiles, freeze when paused, and stay disabled under reduced motion", () => {
+test("Stage Floor grid lights up stacked perspective equalizer cells per spectrum column, emits no shockwave rings, freezes when paused, and stays calm at start or under reduced motion", () => {
   const geom = computeRoomGeometry(1280, 800);
   let state = createStageRoomState({
-    mode: "playing",
+    mode: "idle",
     prefersReducedMotion: false,
   });
-  const baseGridOpacity = state.gridOpacity;
 
-  // Beat hit spawns a shockwave ring, illuminates sparse seam tiles, and boosts grid brightness
+  // Idle / start of video renders clean grid with zero spectrum cells and zero floor wave rings
+  const idleMock = createMockCanvas2DContext();
+  renderStageRoomFrame(idleMock.ctx, state, geom);
+  const idleFloorFills = idleMock.fillCallCount;
+  assert.equal(
+    idleMock.ellipses.filter((e) => e.y > geom.seamY).length,
+    0,
+    "Expected no floor shockwave rings",
+  );
+
+  const baseGridOpacity = state.gridOpacity;
+  const spectrum = [0.9, 0.75, 0.5, 0.2, 0.85, 0.4, 0.1, 0.65];
+
+  // Active playback illuminates stacked perspective grid cells across columns and boosts grid brightness
   state = stepStageRoomState(state, {
     dtSec: 0.016,
     mode: "playing",
@@ -392,66 +404,52 @@ test("beat hits emit expanding floor shockwaves and sparse seam tiles, freeze wh
       beatPulse: 0.9,
       beatDetected: true,
       beatIntensity: 0.9,
+      spectrumColumns: spectrum,
     },
   });
-  assert.equal(state.shockwaves.length, 1);
-  assert.ok(state.seamTiles.length >= 2);
+  assert.deepEqual(state.floorSpectrumColumns, spectrum);
   assert.ok(state.gridOpacity > baseGridOpacity);
 
-  // Shockwave expands over subsequent frames and renders a perspective ellipse
-  const progressed = stepStageRoomState(state, {
-    dtSec: 0.08,
-    mode: "playing",
-    prefersReducedMotion: false,
-    audio: {
-      bass: 0.3,
-      beatPulse: 0.4,
-      beatDetected: false,
-      beatIntensity: 0,
-    },
-  });
-  assert.ok(progressed.shockwaves[0].progress > state.shockwaves[0].progress);
-
   const activeMock = createMockCanvas2DContext();
-  renderStageRoomFrame(activeMock.ctx, progressed, geom);
+  renderStageRoomFrame(activeMock.ctx, state, geom);
+  assert.equal(
+    activeMock.ellipses.filter((e) => e.y > geom.seamY).length,
+    0,
+    "Expected no expanding wave ellipses on the floor",
+  );
   assert.ok(
-    activeMock.ellipses.some((e) => e.rx > e.ry && e.y > geom.seamY),
-    "Expected perspective floor shockwave ellipse below seamY",
+    activeMock.fillCallCount > idleFloorFills + 10,
+    `Expected stacked perspective grid cells to be filled (${activeMock.fillCallCount} vs ${idleFloorFills})`,
   );
 
-  // Paused mode freezes shockwave progress and seam tile decay
-  const paused = stepStageRoomState(progressed, {
+  // Paused mode freezes spectrum columns in place
+  const paused = stepStageRoomState(state, {
     dtSec: 0.1,
     mode: "paused",
     prefersReducedMotion: false,
     audio: {
-      bass: 0.9,
-      beatPulse: 1,
-      beatDetected: true,
-      beatIntensity: 1,
+      bass: 0.1,
+      beatPulse: 0,
+      beatDetected: false,
+      beatIntensity: 0,
+      spectrumColumns: [0, 0, 0, 0],
     },
   });
-  assert.equal(paused.shockwaves.length, 1);
-  assert.equal(
-    paused.shockwaves[0].progress,
-    progressed.shockwaves[0].progress,
-  );
-  assert.equal(paused.seamTiles.length, progressed.seamTiles.length);
+  assert.deepEqual(paused.floorSpectrumColumns, spectrum);
 
-  // Shockwaves and seam tiles expire after advancing past duration in playing/idle
-  let expired = progressed;
-  for (let i = 0; i < 20; i++) {
-    expired = stepStageRoomState(expired, {
+  // Idle mode decays spectrum columns back to zero
+  let decayed = state;
+  for (let i = 0; i < 30; i++) {
+    decayed = stepStageRoomState(decayed, {
       dtSec: 0.08,
-      mode: "playing",
+      mode: "idle",
       prefersReducedMotion: false,
     });
   }
-  assert.equal(expired.shockwaves.length, 0);
-  assert.equal(expired.seamTiles.length, 0);
+  assert.ok(decayed.floorSpectrumColumns.every((v) => v === 0));
 
-  // Reduced motion disables shockwaves and seam tiles even on beat hits
-  const reduced = stepStageRoomState(progressed, {
+  // Reduced motion disables floor spectrum bars
+  const reduced = stepStageRoomState(state, {
     dtSec: 0.016,
     mode: "playing",
     prefersReducedMotion: true,
@@ -460,10 +458,10 @@ test("beat hits emit expanding floor shockwaves and sparse seam tiles, freeze wh
       beatPulse: 1,
       beatDetected: true,
       beatIntensity: 1,
+      spectrumColumns: spectrum,
     },
   });
-  assert.equal(reduced.shockwaves.length, 0);
-  assert.equal(reduced.seamTiles.length, 0);
+  assert.deepEqual(reduced.floorSpectrumColumns, []);
 });
 
 test("StageRoomScene integrates Cosmic Stage Wall stars/moon/aurora with mid/high audio bands and glossy floor sky reflections", () => {

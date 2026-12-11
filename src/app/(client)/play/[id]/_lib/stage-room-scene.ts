@@ -25,24 +25,7 @@ export const STAGE_SEAM_Y_RATIO = 0.735;
 export const STAGE_VANISHING_Y_OFFSET_RATIO = 0.145;
 export const CUE_LANE_FADE_START_FLOOR_RATIO = 0.36;
 export const FLOOR_DEPTH_LINE_COUNT = 8;
-export const MAX_ACTIVE_SHOCKWAVES = 4;
-export const SHOCKWAVE_DURATION_SEC = 0.78;
-export const SEAM_TILE_DECAY_RATE = 2.2;
-
-export type StageAccentVariant = "cyan" | "magenta";
-
-export interface FloorShockwave {
-  id: number;
-  progress: number;
-  intensity: number;
-  variant: StageAccentVariant;
-}
-
-export interface FloorSeamTile {
-  columnOffset: number;
-  intensity: number;
-  variant: StageAccentVariant;
-}
+export const MAX_FLOOR_SPECTRUM_ROWS = 6;
 
 export interface StageAudioFrameInput {
   bass: number;
@@ -51,6 +34,7 @@ export interface StageAudioFrameInput {
   beatPulse: number;
   beatDetected: boolean;
   beatIntensity: number;
+  spectrumColumns?: readonly number[];
 }
 
 export interface StageRoomState {
@@ -63,9 +47,7 @@ export interface StageRoomState {
   gridOpacity: number;
   bassEnergy: number;
   beatPulse: number;
-  nextBeatId: number;
-  shockwaves: readonly FloorShockwave[];
-  seamTiles: readonly FloorSeamTile[];
+  floorSpectrumColumns: readonly number[];
   cosmicSky: CosmicSkyState;
 }
 
@@ -242,16 +224,8 @@ export function projectFloorGrid(geometry: StageRoomGeometry): StageFloorGrid {
   return { depthLines, radialLines };
 }
 
-const SEAM_TILE_PATTERNS: readonly (readonly number[])[] = [
-  [-4, -1, 2],
-  [-3, 0, 3],
-  [-5, -2, 1, 4],
-  [-2, 0, 2],
-];
-
 function resolveAtmosphereIntensities(
   mode: StageAtmosphereMode,
-  elapsedSec: number,
   prefersReducedMotion: boolean,
   bassEnergy: number,
   beatPulse: number,
@@ -282,15 +256,13 @@ function resolveAtmosphereIntensities(
     };
   }
 
-  const waveRate = isPlaying ? 2.1 : 1.1;
-  const breath = Math.sin(elapsedSec * waveRate);
   const audioGridBoost = isPlaying ? bassEnergy * 0.24 + beatPulse * 0.34 : 0;
 
   return {
     isAnimating: true,
-    seamGlow: baseSeam + breath * (isPlaying ? 0.06 : 0.07),
-    lightingOpacity: baseLighting + breath * (isPlaying ? 0.07 : 0.08),
-    gridOpacity: baseGrid + breath * (isPlaying ? 0.05 : 0.04) + audioGridBoost,
+    seamGlow: baseSeam,
+    lightingOpacity: baseLighting,
+    gridOpacity: baseGrid + audioGridBoost,
   };
 }
 
@@ -310,17 +282,9 @@ export function createStageRoomState(
     elapsedSec,
     bassEnergy: 0,
     beatPulse: 0,
-    nextBeatId: 0,
-    shockwaves: [],
-    seamTiles: [],
+    floorSpectrumColumns: [],
     cosmicSky: createCosmicSkyState(),
-    ...resolveAtmosphereIntensities(
-      mode,
-      elapsedSec,
-      prefersReducedMotion,
-      0,
-      0,
-    ),
+    ...resolveAtmosphereIntensities(mode, prefersReducedMotion, 0, 0),
   };
 }
 
@@ -330,15 +294,10 @@ function advanceFloorEffects(
   mode: StageAtmosphereMode,
   prefersReducedMotion: boolean,
   audio?: StageAudioFrameInput,
-): Pick<
-  StageRoomState,
-  "nextBeatId" | "shockwaves" | "seamTiles" | "bassEnergy" | "beatPulse"
-> {
+): Pick<StageRoomState, "floorSpectrumColumns" | "bassEnergy" | "beatPulse"> {
   if (prefersReducedMotion) {
     return {
-      nextBeatId: state.nextBeatId,
-      shockwaves: [],
-      seamTiles: [],
+      floorSpectrumColumns: [],
       bassEnergy: 0,
       beatPulse: 0,
     };
@@ -346,58 +305,10 @@ function advanceFloorEffects(
 
   if (mode === "paused") {
     return {
-      nextBeatId: state.nextBeatId,
-      shockwaves: state.shockwaves,
-      seamTiles: state.seamTiles,
+      floorSpectrumColumns: state.floorSpectrumColumns,
       bassEnergy: state.bassEnergy,
       beatPulse: state.beatPulse,
     };
-  }
-
-  const progressStep = clampedDt / SHOCKWAVE_DURATION_SEC;
-  const nextShockwaves: FloorShockwave[] = [];
-  for (const ring of state.shockwaves) {
-    const nextProgress = ring.progress + progressStep;
-    if (nextProgress < 1) {
-      nextShockwaves.push({ ...ring, progress: nextProgress });
-    }
-  }
-
-  const tileMap = new Map<number, FloorSeamTile>();
-  for (const tile of state.seamTiles) {
-    const decayed = tile.intensity - clampedDt * SEAM_TILE_DECAY_RATE;
-    if (decayed > 0.02) {
-      tileMap.set(tile.columnOffset, { ...tile, intensity: decayed });
-    }
-  }
-
-  let nextBeatId = state.nextBeatId;
-  if (mode === "playing" && audio?.beatDetected) {
-    const variant: StageAccentVariant =
-      nextBeatId % 2 === 0 ? "cyan" : "magenta";
-    const beatIntensity = Math.min(1, Math.max(0.3, audio.beatIntensity));
-
-    nextShockwaves.push({
-      id: nextBeatId,
-      progress: 0,
-      intensity: beatIntensity,
-      variant,
-    });
-    if (nextShockwaves.length > MAX_ACTIVE_SHOCKWAVES) {
-      nextShockwaves.splice(0, nextShockwaves.length - MAX_ACTIVE_SHOCKWAVES);
-    }
-
-    const pattern = SEAM_TILE_PATTERNS[nextBeatId % SEAM_TILE_PATTERNS.length];
-    for (let i = 0; i < pattern.length; i++) {
-      const col = pattern[i];
-      tileMap.set(col, {
-        columnOffset: col,
-        intensity: Math.min(1, 0.65 + beatIntensity * 0.35),
-        variant: (nextBeatId + i) % 2 === 0 ? "cyan" : "magenta",
-      });
-    }
-
-    nextBeatId += 1;
   }
 
   const decay = Math.exp(-6 * clampedDt);
@@ -406,10 +317,19 @@ function advanceFloorEffects(
   const beatPulse =
     mode === "playing" && audio ? audio.beatPulse : state.beatPulse * decay;
 
+  let floorSpectrumColumns: readonly number[];
+  if (mode === "playing" && audio?.spectrumColumns) {
+    floorSpectrumColumns = audio.spectrumColumns;
+  } else {
+    const colDecay = Math.exp(-8 * clampedDt);
+    floorSpectrumColumns = state.floorSpectrumColumns.map((val) => {
+      const next = val * colDecay;
+      return next < 0.004 ? 0 : next;
+    });
+  }
+
   return {
-    nextBeatId,
-    shockwaves: nextShockwaves,
-    seamTiles: Array.from(tileMap.values()),
+    floorSpectrumColumns,
     bassEnergy,
     beatPulse,
   };
@@ -455,7 +375,6 @@ export function stepStageRoomState(
     cosmicSky,
     ...resolveAtmosphereIntensities(
       mode,
-      elapsedSec,
       prefersReducedMotion,
       effects.bassEnergy,
       effects.beatPulse,
@@ -579,70 +498,88 @@ function drawStageLightingWashes(
   }
 }
 
-function drawSeamAdjacentTiles(
+function lerpRayX(ray: FloorRadialLine, yFraction: number): number {
+  return ray.x1 + (ray.x2 - ray.x1) * yFraction;
+}
+
+function resolveSpectrumCellColor(rowFraction: number): RgbColor {
+  if (rowFraction < 0.35) return CYAN_RGB;
+  if (rowFraction < 0.7) return VIOLET_RGB;
+  return MAGENTA_RGB;
+}
+
+/**
+ * Renders Wave.js Example 2 (`Cubes`-style) stacked discrete grid cells across
+ * the anchored perspective Stage Floor columns in response to live FFT spectrum bins.
+ */
+function drawFloorSpectrumCells(
   ctx: StageRoomCanvas2DContext,
   geometry: StageRoomGeometry,
   grid: StageFloorGrid,
-  seamTiles: readonly FloorSeamTile[],
+  spectrumColumns: readonly number[],
+  mode: StageAtmosphereMode,
 ): void {
-  if (seamTiles.length === 0 || grid.depthLines.length === 0) return;
-
-  const { seamY, height } = geometry;
-  const targetRowY = grid.depthLines[0].y;
-  const rowFraction = (targetRowY - seamY) / Math.max(1, height - seamY);
-  const centerIndex = Math.floor(grid.radialLines.length / 2);
-
-  for (const tile of seamTiles) {
-    const leftIndex = centerIndex + tile.columnOffset;
-    const rightIndex = leftIndex + 1;
-    const leftRay = grid.radialLines[leftIndex];
-    const rightRay = grid.radialLines[rightIndex];
-    if (!leftRay || !rightRay) continue;
-
-    const leftBottomX = leftRay.x1 + (leftRay.x2 - leftRay.x1) * rowFraction;
-    const rightBottomX =
-      rightRay.x1 + (rightRay.x2 - rightRay.x1) * rowFraction;
-    const color = tile.variant === "cyan" ? CYAN_RGB : MAGENTA_RGB;
-
-    ctx.beginPath();
-    ctx.moveTo(leftRay.x1, seamY);
-    ctx.lineTo(rightRay.x1, seamY);
-    ctx.lineTo(rightBottomX, targetRowY);
-    ctx.lineTo(leftBottomX, targetRowY);
-    ctx.closePath();
-    ctx.fillStyle = rgba(color, 0.34 * tile.intensity);
-    ctx.fill();
+  if (
+    spectrumColumns.length === 0 ||
+    grid.radialLines.length < 2 ||
+    grid.depthLines.length === 0
+  ) {
+    return;
   }
-}
 
-function drawFloorShockwaves(
-  ctx: StageRoomCanvas2DContext,
-  geometry: StageRoomGeometry,
-  shockwaves: readonly FloorShockwave[],
-): void {
-  if (shockwaves.length === 0) return;
+  const { seamY, floorHeight } = geometry;
+  const columnCount = grid.radialLines.length - 1;
+  const maxRows = Math.min(MAX_FLOOR_SPECTRUM_ROWS, grid.depthLines.length);
+  const modeDim = mode === "paused" ? 0.6 : 1;
 
-  const { width, seamY, floorHeight, vanishingX } = geometry;
-  const originY = seamY + floorHeight * 0.22;
+  for (let col = 0; col < columnCount; col++) {
+    const sampleIdx = Math.min(
+      spectrumColumns.length - 1,
+      Math.floor((col / columnCount) * spectrumColumns.length),
+    );
+    const rawEnergy = spectrumColumns[sampleIdx];
+    if (!Number.isFinite(rawEnergy) || rawEnergy <= 0.03) continue;
 
-  for (const wave of shockwaves) {
-    const eased = 1 - (1 - wave.progress) * (1 - wave.progress);
-    const fade = (1 - wave.progress) * wave.intensity;
-    const radiusX = width * (0.055 + 0.56 * eased);
-    const radiusY = floorHeight * (0.025 + 0.48 * eased);
-    const color = wave.variant === "cyan" ? CYAN_RGB : MAGENTA_RGB;
+    // Gentle high-frequency visual lift so treble columns animate comparably to bass
+    const columnRatio = col / Math.max(1, columnCount - 1);
+    const energy = Math.min(1, rawEnergy * (1 + 0.3 * columnRatio));
+    const litRows = Math.min(maxRows, Math.ceil(energy * maxRows));
+    const leftRay = grid.radialLines[col];
+    const rightRay = grid.radialLines[col + 1];
 
-    ctx.beginPath();
-    ctx.lineWidth = Math.max(1.25, 3.2 * (1 - wave.progress * 0.65));
-    ctx.strokeStyle = rgba(color, 0.58 * fade);
-    ctx.ellipse(vanishingX, originY, radiusX, radiusY, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    for (let row = 0; row < litRows; row++) {
+      const rowTopY = row === 0 ? seamY : grid.depthLines[row - 1].y;
+      const rowBottomY = grid.depthLines[row].y;
+      const rowHeight = rowBottomY - rowTopY;
+      const padY = rowHeight * 0.14;
+      const cellTopY = rowTopY + padY;
+      const cellBottomY = rowBottomY - padY;
 
-    ctx.beginPath();
-    ctx.lineWidth = Math.max(2.5, 6.5 * (1 - wave.progress * 0.5));
-    ctx.strokeStyle = rgba(color, 0.16 * fade);
-    ctx.ellipse(vanishingX, originY, radiusX, radiusY, 0, 0, Math.PI * 2);
-    ctx.stroke();
+      const topFraction = (cellTopY - seamY) / Math.max(1, floorHeight);
+      const bottomFraction = (cellBottomY - seamY) / Math.max(1, floorHeight);
+
+      const topLeftX = lerpRayX(leftRay, topFraction);
+      const topRightX = lerpRayX(rightRay, topFraction);
+      const bottomLeftX = lerpRayX(leftRay, bottomFraction);
+      const bottomRightX = lerpRayX(rightRay, bottomFraction);
+
+      const topPadX = (topRightX - topLeftX) * 0.1;
+      const bottomPadX = (bottomRightX - bottomLeftX) * 0.1;
+
+      const rowFraction = row / Math.max(1, maxRows - 1);
+      const color = resolveSpectrumCellColor(rowFraction);
+      const cellAlpha =
+        (0.36 + 0.38 * energy) * (1 - rowFraction * 0.25) * modeDim;
+
+      ctx.beginPath();
+      ctx.moveTo(topLeftX + topPadX, cellTopY);
+      ctx.lineTo(topRightX - topPadX, cellTopY);
+      ctx.lineTo(bottomRightX - bottomPadX, cellBottomY);
+      ctx.lineTo(bottomLeftX + bottomPadX, cellBottomY);
+      ctx.closePath();
+      ctx.fillStyle = rgba(color, cellAlpha);
+      ctx.fill();
+    }
   }
 }
 
@@ -720,8 +657,14 @@ function drawStageFloor(
     ctx.fillRect(0, seamY, width, floorHeight);
   }
 
-  // Sparse beat-illuminated floor cells along the rear corner seam
-  drawSeamAdjacentTiles(ctx, geometry, grid, state.seamTiles);
+  // Stacked perspective grid equalizer cells (Wave.js Example 2 Cubes style)
+  drawFloorSpectrumCells(
+    ctx,
+    geometry,
+    grid,
+    state.floorSpectrumColumns,
+    state.mode,
+  );
 
   // Anchored perspective radial grid lines
   ctx.lineWidth = 1;
@@ -744,9 +687,6 @@ function drawStageFloor(
     ctx.lineTo(width, depthLine.y);
     ctx.stroke();
   }
-
-  // Expanding perspective shockwave rings emitted on bass beat hits
-  drawFloorShockwaves(ctx, geometry, state.shockwaves);
 
   // Dark fade beneath the Cue Lane zone to keep Key Pose Cues legible
   const cueFadeHeight = height - cueFadeTopY;

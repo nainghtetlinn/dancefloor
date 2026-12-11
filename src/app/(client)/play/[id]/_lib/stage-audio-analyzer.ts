@@ -2,12 +2,15 @@ import type { StageAtmosphereMode } from "./stage-room-scene";
 
 export const DEFAULT_FFT_SAMPLE_RATE = 44100;
 export const DEFAULT_ANALYSER_FFT_SIZE = 1024;
+export const DEFAULT_SPECTRUM_COLUMN_COUNT = 24;
 export const BEAT_REFRACTORY_SEC = 0.22;
 export const MIN_BEAT_BASS_ENERGY = 0.16;
 
 const BASS_RANGE_HZ: readonly [number, number] = [20, 250];
 const MID_RANGE_HZ: readonly [number, number] = [250, 2500];
 const HIGH_RANGE_HZ: readonly [number, number] = [2500, 12000];
+const SPECTRUM_MIN_HZ = 35;
+const SPECTRUM_MAX_HZ = 7200;
 
 const MAX_ANALYZER_DT_SEC = 0.1;
 
@@ -23,6 +26,7 @@ export interface StageAudioAnalyzerState extends AudioFrequencyBands {
   beatPulse: number;
   beatDetected: boolean;
   beatIntensity: number;
+  spectrumColumns: readonly number[];
 }
 
 export interface AnalyzeAudioFrameInput {
@@ -30,6 +34,7 @@ export interface AnalyzeAudioFrameInput {
   dtSec: number;
   sampleRate?: number;
   mode: StageAtmosphereMode;
+  spectrumColumnCount?: number;
 }
 
 function averageBandEnergy(
@@ -75,9 +80,60 @@ export function extractFrequencyBands(
 }
 
 /**
+ * Maps raw FFT byte magnitudes into `columnCount` logarithmically spaced
+ * normalized `[0, 1]` spectrum bars for the Stage Floor grid equalizer.
+ */
+export function extractSpectrumColumns(
+  bins: Uint8Array,
+  columnCount: number,
+  sampleRate = DEFAULT_FFT_SAMPLE_RATE,
+): number[] {
+  const safeCols = Math.max(0, Math.floor(columnCount));
+  if (safeCols === 0) return [];
+  if (bins.length < 2 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+    return new Array<number>(safeCols).fill(0);
+  }
+
+  const nyquist = sampleRate * 0.5;
+  const hzPerBin = nyquist / bins.length;
+  const maxHz = Math.min(SPECTRUM_MAX_HZ, nyquist);
+  const ratio = maxHz / SPECTRUM_MIN_HZ;
+  const result = new Array<number>(safeCols);
+
+  for (let col = 0; col < safeCols; col++) {
+    const f0 = SPECTRUM_MIN_HZ * ratio ** (col / safeCols);
+    const f1 = SPECTRUM_MIN_HZ * ratio ** ((col + 1) / safeCols);
+
+    let sum = 0;
+    let count = 0;
+    for (let i = 1; i < bins.length; i++) {
+      const centerHz = (i + 0.5) * hzPerBin;
+      if (centerHz >= f0 && centerHz < f1) {
+        sum += bins[i];
+        count += 1;
+      }
+    }
+
+    if (count > 0) {
+      result[col] = sum / (count * 255);
+    } else {
+      const nearestBin = Math.max(
+        1,
+        Math.min(bins.length - 1, Math.round((0.5 * (f0 + f1)) / hzPerBin)),
+      );
+      result[col] = bins[nearestBin] / 255;
+    }
+  }
+
+  return result;
+}
+
+/**
  * Creates the initial rolling audio analyzer state.
  */
-export function createStageAudioAnalyzerState(): StageAudioAnalyzerState {
+export function createStageAudioAnalyzerState(
+  spectrumColumnCount = DEFAULT_SPECTRUM_COLUMN_COUNT,
+): StageAudioAnalyzerState {
   return {
     bass: 0,
     mid: 0,
@@ -87,6 +143,9 @@ export function createStageAudioAnalyzerState(): StageAudioAnalyzerState {
     beatPulse: 0,
     beatDetected: false,
     beatIntensity: 0,
+    spectrumColumns: new Array<number>(Math.max(0, spectrumColumnCount)).fill(
+      0,
+    ),
   };
 }
 
@@ -109,15 +168,35 @@ function smoothToward(
   return current + (target - current) * alpha;
 }
 
+function smoothColumns(
+  previous: readonly number[],
+  target: readonly number[],
+  dtSec: number,
+): number[] {
+  const count = target.length;
+  const next = new Array<number>(count);
+  for (let i = 0; i < count; i++) {
+    const prev = i < previous.length ? previous[i] : 0;
+    next[i] = smoothToward(prev, target[i], dtSec, 34, 9.5);
+  }
+  return next;
+}
+
 /**
- * Advances audio band smoothing, adaptive rolling bass baseline tracking, and
- * refractory beat-onset detection for one frame.
+ * Advances audio band smoothing, spectrum column levels, adaptive rolling bass
+ * baseline tracking, and refractory beat-onset detection for one frame.
  */
 export function analyzeAudioFrame(
   state: StageAudioAnalyzerState,
   input: AnalyzeAudioFrameInput,
 ): StageAudioAnalyzerState {
-  const { bins, sampleRate = DEFAULT_FFT_SAMPLE_RATE, mode } = input;
+  const {
+    bins,
+    sampleRate = DEFAULT_FFT_SAMPLE_RATE,
+    mode,
+    spectrumColumnCount = state.spectrumColumns.length ||
+      DEFAULT_SPECTRUM_COLUMN_COUNT,
+  } = input;
   const dt = clampDt(input.dtSec);
 
   if (mode === "paused" || dt <= 0) {
@@ -129,6 +208,11 @@ export function analyzeAudioFrame(
 
   if (mode === "idle") {
     const decayFactor = Math.exp(-6 * dt);
+    const colDecay = Math.exp(-8 * dt);
+    const decayedCols = state.spectrumColumns.map((val) => {
+      const next = val * colDecay;
+      return next < 0.004 ? 0 : next;
+    });
     return {
       bass: state.bass * decayFactor,
       mid: state.mid * decayFactor,
@@ -138,10 +222,16 @@ export function analyzeAudioFrame(
       beatPulse: state.beatPulse * Math.exp(-5.5 * dt),
       beatDetected: false,
       beatIntensity: 0,
+      spectrumColumns: decayedCols,
     };
   }
 
   const raw = extractFrequencyBands(bins, sampleRate);
+  const rawColumns = extractSpectrumColumns(
+    bins,
+    spectrumColumnCount,
+    sampleRate,
+  );
   const nextCooldown = Math.max(0, state.beatCooldownSec - dt);
   const adaptiveThreshold = Math.max(
     MIN_BEAT_BASS_ENERGY,
@@ -176,5 +266,6 @@ export function analyzeAudioFrame(
     beatPulse,
     beatDetected,
     beatIntensity,
+    spectrumColumns: smoothColumns(state.spectrumColumns, rawColumns, dt),
   };
 }

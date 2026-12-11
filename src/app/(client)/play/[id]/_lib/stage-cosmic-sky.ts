@@ -87,6 +87,7 @@ export interface CosmicSkyCanvas2DContext {
   restore(): void;
   beginPath(): void;
   clip(): void;
+  fillRect(x: number, y: number, w: number, h: number): void;
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   closePath(): void;
@@ -441,127 +442,57 @@ export function stepCosmicSkyState(
   };
 }
 
-interface AuroraBandSpec {
-  baseYRatio: number;
-  amplitudeRatio: number;
-  thicknessRatio: number;
-  waveCycles: number;
-  driftSpeed: number;
-  phaseOffset: number;
+interface NebulaGlowSpec {
+  xRatio: number;
+  yRatio: number;
+  radiusRatio: number;
   color: RgbColor;
   baseAlpha: number;
 }
 
-const AURORA_BANDS: readonly AuroraBandSpec[] = [
+const COSMIC_NEBULA_GLOWS: readonly NebulaGlowSpec[] = [
   {
-    baseYRatio: 0.28,
-    amplitudeRatio: 0.055,
-    thicknessRatio: 0.15,
-    waveCycles: 2.2,
-    driftSpeed: 0.34,
-    phaseOffset: 0.4,
+    xRatio: 0.2,
+    yRatio: 0.44,
+    radiusRatio: 0.42,
     color: CYAN_RGB,
-    baseAlpha: 0.12,
+    baseAlpha: 0.09,
   },
   {
-    baseYRatio: 0.42,
-    amplitudeRatio: 0.048,
-    thicknessRatio: 0.14,
-    waveCycles: 1.8,
-    driftSpeed: -0.24,
-    phaseOffset: 2.1,
+    xRatio: 0.8,
+    yRatio: 0.38,
+    radiusRatio: 0.44,
     color: MAGENTA_RGB,
-    baseAlpha: 0.1,
+    baseAlpha: 0.08,
   },
 ];
 
-function computeAuroraEdgeY(
-  band: AuroraBandSpec,
-  t: number,
-  wallHeight: number,
-  drift: number,
-  amplitude: number,
-  halfThickness: number,
-  isBottomEdge: boolean,
-): number {
-  const centerY = wallHeight * band.baseYRatio;
-  // Pinch ribbon thickness near the horizontal center so the Main Stage silhouette stays calm
-  const centerCalmScale = 0.42 + 0.58 * Math.abs(t * 2 - 1);
-  const phase =
-    t * TWO_PI * band.waveCycles +
-    drift +
-    band.phaseOffset +
-    (isBottomEdge ? 0.55 : 0);
-  const edgeSign = isBottomEdge ? 0.75 : -0.5;
-  return (
-    centerY +
-    Math.sin(phase) * amplitude +
-    halfThickness * centerCalmScale * edgeSign
-  );
-}
-
-function drawAuroraRibbons({
+function drawCosmicNebulaGlow({
   ctx,
   width,
   wallHeight,
-  elapsedSec,
   skyState,
   mode,
   prefersReducedMotion,
 }: RenderCosmicStageWallInput): void {
   const modeScale = mode === "paused" ? 0.55 : mode === "playing" ? 1 : 0.72;
-  const swell = prefersReducedMotion ? 0.15 : skyState.auroraSwell;
-  const segments = 24;
+  const swell =
+    prefersReducedMotion || mode !== "playing" ? 0 : skyState.auroraSwell;
+  const span = Math.max(width, wallHeight);
 
-  for (const band of AURORA_BANDS) {
-    const centerY = wallHeight * band.baseYRatio;
-    const amplitude = wallHeight * band.amplitudeRatio * (1 + swell * 0.55);
-    const halfThickness =
-      wallHeight * band.thicknessRatio * (0.85 + swell * 0.5);
-    const drift = prefersReducedMotion ? 0 : elapsedSec * band.driftSpeed;
-    const peakAlpha = (band.baseAlpha + swell * 0.14) * modeScale;
+  for (const glow of COSMIC_NEBULA_GLOWS) {
+    const cx = width * glow.xRatio;
+    const cy = wallHeight * glow.yRatio;
+    const radius = span * glow.radiusRatio;
+    const alpha = (glow.baseAlpha + swell * 0.1) * modeScale;
 
-    const grad = ctx.createLinearGradient(
-      0,
-      centerY - halfThickness - amplitude,
-      0,
-      centerY + halfThickness + amplitude,
-    );
-    grad.addColorStop(0, rgba(band.color, 0));
-    grad.addColorStop(0.5, rgba(band.color, peakAlpha));
-    grad.addColorStop(1, rgba(band.color, 0));
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+    grad.addColorStop(0, rgba(glow.color, alpha));
+    grad.addColorStop(0.55, rgba(VIOLET_RGB, alpha * 0.35));
+    grad.addColorStop(1, rgba(glow.color, 0));
 
-    ctx.beginPath();
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      const y = computeAuroraEdgeY(
-        band,
-        t,
-        wallHeight,
-        drift,
-        amplitude,
-        halfThickness,
-        false,
-      );
-      if (i === 0) ctx.moveTo(t * width, y);
-      else ctx.lineTo(t * width, y);
-    }
-    for (let i = segments; i >= 0; i--) {
-      const t = i / segments;
-      const y = computeAuroraEdgeY(
-        band,
-        t,
-        wallHeight,
-        drift,
-        amplitude,
-        halfThickness,
-        true,
-      );
-      ctx.lineTo(t * width, y);
-    }
-    ctx.closePath();
     ctx.fillStyle = grad;
-    ctx.fill();
+    ctx.fillRect(0, 0, width, wallHeight);
   }
 }
 
@@ -719,7 +650,7 @@ export function renderCosmicStageWall(input: RenderCosmicStageWallInput): void {
   const layout = computeCosmicSkyLayout(width, wallHeight);
   const modeDim = mode === "paused" ? 0.6 : 1;
 
-  drawAuroraRibbons(input);
+  drawCosmicNebulaGlow(input);
 
   // Faint geometric constellation links
   ctx.lineWidth = 0.85;
