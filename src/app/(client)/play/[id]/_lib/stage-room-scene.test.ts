@@ -206,9 +206,11 @@ function createMockCanvas2DContext() {
     rx: number;
     ry: number;
   }> = [];
+  const arcs: Array<{ x: number; y: number; radius: number }> = [];
   const fillCalls: number[] = [];
   const gradients: Array<{
     type: "linear" | "radial";
+    y0: number;
     stops: Array<[number, string]>;
   }> = [];
 
@@ -220,8 +222,11 @@ function createMockCanvas2DContext() {
   let cursorX = 0;
   let cursorY = 0;
 
-  const makeGradient = (type: "linear" | "radial"): CanvasGradient => {
-    const entry = { type, stops: [] as Array<[number, string]> };
+  const makeGradient = (
+    type: "linear" | "radial",
+    y0: number,
+  ): CanvasGradient => {
+    const entry = { type, y0, stops: [] as Array<[number, string]> };
     gradients.push(entry);
     return {
       addColorStop(offset: number, color: string) {
@@ -270,14 +275,17 @@ function createMockCanvas2DContext() {
     fill() {
       fillCalls.push(1);
     },
+    arc(x, y, radius) {
+      arcs.push({ x, y, radius });
+    },
     ellipse(x, y, rx, ry) {
       ellipses.push({ x, y, rx, ry });
     },
-    createLinearGradient() {
-      return makeGradient("linear");
+    createLinearGradient(_x0, y0) {
+      return makeGradient("linear", y0);
     },
-    createRadialGradient() {
-      return makeGradient("radial");
+    createRadialGradient(_x0, y0) {
+      return makeGradient("radial", y0);
     },
   };
 
@@ -290,6 +298,7 @@ function createMockCanvas2DContext() {
     clipRects,
     strokeSegments,
     ellipses,
+    arcs,
     get fillCallCount() {
       return fillCalls.length;
     },
@@ -455,4 +464,47 @@ test("beat hits emit expanding floor shockwaves and sparse seam tiles, freeze wh
   });
   assert.equal(reduced.shockwaves.length, 0);
   assert.equal(reduced.seamTiles.length, 0);
+});
+
+test("StageRoomScene integrates Cosmic Stage Wall stars/moon/aurora with mid/high audio bands and glossy floor sky reflections", () => {
+  const geom = computeRoomGeometry(1280, 800);
+  let state = createStageRoomState({
+    mode: "playing",
+    prefersReducedMotion: false,
+  });
+
+  state = stepStageRoomState(state, {
+    dtSec: 0.05,
+    mode: "playing",
+    prefersReducedMotion: false,
+    audio: {
+      bass: 0.2,
+      mid: 0.85,
+      high: 0.8,
+      beatPulse: 0.1,
+      beatDetected: false,
+      beatIntensity: 0,
+    },
+  });
+
+  assert.ok(state.cosmicSky.auroraSwell > 0.3);
+  assert.ok(state.cosmicSky.starShimmer > 0.3);
+
+  const mock = createMockCanvas2DContext();
+  renderStageRoomFrame(mock.ctx, state, geom);
+
+  // Cosmic Stage Wall draws starfield and eclipsed ringed moon above the seam
+  const skyArcs = mock.arcs.filter((a) => a.y < geom.seamY);
+  assert.ok(skyArcs.length >= 40, "Expected stars and moon arcs on Stage Wall");
+  const moonRings = mock.ellipses.filter((e) => e.y < geom.seamY);
+  assert.ok(moonRings.length >= 2, "Expected ringed moon arcs on Stage Wall");
+
+  // Glossy sky/aurora reflections appear on the Stage Floor near the rear corner seam
+  const floorReflectionGrads = mock.gradients.filter(
+    (g) => g.type === "radial" && g.y0 === geom.seamY,
+  );
+  assert.ok(
+    floorReflectionGrads.length >= 1,
+    "Expected glossy sky/aurora reflection wash anchored near the Stage Floor seam",
+  );
 });

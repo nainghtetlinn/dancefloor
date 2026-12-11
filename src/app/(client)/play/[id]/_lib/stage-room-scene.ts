@@ -1,24 +1,30 @@
-export type StageAtmosphereMode = "idle" | "playing" | "paused";
+import {
+  type CosmicSkyCanvas2DContext,
+  type CosmicSkyState,
+  CYAN_CORE_RGB,
+  CYAN_RGB,
+  createCosmicSkyState,
+  INDIGO_RGB,
+  MAGENTA_CORE_RGB,
+  MAGENTA_RGB,
+  MAX_FRAME_DELTA_SEC,
+  type RgbColor,
+  renderCosmicStageWall,
+  rgba,
+  STAGE_MOON_X_NORM,
+  type StageAtmosphereMode,
+  stepCosmicSkyState,
+  VIOLET_RGB,
+} from "./stage-cosmic-sky";
 
-export type RgbColor = readonly [number, number, number];
-
-const CYAN_RGB: RgbColor = [34, 211, 238];
-const MAGENTA_RGB: RgbColor = [217, 70, 239];
-const VIOLET_RGB: RgbColor = [139, 92, 246];
-const INDIGO_RGB: RgbColor = [30, 27, 75];
-const CYAN_CORE_RGB: RgbColor = [165, 243, 252];
-const MAGENTA_CORE_RGB: RgbColor = [232, 121, 249];
-
-function rgba([r, g, b]: RgbColor, alpha: number): string {
-  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
-}
+export type { RgbColor, StageAtmosphereMode };
+export { MAX_FRAME_DELTA_SEC };
 
 export const MAX_STAGE_CANVAS_DPR = 2;
 export const STAGE_SEAM_Y_RATIO = 0.735;
 export const STAGE_VANISHING_Y_OFFSET_RATIO = 0.145;
 export const CUE_LANE_FADE_START_FLOOR_RATIO = 0.36;
 export const FLOOR_DEPTH_LINE_COUNT = 8;
-export const MAX_FRAME_DELTA_SEC = 0.1;
 export const MAX_ACTIVE_SHOCKWAVES = 4;
 export const SHOCKWAVE_DURATION_SEC = 0.78;
 export const SEAM_TILE_DECAY_RATE = 2.2;
@@ -40,6 +46,8 @@ export interface FloorSeamTile {
 
 export interface StageAudioFrameInput {
   bass: number;
+  mid?: number;
+  high?: number;
   beatPulse: number;
   beatDetected: boolean;
   beatIntensity: number;
@@ -58,6 +66,7 @@ export interface StageRoomState {
   nextBeatId: number;
   shockwaves: readonly FloorShockwave[];
   seamTiles: readonly FloorSeamTile[];
+  cosmicSky: CosmicSkyState;
 }
 
 export interface StageRoomStepInput {
@@ -67,45 +76,11 @@ export interface StageRoomStepInput {
   audio?: StageAudioFrameInput;
 }
 
-export interface StageRoomCanvas2DContext {
-  fillStyle: string | CanvasGradient | CanvasPattern;
-  strokeStyle: string | CanvasGradient | CanvasPattern;
-  lineWidth: number;
-  save(): void;
-  restore(): void;
-  beginPath(): void;
+export type StageRoomCanvas2DContext = CosmicSkyCanvas2DContext & {
   rect(x: number, y: number, w: number, h: number): void;
   clip(): void;
   fillRect(x: number, y: number, w: number, h: number): void;
-  moveTo(x: number, y: number): void;
-  lineTo(x: number, y: number): void;
-  closePath(): void;
-  stroke(): void;
-  fill(): void;
-  ellipse(
-    x: number,
-    y: number,
-    radiusX: number,
-    radiusY: number,
-    rotation: number,
-    startAngle: number,
-    endAngle: number,
-  ): void;
-  createLinearGradient(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-  ): CanvasGradient;
-  createRadialGradient(
-    x0: number,
-    y0: number,
-    r0: number,
-    x1: number,
-    y1: number,
-    r1: number,
-  ): CanvasGradient;
-}
+};
 
 export interface FloorDepthLine {
   y: number;
@@ -338,6 +313,7 @@ export function createStageRoomState(
     nextBeatId: 0,
     shockwaves: [],
     seamTiles: [],
+    cosmicSky: createCosmicSkyState(),
     ...resolveAtmosphereIntensities(
       mode,
       elapsedSec,
@@ -463,12 +439,20 @@ export function stepStageRoomState(
     prefersReducedMotion,
     audio,
   );
+  const cosmicSky = stepCosmicSkyState(state.cosmicSky, {
+    dtSec: clampedDt,
+    mode,
+    prefersReducedMotion,
+    midEnergy: mode === "playing" && audio ? (audio.mid ?? 0) : 0,
+    highEnergy: mode === "playing" && audio ? (audio.high ?? 0) : 0,
+  });
 
   return {
     mode,
     prefersReducedMotion,
     elapsedSec,
     ...effects,
+    cosmicSky,
     ...resolveAtmosphereIntensities(
       mode,
       elapsedSec,
@@ -508,6 +492,11 @@ function drawStageWall(
 ): void {
   const { width, seamY, vanishingX } = geometry;
 
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, width, seamY);
+  ctx.clip();
+
   const skyGrad = ctx.createLinearGradient(0, 0, 0, seamY);
   skyGrad.addColorStop(0, "#050614");
   skyGrad.addColorStop(0.48, "#0a0c26");
@@ -531,6 +520,18 @@ function drawStageWall(
   horizonGlow.addColorStop(1, "rgba(5, 6, 20, 0)");
   ctx.fillStyle = horizonGlow;
   ctx.fillRect(0, 0, width, seamY);
+
+  renderCosmicStageWall({
+    ctx,
+    width,
+    wallHeight: seamY,
+    elapsedSec: state.elapsedSec,
+    skyState: state.cosmicSky,
+    mode: state.mode,
+    prefersReducedMotion: state.prefersReducedMotion,
+  });
+
+  ctx.restore();
 }
 
 function drawStageLightingWashes(
@@ -650,7 +651,8 @@ function drawStageFloor(
   geometry: StageRoomGeometry,
   state: StageRoomState,
 ): void {
-  const { width, height, seamY, floorHeight, cueFadeTopY } = geometry;
+  const { width, height, seamY, floorHeight, vanishingX, cueFadeTopY } =
+    geometry;
   const grid = projectFloorGrid(geometry);
 
   ctx.save();
@@ -664,6 +666,40 @@ function drawStageFloor(
   floorGrad.addColorStop(1, "#04040e");
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, seamY, width, floorHeight);
+
+  // Glossy Stage Wall sky/aurora reflection washes near the rear corner seam
+  const auroraReflectStrength =
+    (0.75 + state.cosmicSky.auroraSwell * 0.55) * state.seamGlow;
+  const reflectionSources: readonly {
+    x: number;
+    color: RgbColor;
+    alpha: number;
+  }[] = [
+    { x: vanishingX * 0.65, color: CYAN_RGB, alpha: 0.12 },
+    { x: width * STAGE_MOON_X_NORM, color: MAGENTA_RGB, alpha: 0.1 },
+  ];
+  for (const src of reflectionSources) {
+    const reflectRadius = Math.max(width * 0.34, floorHeight * 1.1);
+    const reflectGrad = ctx.createRadialGradient(
+      src.x,
+      seamY,
+      0,
+      src.x,
+      seamY,
+      reflectRadius,
+    );
+    reflectGrad.addColorStop(
+      0,
+      rgba(src.color, src.alpha * auroraReflectStrength),
+    );
+    reflectGrad.addColorStop(
+      0.55,
+      rgba(VIOLET_RGB, 0.045 * auroraReflectStrength),
+    );
+    reflectGrad.addColorStop(1, rgba(src.color, 0));
+    ctx.fillStyle = reflectGrad;
+    ctx.fillRect(0, seamY, width, floorHeight);
+  }
 
   // Subtle Stage Lighting floor pools framing the Main Stage
   const poolCenterY = seamY + floorHeight * 0.25;
