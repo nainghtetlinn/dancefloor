@@ -41,8 +41,8 @@ The centered choreography region of the Play Stage where the Track's green-scree
 _Avoid_: Dance area, skeleton box
 
 **Stage Floor**:
-The perspective floor pad beneath the Main Stage that anchors the Player's view of the choreography.
-_Avoid_: Dance pad, stage mat
+The perspective neon floor pad beneath the Main Stage (shared by the Play Stage and Studio Track preview) that anchors the view of the choreography.
+_Avoid_: Dance pad, stage mat, dancefloor (for the floor pad)
 
 **Stage Lighting**:
 The ambient spotlight beams and glow framing the Main Stage.

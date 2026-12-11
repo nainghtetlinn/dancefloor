@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Layers, Move, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { CueSkeletonSvg } from "@/components/cue-lane";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -51,6 +52,8 @@ export function VideoSkeletonInspector({
   const tool = useVideoTrackStore((s) => s.tool);
   const activeKeypointIndex = useVideoTrackStore((s) => s.activeKeypointIndex);
   const showGhost = useVideoTrackStore((s) => s.showGhost);
+  const videoWidth = useVideoTrackStore((s) => s.videoWidth);
+  const videoHeight = useVideoTrackStore((s) => s.videoHeight);
   const setTool = useVideoTrackStore((s) => s.setTool);
   const setActiveKeypointIndex = useVideoTrackStore(
     (s) => s.setActiveKeypointIndex,
@@ -61,6 +64,14 @@ export function VideoSkeletonInspector({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const keypoints = selectedPose?.keypoints ?? null;
+  const videoAspectRatio =
+    videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : undefined;
+  const hasVisibleCueKeypoints =
+    keypoints !== null &&
+    ((keypoints[0]?.[2] ?? 0) >= threshold ||
+      keypoints
+        .slice(5)
+        .some((kp) => Number.isFinite(kp[2]) && kp[2] >= threshold));
 
   // Unmirrored video view: viewer-left of schematic corresponds to anatomical Right
   const resolveTargetIndex = (slotIdx: number) =>
@@ -161,7 +172,10 @@ export function VideoSkeletonInspector({
 
           <svg
             viewBox="0 0 100 132"
-            className="h-[260px] w-full max-w-[220px] select-none overflow-visible"
+            className={cn(
+              "w-full max-w-[220px] select-none overflow-visible",
+              selectedPose ? "h-[195px]" : "h-[260px]",
+            )}
           >
             <circle
               cx={50}
@@ -285,6 +299,42 @@ export function VideoSkeletonInspector({
             </span>
           </div>
         </div>
+
+        {selectedPose && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-muted-foreground">
+                Player Cue Preview
+              </span>
+              <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                {selectedPose.timestamp.toFixed(2)}s
+              </span>
+            </div>
+
+            <div className="relative flex h-44 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-[#090915] px-3 py-2">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-4 bottom-2 h-0.5 rounded-full bg-gradient-to-r from-cyan-300/60 via-cyan-300 to-fuchsia-400/70 shadow-[0_0_12px_rgba(34,211,238,0.45)]"
+              />
+              {!keypoints ? (
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  Pending MoveNet detection
+                </span>
+              ) : !hasVisibleCueKeypoints ? (
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  No cue keypoints ≥ {threshold.toFixed(2)}
+                </span>
+              ) : (
+                <CueSkeletonSvg
+                  keypoints={keypoints}
+                  videoAspectRatio={videoAspectRatio}
+                  threshold={threshold}
+                  className="relative z-10 block h-36 w-auto max-w-full overflow-visible"
+                />
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </aside>
   );
