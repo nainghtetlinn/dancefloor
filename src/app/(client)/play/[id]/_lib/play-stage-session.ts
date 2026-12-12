@@ -5,6 +5,7 @@ export type { StageAtmosphereMode };
 
 export type PlayStageStatus =
   | "pre-play"
+  | "framing"
   | "countdown"
   | "playing"
   | "paused"
@@ -29,6 +30,10 @@ export const PLAY_COUNTDOWN_SECONDS = 3;
 export type PlayStageEvent =
   | "PLAY_REQUEST"
   | "PLAY_START"
+  | "FRAMING_COMPLETE"
+  | "FRAMING_SKIP"
+  | "FRAMING_CANCEL"
+  | "CAMERA_DISCONNECT"
   | "PAUSE_REQUEST"
   | "MENU_OPEN"
   | "MENU_CLOSE"
@@ -41,18 +46,46 @@ export type PlayStageEvent =
   | "TRACK_COMPLETE"
   | "RESET";
 
+export interface PlayStageTransitionContext {
+  cameraMode?: PlayStageCameraMode;
+}
+
 /**
- * Transitions the Play Stage session state in response to playback, countdown, and Player events.
+ * Transitions the Play Stage session state in response to playback, framing, countdown, and Player events.
  */
 export function transitionPlayStageSession(
   session: PlayStageSession,
   event: PlayStageEvent,
+  context?: PlayStageTransitionContext,
 ): PlayStageSession {
   switch (event) {
-    case "PLAY_REQUEST":
-      return session.status === "pre-play"
+    case "PLAY_REQUEST": {
+      if (session.status !== "pre-play") {
+        return session;
+      }
+      if (context?.cameraMode === "preparing") {
+        return session;
+      }
+      return {
+        status: context?.cameraMode === "ready" ? "framing" : "playing",
+        countdownReturnTo: "pre-play",
+        isMenuOpen: false,
+      };
+    }
+    case "FRAMING_COMPLETE":
+    case "FRAMING_SKIP":
+      return session.status === "framing"
         ? {
-            status: "countdown",
+            status: "playing",
+            countdownReturnTo: "pre-play",
+            isMenuOpen: false,
+          }
+        : session;
+    case "FRAMING_CANCEL":
+    case "CAMERA_DISCONNECT":
+      return session.status === "framing"
+        ? {
+            status: "pre-play",
             countdownReturnTo: "pre-play",
             isMenuOpen: false,
           }
@@ -148,7 +181,7 @@ export function transitionPlayStageSession(
         isMenuOpen: false,
       };
     case "SCRUB":
-      if (session.status === "complete") {
+      if (session.status === "complete" || session.status === "framing") {
         return {
           status: "pre-play",
           countdownReturnTo: "pre-play",
@@ -368,12 +401,37 @@ export function getStageSetupRetryLabel(
 export function isCueLaneVisible(status: PlayStageStatus): boolean {
   switch (status) {
     case "pre-play":
+    case "framing":
     case "countdown":
     case "playing":
     case "paused":
     case "complete":
       return true;
   }
+}
+
+export interface PlayStageMenuDisabledInputs {
+  isStageReady: boolean;
+  hasStageError: boolean;
+  status: PlayStageStatus;
+}
+
+/**
+ * Returns `true` when the top HUD Menu/Pause control must be disabled
+ * (while loading, errored, during Body Framing, countdown, or completion).
+ */
+export function isPlayStageMenuDisabled({
+  isStageReady,
+  hasStageError,
+  status,
+}: PlayStageMenuDisabledInputs): boolean {
+  return (
+    !isStageReady ||
+    hasStageError ||
+    status === "framing" ||
+    status === "countdown" ||
+    status === "complete"
+  );
 }
 
 /**
@@ -389,6 +447,7 @@ export function resolveStageAtmosphereMode(
     case "paused":
       return "paused";
     case "pre-play":
+    case "framing":
     case "countdown":
     case "complete":
       return "idle";

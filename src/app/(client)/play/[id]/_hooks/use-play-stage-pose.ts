@@ -145,6 +145,7 @@ export function usePlayStagePose() {
   // Reset pose setup state synchronously before Next.js <Activity> hides the route
   useLayoutEffect(() => {
     return () => {
+      detectionGateRef.current.halt();
       setCameraSetupSettled(false);
       setModelSetupSettled(false);
       setIsRetryingSetup(false);

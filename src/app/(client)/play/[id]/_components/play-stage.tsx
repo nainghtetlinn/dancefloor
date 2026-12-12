@@ -67,12 +67,15 @@ export function PlayStage({ track }: PlayStageProps) {
         showCameraMonitor={stage.showCameraMonitor}
         mirrorCamera={stage.mirrorCamera}
         showPrePlayOverlay={stage.showPrePlayOverlay}
+        showFramingOverlay={stage.showFramingOverlay}
         cameraMode={stage.cameraMode}
         cameraReadiness={stage.cameraReadiness}
         moveNetReadiness={stage.moveNetReadiness}
         retryAction={stage.retryAction}
         isRetryingSetup={stage.isRetryingSetup}
         onStart={stage.handleStart}
+        onCancelFraming={stage.handleCancelFraming}
+        onSkipFraming={stage.handleSkipFraming}
         onRetrySetup={stage.handleRetrySetup}
       />
 

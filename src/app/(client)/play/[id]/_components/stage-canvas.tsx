@@ -8,6 +8,8 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  SkipForward,
+  X,
 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
@@ -63,12 +65,15 @@ interface StageCanvasProps {
   showCameraMonitor: boolean;
   mirrorCamera: boolean;
   showPrePlayOverlay: boolean;
+  showFramingOverlay: boolean;
   cameraMode: PlayStageCameraMode;
   cameraReadiness: CameraReadiness;
   moveNetReadiness: MoveNetReadiness;
   retryAction: StageSetupRetryAction;
   isRetryingSetup: boolean;
   onStart: () => void;
+  onCancelFraming: () => void;
+  onSkipFraming: () => void;
   onRetrySetup: () => void;
 }
 
@@ -95,12 +100,15 @@ export function StageCanvas({
   showCameraMonitor,
   mirrorCamera,
   showPrePlayOverlay,
+  showFramingOverlay,
   cameraMode,
   cameraReadiness,
   moveNetReadiness,
   retryAction,
   isRetryingSetup,
   onStart,
+  onCancelFraming,
+  onSkipFraming,
   onRetrySetup,
 }: StageCanvasProps) {
   const hasMeasuredStage = stageSize.width > 0 && stageSize.height > 0;
@@ -108,7 +116,7 @@ export function StageCanvas({
   return (
     <div
       data-stage-atmosphere={atmosphereMode}
-      className="relative z-10 flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 sm:pb-9"
+      className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden pb-7 sm:pb-9"
     >
       {/* Hidden cross-origin Track MP4 element driving WebGL frames & audio */}
       {/* biome-ignore lint/a11y/useMediaCaption: Dance Track MP4 provides music audio and WebGL chroma-key frames */}
@@ -193,14 +201,18 @@ export function StageCanvas({
         </div>
       </div>
 
-      {/* Top-left 4:3 Camera Monitor (hidden cleanly in Practice Mode while keeping cameraVideoRef mounted) */}
+      {/* Live camera feed container: full-screen Body Framing overlay or corner 4:3 Camera Monitor */}
       <div
-        aria-hidden={!showCameraMonitor}
+        aria-hidden={!showCameraMonitor && !showFramingOverlay}
         className={cn(
-          "pointer-events-none absolute",
-          showCameraMonitor
-            ? "top-0 left-4 z-20 aspect-[4/3] w-28 overflow-hidden border border-white/20 bg-[#0b0d1e]/90 shadow-[0_0_20px_rgba(34,211,238,0.18)] sm:left-6 sm:w-40 md:w-44"
-            : "top-0 left-0 size-px opacity-0",
+          showFramingOverlay
+            ? "fixed inset-0 z-30 flex flex-col items-center justify-center bg-[#09090d]"
+            : cn(
+                "pointer-events-none absolute",
+                showCameraMonitor
+                  ? "top-0 left-4 z-20 aspect-[4/3] w-28 overflow-hidden border border-white/20 bg-[#0b0d1e]/90 shadow-[0_0_20px_rgba(34,211,238,0.18)] sm:left-6 sm:w-40 md:w-44"
+                  : "top-0 left-0 size-px opacity-0",
+              ),
         )}
       >
         <video
@@ -208,13 +220,59 @@ export function StageCanvas({
           autoPlay
           playsInline
           muted
-          aria-label={showCameraMonitor ? "Camera Monitor" : undefined}
+          aria-label={
+            showFramingOverlay
+              ? "Live camera for Body Framing"
+              : showCameraMonitor
+                ? "Camera Monitor"
+                : undefined
+          }
           tabIndex={-1}
           className={cn(
-            "size-full object-cover",
+            "size-full",
+            showFramingOverlay ? "object-contain" : "object-cover",
             mirrorCamera && "scale-x-[-1]",
           )}
         />
+
+        {showFramingOverlay && (
+          <>
+            <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4 sm:top-6">
+              <div className="border border-accent/35 bg-[#09090d]/75 px-4 py-1.5 backdrop-blur-md">
+                <p className="font-mono font-semibold text-accent text-xs uppercase tracking-[0.22em] sm:text-sm">
+                  Body Framing
+                </p>
+              </div>
+            </div>
+
+            <div className="pointer-events-none absolute inset-x-0 bottom-6 z-10 flex flex-col items-center gap-3 px-4 sm:bottom-8">
+              <p className="font-mono text-white/75 text-xs uppercase tracking-[0.2em] sm:text-sm">
+                Press ESC to cancel
+              </p>
+              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="default"
+                  onClick={onCancelFraming}
+                  className="h-9 rounded-none border border-white/20 bg-[#09090d]/75 px-4 font-mono text-white/90 text-xs uppercase tracking-wider backdrop-blur-md hover:border-accent/60 hover:bg-accent/15 hover:text-white"
+                >
+                  <X />
+                  <span>Cancel</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="default"
+                  onClick={onSkipFraming}
+                  className="h-9 rounded-none border border-accent/55 bg-[#141633]/85 px-5 font-mono text-foreground text-xs uppercase tracking-wider shadow-[0_0_20px_rgba(34,211,238,0.2)] backdrop-blur-md hover:border-accent hover:bg-accent/20"
+                >
+                  <SkipForward />
+                  <span>Skip</span>
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {cueLane}

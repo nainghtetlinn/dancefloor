@@ -36,10 +36,12 @@ import {
 import {
   INITIAL_PLAY_STAGE_SESSION,
   isCueLaneVisible,
+  isPlayStageMenuDisabled,
   musicVolumeToGain,
   PLAY_COUNTDOWN_SECONDS,
   type PlayStageEvent,
   type PlayStageSession,
+  type PlayStageTransitionContext,
   resolveStageAtmosphereMode,
   transitionPlayStageSession,
 } from "../_lib/play-stage-session";
@@ -213,10 +215,17 @@ export function usePlayStage(track: PublishedTrack) {
   const stageSizeRef = useRef(stageSize);
   stageSizeRef.current = stageSize;
 
-  const applySessionEvent = useCallback((event: PlayStageEvent) => {
-    sessionRef.current = transitionPlayStageSession(sessionRef.current, event);
-    setSession((prev) => transitionPlayStageSession(prev, event));
-  }, []);
+  const applySessionEvent = useCallback(
+    (event: PlayStageEvent, context?: PlayStageTransitionContext) => {
+      sessionRef.current = transitionPlayStageSession(
+        sessionRef.current,
+        event,
+        context,
+      );
+      setSession((prev) => transitionPlayStageSession(prev, event, context));
+    },
+    [],
+  );
 
   const applyScoringState = useCallback(
     (nextScoringState: PlayStageScoringState) => {
@@ -720,54 +729,94 @@ export function usePlayStage(track: PublishedTrack) {
     [effectiveTrackDuration, rewindStageToStart],
   );
 
-  const startVideoPlayback = useCallback(() => {
-    const video = trackVideoRef.current;
-    if (!video || !isStageReady) return;
-    const previousSession = sessionRef.current;
-    ignoreNextPauseOnFinishRef.current = false;
+  const preparePlaybackStart = useCallback(
+    (video: HTMLVideoElement) => {
+      ignoreNextPauseOnFinishRef.current = false;
+      rewindIfFinished(video);
+      void stageAudioControllerRef.current?.ensureActive();
+    },
+    [rewindIfFinished],
+  );
 
-    rewindIfFinished(video);
+  const startVideoPlayback = useCallback(
+    (
+      event: "PLAY_REQUEST" | "COUNTDOWN_COMPLETE" | "FRAMING_SKIP",
+      context?: PlayStageTransitionContext,
+    ) => {
+      const video = trackVideoRef.current;
+      if (!video || !isStageReady) return;
+      const previousSession = sessionRef.current;
+      preparePlaybackStart(video);
 
-    void stageAudioControllerRef.current?.ensureActive();
-    applySessionEvent("COUNTDOWN_COMPLETE");
-    void video.play().catch((err) => {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      sessionRef.current = previousSession;
-      setSession(previousSession);
-    });
-  }, [isStageReady, rewindIfFinished, applySessionEvent]);
+      applySessionEvent(event, context);
+      void video.play().catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        sessionRef.current = previousSession;
+        setSession(previousSession);
+      });
+    },
+    [isStageReady, preparePlaybackStart, applySessionEvent],
+  );
 
-  // 3-second countdown timer driving Play, Resume, and Restart
+  // Cancel Body Framing cleanly back to pre-play if webcam disconnects or Model becomes unavailable
+  useEffect(() => {
+    if (session.status === "framing" && cameraMode !== "ready") {
+      resetPoseDetectionGuards();
+      applySessionEvent("CAMERA_DISCONNECT");
+    }
+  }, [session.status, cameraMode, resetPoseDetectionGuards, applySessionEvent]);
+
+  // 3-second countdown timer driving Resume from Pause Menu
   useEffect(() => {
     if (session.status !== "countdown") return;
     const timer = window.setTimeout(() => {
       if (countdownValue > 1) {
         setCountdownValue((prev) => prev - 1);
       } else {
-        startVideoPlayback();
+        startVideoPlayback("COUNTDOWN_COMPLETE");
       }
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [session.status, countdownValue, startVideoPlayback]);
 
-  const beginCountdown = useCallback(
-    (event: "PLAY_REQUEST" | "RESUME_REQUEST") => {
-      const video = trackVideoRef.current;
-      if (!video || !isStageReady) return;
-      ignoreNextPauseOnFinishRef.current = false;
-
-      void stageAudioControllerRef.current?.ensureActive();
-      rewindIfFinished(video);
-
-      setCountdownValue(PLAY_COUNTDOWN_SECONDS);
-      applySessionEvent(event);
-    },
-    [isStageReady, rewindIfFinished, applySessionEvent],
-  );
+  const beginResumeCountdown = useCallback(() => {
+    const video = trackVideoRef.current;
+    if (!video || !isStageReady) return;
+    preparePlaybackStart(video);
+    setCountdownValue(PLAY_COUNTDOWN_SECONDS);
+    applySessionEvent("RESUME_REQUEST");
+  }, [isStageReady, preparePlaybackStart, applySessionEvent]);
 
   const handleStart = useCallback(() => {
-    beginCountdown("PLAY_REQUEST");
-  }, [beginCountdown]);
+    const video = trackVideoRef.current;
+    if (!video || !isStageReady) return;
+    const mode = cameraModeRef.current;
+    if (mode === "preparing") return;
+
+    if (mode === "ready") {
+      preparePlaybackStart(video);
+      applySessionEvent("PLAY_REQUEST", { cameraMode: "ready" });
+      return;
+    }
+
+    startVideoPlayback("PLAY_REQUEST", { cameraMode: "practice" });
+  }, [
+    isStageReady,
+    preparePlaybackStart,
+    applySessionEvent,
+    startVideoPlayback,
+  ]);
+
+  const handleCancelFraming = useCallback(() => {
+    resetPoseDetectionGuards();
+    applySessionEvent("FRAMING_CANCEL");
+  }, [resetPoseDetectionGuards, applySessionEvent]);
+
+  const handleSkipFraming = useCallback(() => {
+    if (sessionRef.current.status !== "framing") return;
+    resetPoseDetectionGuards();
+    startVideoPlayback("FRAMING_SKIP");
+  }, [resetPoseDetectionGuards, startVideoPlayback]);
 
   const pauseWithSessionEvent = useCallback(
     (event: "PAUSE_REQUEST" | "MENU_OPEN") => {
@@ -795,8 +844,8 @@ export function usePlayStage(track: PublishedTrack) {
   }, [applySessionEvent]);
 
   const handleResume = useCallback(() => {
-    beginCountdown("RESUME_REQUEST");
-  }, [beginCountdown]);
+    beginResumeCountdown();
+  }, [beginResumeCountdown]);
 
   const handleRestart = useCallback(() => {
     const video = trackVideoRef.current;
@@ -871,6 +920,9 @@ export function usePlayStage(track: PublishedTrack) {
         if (status === "playing") {
           event.preventDefault();
           handlePause();
+        } else if (status === "framing") {
+          event.preventDefault();
+          handleCancelFraming();
         } else if (status === "countdown") {
           event.preventDefault();
           handleCancelCountdown();
@@ -906,7 +958,13 @@ export function usePlayStage(track: PublishedTrack) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleStart, handlePause, handleResume, handleCancelCountdown]);
+  }, [
+    handleStart,
+    handlePause,
+    handleResume,
+    handleCancelFraming,
+    handleCancelCountdown,
+  ]);
 
   const sampleAudioFrequencyData = useCallback(() => {
     return stageAudioControllerRef.current?.sampleFrequencyData() ?? null;
@@ -953,15 +1011,20 @@ export function usePlayStage(track: PublishedTrack) {
     countdownValue,
     showPrePlayOverlay:
       session.status === "pre-play" && isStageReady && !stageError,
+    showFramingOverlay:
+      session.status === "framing" &&
+      isStageReady &&
+      !stageError &&
+      cameraMode === "ready",
     showCountdownOverlay:
       session.status === "countdown" && isStageReady && !stageError,
     showMenuDialog: session.isMenuOpen && isStageReady && !stageError,
     isMenuPaused: session.status === "paused",
-    isMenuDisabled:
-      !isStageReady ||
-      Boolean(stageError) ||
-      session.status === "countdown" ||
-      session.status === "complete",
+    isMenuDisabled: isPlayStageMenuDisabled({
+      isStageReady,
+      hasStageError: Boolean(stageError),
+      status: session.status,
+    }),
     isPlaying: session.status === "playing",
     atmosphereMode: resolveStageAtmosphereMode(session.status),
     sampleAudioFrequencyData,
@@ -974,6 +1037,8 @@ export function usePlayStage(track: PublishedTrack) {
     handleResume,
     handleRestart,
     handleReplay,
+    handleCancelFraming,
+    handleSkipFraming,
     handleCancelCountdown,
     handleRetry,
     handleRetrySetup,
