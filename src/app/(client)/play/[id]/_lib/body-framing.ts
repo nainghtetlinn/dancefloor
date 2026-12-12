@@ -7,6 +7,7 @@ import {
   DEFAULT_CUE_ASPECT_RATIO,
   roundViewBoxDimension,
 } from "@/lib/cue-lane";
+import { mirrorKeypoints } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import { DEFAULT_POSE_THRESHOLD } from "./pose-comparison";
 
@@ -88,20 +89,77 @@ const FRAMING_BODY_LAYER_OPTIONS = {
   maxHeadRadius: 7.0,
 } as const;
 
+export type BodyFramingHint =
+  | "Show full body"
+  | "Show upper body"
+  | "Step back"
+  | "Move closer"
+  | "Center in outline"
+  | "Hold still...";
+
+export interface FramingAlignmentOptions {
+  mirrorCamera: boolean;
+  threshold?: number;
+}
+
+export interface FramingAlignmentResult {
+  isAligned: boolean;
+  hint: BodyFramingHint;
+}
+
+const PROFILE_EVALUATION_CONFIG: Record<
+  BodyFramingProfile,
+  {
+    requiredIndices: readonly number[];
+    spanLowerPair: readonly [number, number];
+    includeHipsInCenter: boolean;
+    spanBand: { min: number; max: number };
+  }
+> = {
+  "full-body": {
+    requiredIndices: [0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+    spanLowerPair: [15, 16],
+    includeHipsInCenter: true,
+    spanBand: { min: 0.55, max: 0.86 },
+  },
+  "half-body-waist": {
+    requiredIndices: [0, 5, 6, 7, 8, 9, 10, 11, 12],
+    spanLowerPair: [11, 12],
+    includeHipsInCenter: true,
+    spanBand: { min: 0.42, max: 0.8 },
+  },
+  "half-body-chest": {
+    requiredIndices: [0, 5, 6, 7, 8, 9, 10],
+    spanLowerPair: [5, 6],
+    includeHipsInCenter: false,
+    spanBand: { min: 0.13, max: 0.34 },
+  },
+};
+
+const SAFE_FRAME_MARGIN_X = 0.04;
+const SAFE_FRAME_MARGIN_Y = 0.04;
+const CENTER_CORRIDOR_HALF_WIDTH = 0.12;
+
+function isValidKeypoint(
+  kp: readonly [number, number, number] | undefined,
+  threshold: number,
+): kp is readonly [number, number, number] {
+  return (
+    kp !== undefined &&
+    Number.isFinite(kp[0]) &&
+    Number.isFinite(kp[1]) &&
+    Number.isFinite(kp[2]) &&
+    kp[2] >= threshold
+  );
+}
+
 function hasValidJoint(
   keypoints: VideoKeyPose["keypoints"],
   indices: readonly number[],
   threshold: number,
 ): boolean {
   for (const idx of indices) {
-    const kp = keypoints[idx];
-    if (
-      kp !== undefined &&
-      Number.isFinite(kp[0]) &&
-      Number.isFinite(kp[1]) &&
-      Number.isFinite(kp[2]) &&
-      kp[2] >= threshold
-    ) {
+    if (isValidKeypoint(keypoints[idx], threshold)) {
       return true;
     }
   }
@@ -265,5 +323,141 @@ export function projectFramingSilhouette(
     head,
     headRadius,
     bodyLayers,
+  };
+}
+
+/**
+ * Returns the initial prompt hint before the first live MoveNet pose resolves.
+ */
+export function getInitialFramingHint(
+  profile: BodyFramingProfile,
+): BodyFramingHint {
+  return profile === "full-body" ? "Show full body" : "Show upper body";
+}
+
+/**
+ * Normalizes incoming MoveNet keypoints into screen space matching `mirrorCamera`
+ * (`x -> 1 - x` and Left/Right index swap) while returning `null` for null or
+ * incomplete frames.
+ */
+export function normalizeFramingKeypoints(
+  keypoints: Keypoints | null,
+  mirrorCamera: boolean,
+): Keypoints | null {
+  if (!keypoints || keypoints.length < 17) {
+    return null;
+  }
+  return mirrorCamera ? (mirrorKeypoints(keypoints) as Keypoints) : keypoints;
+}
+
+/**
+ * Evaluates a live MoveNet pose frame against the Track's framing profile
+ * in priority order: (1) required joints visible, (2) safe frame margins,
+ * (3) vertical distance/scale band, and (4) horizontal centering corridor.
+ */
+export function evaluateFramingAlignment(
+  keypoints: Keypoints | null,
+  profile: BodyFramingProfile,
+  options: FramingAlignmentOptions,
+): FramingAlignmentResult {
+  const missingHint = getInitialFramingHint(profile);
+  const screenKeypoints = normalizeFramingKeypoints(
+    keypoints,
+    options.mirrorCamera,
+  );
+  if (!screenKeypoints) {
+    return { isAligned: false, hint: missingHint };
+  }
+
+  const threshold = options.threshold ?? DEFAULT_POSE_THRESHOLD;
+  const config = PROFILE_EVALUATION_CONFIG[profile];
+
+  // 1. Required joints visible
+  for (const idx of config.requiredIndices) {
+    if (!isValidKeypoint(screenKeypoints[idx], threshold)) {
+      return { isAligned: false, hint: missingHint };
+    }
+  }
+
+  // 2. Safe frame margins (unclipped edges)
+  let clippedVertically = false;
+  let clippedHorizontally = false;
+  for (const idx of config.requiredIndices) {
+    const [y, x] = screenKeypoints[idx];
+    if (y < SAFE_FRAME_MARGIN_Y || y > 1 - SAFE_FRAME_MARGIN_Y) {
+      clippedVertically = true;
+    }
+    if (x < SAFE_FRAME_MARGIN_X || x > 1 - SAFE_FRAME_MARGIN_X) {
+      clippedHorizontally = true;
+    }
+  }
+  if (clippedVertically) {
+    return { isAligned: false, hint: "Step back" };
+  }
+  if (clippedHorizontally) {
+    return { isAligned: false, hint: "Center in outline" };
+  }
+
+  // 3. Scale / distance fit
+  const [lowerA, lowerB] = config.spanLowerPair;
+  const lowerMidY =
+    (screenKeypoints[lowerA][0] + screenKeypoints[lowerB][0]) * 0.5;
+  const verticalSpan = lowerMidY - screenKeypoints[0][0];
+  if (verticalSpan < config.spanBand.min) {
+    return { isAligned: false, hint: "Move closer" };
+  }
+  if (verticalSpan > config.spanBand.max) {
+    return { isAligned: false, hint: "Step back" };
+  }
+
+  // 4. Horizontal centering
+  const shouldersMidX = (screenKeypoints[5][1] + screenKeypoints[6][1]) * 0.5;
+  const centerX = config.includeHipsInCenter
+    ? (shouldersMidX +
+        (screenKeypoints[11][1] + screenKeypoints[12][1]) * 0.5) *
+      0.5
+    : shouldersMidX;
+  if (Math.abs(centerX - 0.5) > CENTER_CORRIDOR_HALF_WIDTH) {
+    return { isAligned: false, hint: "Center in outline" };
+  }
+
+  return { isAligned: true, hint: "Hold still..." };
+}
+
+export const FRAMING_LOCK_IN_MS = 700;
+
+export interface FramingLockInState {
+  alignedSinceMs: number | null;
+  progress: number;
+  isComplete: boolean;
+}
+
+export const INITIAL_FRAMING_LOCK_IN_STATE: FramingLockInState = {
+  alignedSinceMs: null,
+  progress: 0,
+  isComplete: false,
+};
+
+/**
+ * Advances continuous alignment lock-in progress (`0 → 1`) across `~700ms`
+ * and resets immediately to `0` if alignment breaks.
+ */
+export function stepFramingLockIn(
+  state: FramingLockInState,
+  isAligned: boolean,
+  nowMs: number,
+): FramingLockInState {
+  if (!isAligned) {
+    return INITIAL_FRAMING_LOCK_IN_STATE;
+  }
+
+  const alignedSinceMs = state.alignedSinceMs ?? nowMs;
+  const elapsedMs = Math.max(0, nowMs - alignedSinceMs);
+  const progress = Math.min(1, elapsedMs / FRAMING_LOCK_IN_MS);
+
+  return {
+    alignedSinceMs,
+    progress,
+    isComplete: progress >= 1,
   };
 }

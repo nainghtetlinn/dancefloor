@@ -21,7 +21,15 @@ import {
   useHydratedSetting,
   useSettingsStore,
 } from "@/stores/useSettingsStore";
-import { classifyFramingProfile } from "../_lib/body-framing";
+import {
+  type BodyFramingHint,
+  classifyFramingProfile,
+  evaluateFramingAlignment,
+  type FramingLockInState,
+  getInitialFramingHint,
+  INITIAL_FRAMING_LOCK_IN_STATE,
+  stepFramingLockIn,
+} from "../_lib/body-framing";
 import {
   advanceScoringPlayback,
   computeRunningAverageScore,
@@ -205,6 +213,13 @@ export function usePlayStage(track: PublishedTrack) {
   sessionRef.current = session;
 
   const [countdownValue, setCountdownValue] = useState(PLAY_COUNTDOWN_SECONDS);
+  const [framingHint, setFramingHint] = useState<BodyFramingHint>(() =>
+    getInitialFramingHint("full-body"),
+  );
+  const [framingLockInProgress, setFramingLockInProgress] = useState(0);
+  const framingLockInRef = useRef<FramingLockInState>(
+    INITIAL_FRAMING_LOCK_IN_STATE,
+  );
 
   const mirrorCamera = useHydratedSetting(
     (state) => state.mirrorCamera,
@@ -787,7 +802,11 @@ export function usePlayStage(track: PublishedTrack) {
 
   const startVideoPlayback = useCallback(
     (
-      event: "PLAY_REQUEST" | "COUNTDOWN_COMPLETE" | "FRAMING_SKIP",
+      event:
+        | "PLAY_REQUEST"
+        | "COUNTDOWN_COMPLETE"
+        | "FRAMING_COMPLETE"
+        | "FRAMING_SKIP",
       context?: PlayStageTransitionContext,
     ) => {
       const video = trackVideoRef.current;
@@ -859,11 +878,102 @@ export function usePlayStage(track: PublishedTrack) {
     applySessionEvent("FRAMING_CANCEL");
   }, [resetPoseDetectionGuards, applySessionEvent]);
 
+  const resetFramingLockIn = useCallback(() => {
+    framingLockInRef.current = INITIAL_FRAMING_LOCK_IN_STATE;
+    setFramingLockInProgress(0);
+  }, []);
+
+  const finishFraming = useCallback(
+    (event: "FRAMING_COMPLETE" | "FRAMING_SKIP") => {
+      if (sessionRef.current.status !== "framing") return;
+      resetFramingLockIn();
+      resetPoseDetectionGuards();
+      startVideoPlayback(event);
+    },
+    [resetFramingLockIn, resetPoseDetectionGuards, startVideoPlayback],
+  );
+
   const handleSkipFraming = useCallback(() => {
-    if (sessionRef.current.status !== "framing") return;
-    resetPoseDetectionGuards();
-    startVideoPlayback("FRAMING_SKIP");
-  }, [resetPoseDetectionGuards, startVideoPlayback]);
+    finishFraming("FRAMING_SKIP");
+  }, [finishFraming]);
+
+  // Live MoveNet pose sampling, coaching hints, and ~700ms lock-in during Body Framing
+  useEffect(() => {
+    if (
+      session.status !== "framing" ||
+      !isStageReady ||
+      cameraMode !== "ready"
+    ) {
+      resetFramingLockIn();
+      return;
+    }
+
+    resetFramingLockIn();
+    setFramingHint(getInitialFramingHint(framingProfile));
+
+    let rafId = 0;
+
+    const tick = () => {
+      if (
+        sessionRef.current.status !== "framing" ||
+        cameraModeRef.current !== "ready"
+      ) {
+        return;
+      }
+
+      const nowMs =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+
+      triggerPoseDetection(nowMs / 1000, (keypoints) => {
+        if (
+          sessionRef.current.status !== "framing" ||
+          cameraModeRef.current !== "ready"
+        ) {
+          return;
+        }
+
+        const { mirrorCamera: currentMirror, threshold } =
+          useSettingsStore.getState();
+        const evaluation = evaluateFramingAlignment(keypoints, framingProfile, {
+          mirrorCamera: currentMirror,
+          threshold,
+        });
+        setFramingHint(evaluation.hint);
+
+        const evalNowMs =
+          typeof performance !== "undefined" ? performance.now() : Date.now();
+        const nextLockIn = stepFramingLockIn(
+          framingLockInRef.current,
+          evaluation.isAligned,
+          evalNowMs,
+        );
+        framingLockInRef.current = nextLockIn;
+        setFramingLockInProgress(nextLockIn.progress);
+
+        if (nextLockIn.isComplete) {
+          finishFraming("FRAMING_COMPLETE");
+        }
+      });
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      resetFramingLockIn();
+      resetPoseDetectionGuards();
+    };
+  }, [
+    session.status,
+    isStageReady,
+    cameraMode,
+    framingProfile,
+    triggerPoseDetection,
+    resetFramingLockIn,
+    resetPoseDetectionGuards,
+    finishFraming,
+  ]);
 
   const pauseWithSessionEvent = useCallback(
     (event: "PAUSE_REQUEST" | "MENU_OPEN") => {
@@ -1026,7 +1136,11 @@ export function usePlayStage(track: PublishedTrack) {
     trackVideoRef,
     trackVideoUrl: videoBlobUrl,
     cameraVideoRef: videoRef,
-    framingProfile,
+    framing: {
+      profile: framingProfile,
+      hint: framingHint,
+      lockInProgress: framingLockInProgress,
+    },
     isLoading:
       !stageError &&
       (choreographyLoading || videoLoading || !videoReady || !poseSetupSettled),

@@ -46,7 +46,7 @@ export function PlayStage({ track }: PlayStageProps) {
         trackVideoRef={stage.trackVideoRef}
         trackVideoUrl={stage.trackVideoUrl}
         cameraVideoRef={stage.cameraVideoRef}
-        framingProfile={stage.framingProfile}
+        framing={stage.framing}
         title={track.title}
         currentTime={stage.currentTime}
         duration={stage.duration}

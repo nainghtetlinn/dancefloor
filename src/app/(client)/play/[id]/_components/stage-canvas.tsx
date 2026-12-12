@@ -15,7 +15,7 @@ import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import type { StageDimensions } from "@/lib/chroma-key";
 import { cn, formatDuration } from "@/lib/utils";
-import type { BodyFramingProfile } from "../_lib/body-framing";
+import type { BodyFramingHint, BodyFramingProfile } from "../_lib/body-framing";
 import {
   POSE_JUDGMENT_POPUP_DURATION_SEC,
   type PoseJudgmentPopup,
@@ -49,6 +49,12 @@ const JUDGMENT_POPUP_STYLES: Record<PoseJudgment, string> = {
     "border-rose-400/85 text-rose-300 shadow-[0_0_16px_rgba(251,113,133,0.4)]",
 };
 
+export interface BodyFramingUiState {
+  profile: BodyFramingProfile;
+  hint: BodyFramingHint;
+  lockInProgress: number;
+}
+
 interface StageCanvasProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   stageBoundsRef: RefObject<HTMLDivElement | null>;
@@ -58,7 +64,7 @@ interface StageCanvasProps {
   trackVideoRef: RefObject<HTMLVideoElement | null>;
   trackVideoUrl: string | null;
   cameraVideoRef: RefObject<HTMLVideoElement | null>;
-  framingProfile: BodyFramingProfile;
+  framing: BodyFramingUiState;
   title: string;
   currentTime: number;
   duration: number;
@@ -96,7 +102,7 @@ export function StageCanvas({
   trackVideoRef,
   trackVideoUrl,
   cameraVideoRef,
-  framingProfile,
+  framing,
   title,
   currentTime,
   duration,
@@ -267,8 +273,9 @@ export function StageCanvas({
 
           {showFramingOverlay && (
             <FramingSilhouette
-              profile={framingProfile}
+              profile={framing.profile}
               aspectRatio={framingFrameSize.aspectRatio}
+              lockInProgress={framing.lockInProgress}
             />
           )}
         </div>
@@ -276,9 +283,16 @@ export function StageCanvas({
         {showFramingOverlay && (
           <>
             <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center px-4 sm:top-6">
-              <div className="border border-accent/35 bg-[#09090d]/75 px-4 py-1.5 backdrop-blur-md">
-                <p className="font-mono font-semibold text-accent text-xs uppercase tracking-[0.22em] sm:text-sm">
+              <div
+                role="status"
+                aria-live="polite"
+                className="border border-accent/40 bg-[#09090d]/80 px-5 py-2 text-center shadow-[0_0_20px_rgba(34,211,238,0.18)] backdrop-blur-md"
+              >
+                <p className="font-mono text-[10px] text-white/60 uppercase tracking-[0.22em]">
                   Body Framing
+                </p>
+                <p className="mt-0.5 font-extrabold text-accent text-sm uppercase tracking-[0.16em] sm:text-base">
+                  {framing.hint}
                 </p>
               </div>
             </div>
