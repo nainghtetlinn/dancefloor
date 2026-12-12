@@ -40,10 +40,13 @@ export function PlayStage({ track }: PlayStageProps) {
       <StageCanvas
         canvasRef={stage.canvasRef}
         stageBoundsRef={stage.stageBoundsRef}
+        framingBoundsRef={stage.framingBoundsRef}
         stageSize={stage.stageSize}
+        framingFrameSize={stage.framingFrameSize}
         trackVideoRef={stage.trackVideoRef}
         trackVideoUrl={stage.trackVideoUrl}
         cameraVideoRef={stage.cameraVideoRef}
+        framingProfile={stage.framingProfile}
         title={track.title}
         currentTime={stage.currentTime}
         duration={stage.duration}

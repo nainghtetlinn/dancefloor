@@ -15,6 +15,7 @@ import type { ReactNode, RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import type { StageDimensions } from "@/lib/chroma-key";
 import { cn, formatDuration } from "@/lib/utils";
+import type { BodyFramingProfile } from "../_lib/body-framing";
 import {
   POSE_JUDGMENT_POPUP_DURATION_SEC,
   type PoseJudgmentPopup,
@@ -30,6 +31,7 @@ import {
   type StageSetupRetryAction,
 } from "../_lib/play-stage-session";
 import type { PoseJudgment } from "../_lib/pose-comparison";
+import { FramingSilhouette } from "./framing-silhouette";
 
 const STAGE_TELEMETRY_CLASS =
   "pointer-events-none absolute top-1 z-20 select-none font-mono text-white/45 text-xs uppercase tabular-nums tracking-[0.10em] sm:top-1.5";
@@ -50,10 +52,13 @@ const JUDGMENT_POPUP_STYLES: Record<PoseJudgment, string> = {
 interface StageCanvasProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
   stageBoundsRef: RefObject<HTMLDivElement | null>;
+  framingBoundsRef: RefObject<HTMLDivElement | null>;
   stageSize: StageDimensions;
+  framingFrameSize: StageDimensions;
   trackVideoRef: RefObject<HTMLVideoElement | null>;
   trackVideoUrl: string | null;
   cameraVideoRef: RefObject<HTMLVideoElement | null>;
+  framingProfile: BodyFramingProfile;
   title: string;
   currentTime: number;
   duration: number;
@@ -85,10 +90,13 @@ interface StageCanvasProps {
 export function StageCanvas({
   canvasRef,
   stageBoundsRef,
+  framingBoundsRef,
   stageSize,
+  framingFrameSize,
   trackVideoRef,
   trackVideoUrl,
   cameraVideoRef,
+  framingProfile,
   title,
   currentTime,
   duration,
@@ -112,6 +120,8 @@ export function StageCanvas({
   onRetrySetup,
 }: StageCanvasProps) {
   const hasMeasuredStage = stageSize.width > 0 && stageSize.height > 0;
+  const hasMeasuredFramingFrame =
+    framingFrameSize.width > 0 && framingFrameSize.height > 0;
 
   return (
     <div
@@ -203,10 +213,11 @@ export function StageCanvas({
 
       {/* Live camera feed container: full-screen Body Framing overlay or corner 4:3 Camera Monitor */}
       <div
+        ref={framingBoundsRef}
         aria-hidden={!showCameraMonitor && !showFramingOverlay}
         className={cn(
           showFramingOverlay
-            ? "fixed inset-0 z-30 flex flex-col items-center justify-center bg-[#09090d]"
+            ? "fixed inset-0 z-30 flex items-center justify-center bg-[#09090d] [container-type:size]"
             : cn(
                 "pointer-events-none absolute",
                 showCameraMonitor
@@ -215,25 +226,52 @@ export function StageCanvas({
               ),
         )}
       >
-        <video
-          ref={cameraVideoRef}
-          autoPlay
-          playsInline
-          muted
-          aria-label={
-            showFramingOverlay
-              ? "Live camera for Body Framing"
-              : showCameraMonitor
-                ? "Camera Monitor"
-                : undefined
-          }
-          tabIndex={-1}
+        <div
           className={cn(
-            "size-full",
-            showFramingOverlay ? "object-contain" : "object-cover",
-            mirrorCamera && "scale-x-[-1]",
+            showFramingOverlay
+              ? cn(
+                  "relative max-h-full max-w-full",
+                  !hasMeasuredFramingFrame &&
+                    "aspect-[4/3] w-[min(100cqw,calc(100cqh*4/3))]",
+                )
+              : "size-full",
           )}
-        />
+          style={
+            showFramingOverlay && hasMeasuredFramingFrame
+              ? {
+                  width: `${framingFrameSize.width}px`,
+                  height: `${framingFrameSize.height}px`,
+                }
+              : undefined
+          }
+        >
+          <video
+            ref={cameraVideoRef}
+            autoPlay
+            playsInline
+            muted
+            aria-label={
+              showFramingOverlay
+                ? "Live camera for Body Framing"
+                : showCameraMonitor
+                  ? "Camera Monitor"
+                  : undefined
+            }
+            tabIndex={-1}
+            className={cn(
+              "size-full",
+              showFramingOverlay ? "object-contain" : "object-cover",
+              mirrorCamera && "scale-x-[-1]",
+            )}
+          />
+
+          {showFramingOverlay && (
+            <FramingSilhouette
+              profile={framingProfile}
+              aspectRatio={framingFrameSize.aspectRatio}
+            />
+          )}
+        </div>
 
         {showFramingOverlay && (
           <>

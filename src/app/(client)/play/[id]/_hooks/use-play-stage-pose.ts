@@ -56,6 +56,10 @@ export function usePlayStagePose() {
   const cameraModeRef = useRef<PlayStageCameraMode>("preparing");
   const [cameraSetupSettled, setCameraSetupSettled] = useState(false);
   const [modelSetupSettled, setModelSetupSettled] = useState(false);
+  const [cameraVideoSize, setCameraVideoSize] = useState<{
+    width: number;
+    height: number;
+  }>({ width: 0, height: 0 });
   const poseSetupSettled = cameraSetupSettled && modelSetupSettled;
   const [isRetryingSetup, setIsRetryingSetup] = useState(false);
   const [settingsHydrated, setSettingsHydrated] = useState(false);
@@ -122,13 +126,30 @@ export function usePlayStagePose() {
     if (!video) return;
 
     video.srcObject = webcamStream;
-    if (!webcamStream) return;
+    if (!webcamStream) {
+      setCameraVideoSize({ width: 0, height: 0 });
+      return;
+    }
 
+    const syncCameraDimensions = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        setCameraVideoSize((prev) =>
+          prev.width === video.videoWidth && prev.height === video.videoHeight
+            ? prev
+            : { width: video.videoWidth, height: video.videoHeight },
+        );
+      }
+    };
+
+    syncCameraDimensions();
     void video.play().catch(() => {});
 
     const handleVideoTrackEnded = () => {
       useWebcamStore.getState().disableWebcam();
     };
+
+    video.addEventListener("loadedmetadata", syncCameraDimensions);
+    video.addEventListener("resize", syncCameraDimensions);
 
     const videoTracks = webcamStream.getVideoTracks();
     for (const videoTrack of videoTracks) {
@@ -136,6 +157,8 @@ export function usePlayStagePose() {
     }
 
     return () => {
+      video.removeEventListener("loadedmetadata", syncCameraDimensions);
+      video.removeEventListener("resize", syncCameraDimensions);
       for (const videoTrack of videoTracks) {
         videoTrack.removeEventListener("ended", handleVideoTrackEnded);
       }
@@ -149,6 +172,7 @@ export function usePlayStagePose() {
       setCameraSetupSettled(false);
       setModelSetupSettled(false);
       setIsRetryingSetup(false);
+      setCameraVideoSize({ width: 0, height: 0 });
     };
   }, []);
 
@@ -268,6 +292,7 @@ export function usePlayStagePose() {
 
   return {
     videoRef,
+    cameraVideoSize,
     poseSetupSettled,
     cameraSetupSettled,
     modelSetupSettled,

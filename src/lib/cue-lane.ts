@@ -134,7 +134,7 @@ export function haveSameActiveCueIndices(
   return true;
 }
 
-function roundViewBoxDimension(value: number): number {
+export function roundViewBoxDimension(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
@@ -203,8 +203,14 @@ function buildTaperedCapsulePath(
     : `${body} A${rad1},${rad1} 0 ${largeA},0 ${t1ax},${t1ay} Z`;
 }
 
+export interface HumanBodyLayerOptions {
+  maxScale?: number;
+  maxHeadRadius?: number;
+}
+
 function computeBodyScale(
   jointMap: ReadonlyMap<number, CueSkeletonJoint>,
+  maxScale: number = MAX_BODY_SCALE,
 ): number {
   const lShoulder = jointMap.get(5);
   const rShoulder = jointMap.get(6);
@@ -237,7 +243,7 @@ function computeBodyScale(
     }
   }
 
-  return Math.max(MIN_BODY_SCALE, Math.min(MAX_BODY_SCALE, rawScale));
+  return Math.max(MIN_BODY_SCALE, Math.min(maxScale, rawScale));
 }
 
 function buildCurvedTorsoPath(
@@ -398,7 +404,14 @@ function buildLimbLayer(
   return fillPaths.length > 0 ? { outlinePaths, fillPaths } : null;
 }
 
-function buildHumanBodyLayers(joints: readonly CueSkeletonJoint[]): {
+/**
+ * Builds layered curved torso, leg, and arm SVG geometry from projected body
+ * joints (`5..16`) with configurable scale bounds for Cue Lane or Body Framing.
+ */
+export function buildHumanBodyLayers(
+  joints: readonly CueSkeletonJoint[],
+  options?: HumanBodyLayerOptions,
+): {
   bodyLayers: CueSkeletonBodyLayer[];
   headRadius: number;
 } {
@@ -406,16 +419,19 @@ function buildHumanBodyLayers(joints: readonly CueSkeletonJoint[]): {
     return { bodyLayers: [], headRadius: BASE_HEAD_RADIUS };
   }
 
+  const maxScale = options?.maxScale ?? MAX_BODY_SCALE;
+  const maxHeadRadius = options?.maxHeadRadius ?? MAX_HEAD_RADIUS;
+
   const jointMap = new Map<number, CueSkeletonJoint>();
   for (const joint of joints) {
     jointMap.set(joint.index, joint);
   }
 
-  const scale = computeBodyScale(jointMap);
+  const scale = computeBodyScale(jointMap, maxScale);
   const headRadius = roundViewBoxDimension(
     Math.max(
       MIN_HEAD_RADIUS,
-      Math.min(MAX_HEAD_RADIUS, BASE_HEAD_RADIUS * scale),
+      Math.min(maxHeadRadius, BASE_HEAD_RADIUS * scale),
     ),
   );
   const layers: CueSkeletonBodyLayer[] = [];

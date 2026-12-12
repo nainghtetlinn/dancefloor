@@ -21,6 +21,7 @@ import {
   useHydratedSetting,
   useSettingsStore,
 } from "@/stores/useSettingsStore";
+import { classifyFramingProfile } from "../_lib/body-framing";
 import {
   advanceScoringPlayback,
   computeRunningAverageScore,
@@ -70,14 +71,45 @@ function haveSameActivePopups(
   return true;
 }
 
+function observeBoundsDimensions(
+  boundsEl: HTMLElement | null,
+  onResize: (size: { width: number; height: number }) => void,
+): (() => void) | undefined {
+  if (!boundsEl) return undefined;
+
+  const update = (width: number, height: number) => {
+    onResize({
+      width: Math.max(0, Math.floor(width)),
+      height: Math.max(0, Math.floor(height)),
+    });
+  };
+
+  const rect = boundsEl.getBoundingClientRect();
+  update(rect.width, rect.height);
+
+  if (typeof ResizeObserver !== "function") {
+    return undefined;
+  }
+
+  const observer = new ResizeObserver((entries) => {
+    const entry = entries[0];
+    if (!entry) return;
+    update(entry.contentRect.width, entry.contentRect.height);
+  });
+  observer.observe(boundsEl);
+
+  return () => observer.disconnect();
+}
+
 /**
  * Orchestrates Play Stage `.mp4` video + audio playback, WebGL chroma-key
- * Main Stage rendering at natural video aspect ratio, 3-second start/resume
- * countdown, session transitions, keyboard shortcuts, and persisted volume controls.
+ * Main Stage rendering at natural video aspect ratio, Body Framing, 3-second
+ * resume countdown, session transitions, keyboard shortcuts, and volume controls.
  */
 export function usePlayStage(track: PublishedTrack) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageBoundsRef = useRef<HTMLDivElement | null>(null);
+  const framingBoundsRef = useRef<HTMLDivElement | null>(null);
   const trackVideoRef = useRef<HTMLVideoElement | null>(null);
   const stageAudioControllerRef = useRef<StageAudioGraphController | null>(
     null,
@@ -89,6 +121,7 @@ export function usePlayStage(track: PublishedTrack) {
 
   const {
     videoRef,
+    cameraVideoSize,
     poseSetupSettled,
     cameraSetupSettled,
     modelSetupSettled,
@@ -156,6 +189,10 @@ export function usePlayStage(track: PublishedTrack) {
     width: number;
     height: number;
   }>({ width: 0, height: 0 });
+  const [framingViewportSize, setFramingViewportSize] = useState<{
+    width: number;
+    height: number;
+  }>({ width: 0, height: 0 });
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
 
   const lastElapsedSecondRef = useRef(0);
@@ -210,6 +247,25 @@ export function usePlayStage(track: PublishedTrack) {
       videoNaturalSize.height,
       viewportSize.width,
       viewportSize.height,
+    ],
+  );
+  const framingProfile = useMemo(
+    () => classifyFramingProfile(choreography?.keyPoses ?? []),
+    [choreography],
+  );
+  const framingFrameSize = useMemo(
+    () =>
+      fitStageDimensions({
+        videoWidth: cameraVideoSize.width,
+        videoHeight: cameraVideoSize.height,
+        viewportWidth: framingViewportSize.width,
+        viewportHeight: framingViewportSize.height,
+      }),
+    [
+      cameraVideoSize.width,
+      cameraVideoSize.height,
+      framingViewportSize.width,
+      framingViewportSize.height,
     ],
   );
   const stageSizeRef = useRef(stageSize);
@@ -375,31 +431,22 @@ export function usePlayStage(track: PublishedTrack) {
 
   // Observe available stage viewport bounds for natural-aspect Main Stage sizing
   useEffect(() => {
-    const boundsEl = stageBoundsRef.current;
-    if (!boundsEl) return;
-
-    const updateViewport = (width: number, height: number) => {
-      const safeW = Math.max(0, Math.floor(width));
-      const safeH = Math.max(0, Math.floor(height));
+    return observeBoundsDimensions(stageBoundsRef.current, (next) => {
       setViewportSize((prev) =>
-        prev.width === safeW && prev.height === safeH
-          ? prev
-          : { width: safeW, height: safeH },
+        prev.width === next.width && prev.height === next.height ? prev : next,
       );
-    };
-
-    const rect = boundsEl.getBoundingClientRect();
-    updateViewport(rect.width, rect.height);
-
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      updateViewport(entry.contentRect.width, entry.contentRect.height);
     });
-    observer.observe(boundsEl);
-
-    return () => observer.disconnect();
   }, []);
+
+  // Observe full-screen Body Framing bounds when active to size the 1:1 uncropped camera box
+  useEffect(() => {
+    if (session.status !== "framing") return;
+    return observeBoundsDimensions(framingBoundsRef.current, (next) => {
+      setFramingViewportSize((prev) =>
+        prev.width === next.width && prev.height === next.height ? prev : next,
+      );
+    });
+  }, [session.status]);
 
   // Sync WebGL backing store to contained Main Stage dimensions and redraw current frame
   useEffect(() => {
@@ -973,10 +1020,13 @@ export function usePlayStage(track: PublishedTrack) {
   return {
     canvasRef,
     stageBoundsRef,
+    framingBoundsRef,
     stageSize,
+    framingFrameSize,
     trackVideoRef,
     trackVideoUrl: videoBlobUrl,
     cameraVideoRef: videoRef,
+    framingProfile,
     isLoading:
       !stageError &&
       (choreographyLoading || videoLoading || !videoReady || !poseSetupSettled),
