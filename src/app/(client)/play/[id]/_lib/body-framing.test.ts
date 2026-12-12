@@ -77,6 +77,43 @@ test("classifyFramingProfile classifies empty, full-body, waist-up, and chest-up
     classifyFramingProfile([makePose(0.5, [0, 5, 6]), belowThresholdHip]),
     "half-body-chest",
   );
+
+  // Mostly half-body Key Poses (even with minority full-body outliers) use a half-body profile
+  assert.equal(
+    classifyFramingProfile([
+      makePose(1, [0, 5, 6, 7, 8, 9, 10]),
+      makePose(2, [0, 5, 6, 7, 8, 9, 10]),
+      makePose(3, [0, 5, 6, 13, 15]),
+    ]),
+    "half-body-chest",
+  );
+  assert.equal(
+    classifyFramingProfile([
+      makePose(1, [0, 5, 6, 11, 12]),
+      makePose(2, [0, 5, 6, 11, 12]),
+      makePose(3, [0, 5, 6, 7, 8, 9, 10]),
+      makePose(4, [0, 5, 6, 13, 15]),
+    ]),
+    "half-body-waist",
+  );
+  // Half-body waist/chest tie when mostly half-body resolves to waist-up so hips stay framed
+  assert.equal(
+    classifyFramingProfile([
+      makePose(1, [0, 5, 6, 11, 12]),
+      makePose(2, [0, 5, 6, 7, 8, 9, 10]),
+      makePose(3, [0, 5, 6, 14]),
+    ]),
+    "half-body-waist",
+  );
+  // Half-body vs full-body 50/50 tie or full-body majority resolves to full-body
+  assert.equal(
+    classifyFramingProfile([
+      makePose(1, [0, 5, 6, 13]),
+      makePose(2, [0, 5, 6, 14]),
+      makePose(3, [0, 5, 6, 7, 8, 9, 10]),
+    ]),
+    "full-body",
+  );
 });
 
 const SYMMETRIC_PAIRS: readonly [number, number][] = [

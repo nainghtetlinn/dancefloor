@@ -192,7 +192,9 @@ function resolveHorizontalScale(
 
 /**
  * Classifies a Track's required Body Framing coverage from its choreography
- * `keyPoses` using the canonical MoveNet confidence threshold.
+ * `keyPoses` using the canonical MoveNet confidence threshold. When strictly
+ * more than half of the Key Poses are half-body (no valid knees/ankles),
+ * selects the dominant half-body profile (`half-body-waist` vs `half-body-chest`).
  */
 export function classifyFramingProfile(
   keyPoses: readonly VideoKeyPose[],
@@ -202,17 +204,26 @@ export function classifyFramingProfile(
     return "full-body";
   }
 
-  let hasHip = false;
+  let fullBodyCount = 0;
+  let waistCount = 0;
+  let chestCount = 0;
+
   for (const pose of keyPoses) {
     if (hasValidJoint(pose.keypoints, LOWER_BODY_INDICES, threshold)) {
-      return "full-body";
-    }
-    if (!hasHip && hasValidJoint(pose.keypoints, HIP_INDICES, threshold)) {
-      hasHip = true;
+      fullBodyCount += 1;
+    } else if (hasValidJoint(pose.keypoints, HIP_INDICES, threshold)) {
+      waistCount += 1;
+    } else {
+      chestCount += 1;
     }
   }
 
-  return hasHip ? "half-body-waist" : "half-body-chest";
+  const halfBodyCount = waistCount + chestCount;
+  if (halfBodyCount > fullBodyCount) {
+    return waistCount >= chestCount ? "half-body-waist" : "half-body-chest";
+  }
+
+  return "full-body";
 }
 
 /**
