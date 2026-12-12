@@ -1,3 +1,4 @@
+import { DEFAULT_POSE_THRESHOLD } from "@/app/(client)/_lib/pose-comparison";
 import type { VideoKeyPose } from "@/lib/choreography";
 import {
   buildHumanBodyLayers,
@@ -9,7 +10,6 @@ import {
 } from "@/lib/cue-lane";
 import { mirrorKeypoints } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import { DEFAULT_POSE_THRESHOLD } from "./pose-comparison";
 
 export type BodyFramingProfile =
   | "full-body"

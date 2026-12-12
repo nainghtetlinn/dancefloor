@@ -3,6 +3,7 @@
 import { ArrowLeft, ListMusic, RotateCcw, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import type { PoseJudgment } from "@/app/(client)/_lib/pose-comparison";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -13,7 +14,6 @@ import {
   resolveStageLoadingMessage,
   type StageLoadingInputs,
 } from "../_lib/play-stage-session";
-import type { PoseJudgment } from "../_lib/pose-comparison";
 import { StageLoadingOverlay } from "./stage-loading-overlay";
 
 const MIN_STAGE_MESSAGE_MS = 500;

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { comparePoses } from "@/app/(client)/_lib/pose-comparison";
+import { mirrorKeypoints } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import { comparePoses, mirrorKeypoints } from "./pose-comparison";
 import {
   canonicalizeCapturedKeypoints,
   countValidKeypoints,

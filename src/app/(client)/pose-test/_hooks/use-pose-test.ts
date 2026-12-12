@@ -1,6 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  comparePoses,
+  type PoseJudgment,
+  resolveVideoAspectRatio,
+  scoreToPoseJudgment,
+} from "@/app/(client)/_lib/pose-comparison";
 import useAnimationFrame from "@/hooks/use-animation-frame";
 import { drawPose, useDraw } from "@/hooks/use-draw";
 import {
@@ -10,11 +16,6 @@ import {
 } from "@/stores/useMoveNetStore";
 import { DEFAULT_SETTINGS, useSettingsStore } from "@/stores/useSettingsStore";
 import { useWebcamStore } from "@/stores/useWebcamStore";
-import {
-  comparePoses,
-  type PoseJudgment,
-  scoreToPoseJudgment,
-} from "../_lib/pose-comparison";
 import {
   canonicalizeCapturedKeypoints,
   captureVideoFrameDataUrl,
@@ -99,6 +100,7 @@ export function usePoseTest() {
 
   const capturedKeypointsRef = useRef<Keypoints | null>(capturedKeypoints);
   capturedKeypointsRef.current = capturedKeypoints;
+  const capturedAspectRatioRef = useRef<number | undefined>(undefined);
 
   const elapsedRef = useRef(0);
   const lastVideoTimeRef = useRef(-1);
@@ -279,6 +281,11 @@ export function usePoseTest() {
             mirrorCamera: mirrorCameraRef.current,
             threshold: thresholdRef.current,
             targetThreshold: thresholdRef.current,
+            playerAspectRatio: resolveVideoAspectRatio(
+              video.videoWidth,
+              video.videoHeight,
+            ),
+            targetAspectRatio: capturedAspectRatioRef.current,
           });
           setLiveScore(score);
           setLiveJudgment(scoreToPoseJudgment(score));
@@ -336,6 +343,10 @@ export function usePoseTest() {
     setCaptureStatus("capturing");
 
     const mirrorAtCapture = mirrorCameraRef.current;
+    const captureAspectRatio = resolveVideoAspectRatio(
+      video.videoWidth,
+      video.videoHeight,
+    );
     const photoUrl = captureVideoFrameDataUrl(video, mirrorAtCapture);
 
     if (inFlightDetectionRef.current) {
@@ -360,6 +371,9 @@ export function usePoseTest() {
         ? canonicalizeCapturedKeypoints(rawKeypoints, mirrorAtCapture)
         : null;
 
+      capturedAspectRatioRef.current = canonical
+        ? captureAspectRatio
+        : undefined;
       setCapturedPhotoUrl(photoUrl);
       setCapturedKeypoints(canonical);
       setCaptureStatus("captured");
@@ -378,6 +392,7 @@ export function usePoseTest() {
     const sessionId = ++captureSessionRef.current;
 
     setCapturedPhotoUrl(null);
+    capturedAspectRatioRef.current = undefined;
     setCapturedKeypoints(null);
     setLiveScore(null);
     setLiveJudgment(null);
@@ -406,6 +421,7 @@ export function usePoseTest() {
     captureSessionRef.current++;
     clearCountdownTimer();
     setCapturedPhotoUrl(null);
+    capturedAspectRatioRef.current = undefined;
     setCapturedKeypoints(null);
     setLiveScore(null);
     setLiveJudgment(null);

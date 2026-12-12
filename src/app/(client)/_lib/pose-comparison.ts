@@ -13,6 +13,16 @@ export interface ComparePosesOptions {
   threshold?: number;
   /** Minimum target Key Pose confidence threshold. Defaults to `0.3`. */
   targetThreshold?: number;
+  /**
+   * Player video aspect ratio (`width / height`), used to project `[0, 1]`
+   * horizontal coordinates into isotropic square-pixel space. Defaults to `1`.
+   */
+  playerAspectRatio?: number;
+  /**
+   * Target Key Pose video aspect ratio (`width / height`), used to project
+   * `[0, 1]` horizontal coordinates into isotropic square-pixel space. Defaults to `1`.
+   */
+  targetAspectRatio?: number;
 }
 
 export const DEFAULT_POSE_THRESHOLD = 0.3;
@@ -75,6 +85,33 @@ function getEdgeWeight(a: number, b: number): number {
   if (isFacialDetailKeypoint(a) || isFacialDetailKeypoint(b)) return 0.05;
   if (isTorsoAnchorKeypoint(a) && isTorsoAnchorKeypoint(b)) return 0.4;
   return 1.3;
+}
+
+function resolveSafeAspectRatio(aspectRatio: number | undefined): number {
+  return aspectRatio !== undefined &&
+    Number.isFinite(aspectRatio) &&
+    aspectRatio > 0
+    ? aspectRatio
+    : 1;
+}
+
+/**
+ * Computes `width / height` for valid positive finite video dimensions,
+ * returning `undefined` when dimensions are missing or invalid.
+ */
+export function resolveVideoAspectRatio(
+  width: number,
+  height: number,
+): number | undefined {
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return undefined;
+  }
+  return width / height;
 }
 
 function isValidKeypoint(
@@ -270,8 +307,9 @@ export function scoreToPoseJudgment(score: number): PoseJudgment {
 
 /**
  * Compares the Player's live pose against a canonical recorded Key Pose using
- * mirror alignment, adult-to-child translation/scale normalization, and exclusion
- * of keypoints absent or below threshold in the recorded Key Pose.
+ * mirror alignment, isotropic aspect-ratio projection (`x * aspectRatio`),
+ * translation/scale normalization, and exclusion of keypoints absent or below
+ * threshold in the recorded Key Pose.
  */
 export function comparePoses(
   playerKeypoints: Keypoints | null,
@@ -282,6 +320,8 @@ export function comparePoses(
 
   const playerThreshold = options.threshold ?? DEFAULT_POSE_THRESHOLD;
   const targetThreshold = options.targetThreshold ?? DEFAULT_POSE_THRESHOLD;
+  const playerAspect = resolveSafeAspectRatio(options.playerAspectRatio);
+  const targetAspect = resolveSafeAspectRatio(options.targetAspectRatio);
   const count = Math.min(playerKeypoints.length, targetKeypoints.length);
   if (count === 0) return 0;
 
@@ -295,14 +335,15 @@ export function comparePoses(
     if (!isValidKeypoint(tKp, targetThreshold)) continue;
 
     recordedIndices.push(i);
-    targetPoints[i] = { x: tKp[1], y: tKp[0] };
+    targetPoints[i] = { x: tKp[1] * targetAspect, y: tKp[0] };
 
     const pSrcIdx = options.mirrorCamera ? getMirroredKeypointIndex(i) : i;
     const pKp =
       pSrcIdx < playerKeypoints.length ? playerKeypoints[pSrcIdx] : undefined;
     if (isValidKeypoint(pKp, playerThreshold)) {
+      const alignedX = options.mirrorCamera ? 1 - pKp[1] : pKp[1];
       playerPoints[i] = {
-        x: options.mirrorCamera ? 1 - pKp[1] : pKp[1],
+        x: alignedX * playerAspect,
         y: pKp[0],
       };
       sharedValidIndices.push(i);

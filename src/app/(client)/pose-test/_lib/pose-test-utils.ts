@@ -1,9 +1,9 @@
-import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   DEFAULT_POSE_THRESHOLD,
-  mirrorKeypoints,
   type PoseJudgment,
-} from "./pose-comparison";
+} from "@/app/(client)/_lib/pose-comparison";
+import { mirrorKeypoints } from "@/lib/skeleton-topology";
+import type { Keypoints } from "@/stores/useMoveNetStore";
 
 export const POSE_CAPTURE_COUNTDOWN_SECONDS = 3;
 
