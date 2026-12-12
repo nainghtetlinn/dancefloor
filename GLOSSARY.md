@@ -56,6 +56,14 @@ _Avoid_: Lightning, stage beams
 The compact live webcam preview on the Play Stage where a Player verifies their camera framing without a pose overlay.
 _Avoid_: Webcam pip, self-view, camera box
 
+**Body Framing**:
+The full-screen live camera check on the Play Stage between clicking Play and starting a Track where a Player moves into alignment before playback begins (skipped in Practice Mode).
+_Avoid_: Calibration screen, pose gate, setup check
+
+**Framing Silhouette**:
+The constant standing half-body or full-body outline centered over the live camera view during Body Framing, with coverage matching whether the Track's Key Poses use lower-body joints.
+_Avoid_: Ghost box, target skeleton, guide outline
+
 **Practice Mode**:
 Playing a Track on the Play Stage without MoveNet scoring (due to no active webcam or an unavailable MoveNet model)—keeping the Main Stage choreography and Cue Lane visible while hiding Pose Score and Pose Judgment pop-ups, and hiding the Camera Monitor when no webcam is active.
 _Avoid_: No-camera mode, fallback mode, preview mode
