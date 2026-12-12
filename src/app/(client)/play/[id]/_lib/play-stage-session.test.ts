@@ -8,6 +8,7 @@ import {
   INITIAL_PLAY_STAGE_SESSION,
   isCameraMonitorVisible,
   isCueLaneVisible,
+  isPlayStageMenuDisabled,
   musicVolumeToGain,
   type PlayStageSession,
   resolveCameraReadiness,
@@ -21,7 +22,7 @@ import {
   transitionPlayStageSession,
 } from "./play-stage-session";
 
-test("Play Stage session starts in pre-play, runs countdown on play/resume, and cancels cleanly", () => {
+test("Play Stage session routes pre-play to framing when camera is ready and playing in Practice Mode", () => {
   let session: PlayStageSession = INITIAL_PLAY_STAGE_SESSION;
   assert.equal(session.status, "pre-play");
 
@@ -46,48 +47,62 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
     isMenuOpen: false,
   });
 
-  // Starting playback enters countdown with return target pre-play
-  session = transitionPlayStageSession(session, "PLAY_REQUEST");
+  // Play request while setup is still preparing is a no-op
+  session = transitionPlayStageSession(session, "PLAY_REQUEST", {
+    cameraMode: "preparing",
+  });
+  assert.equal(session.status, "pre-play");
+
+  // Starting playback with camera and MoveNet ready enters Body Framing
+  session = transitionPlayStageSession(session, "PLAY_REQUEST", {
+    cameraMode: "ready",
+  });
   assert.deepEqual(session, {
-    status: "countdown",
+    status: "framing",
     countdownReturnTo: "pre-play",
     isMenuOpen: false,
   });
 
-  // Opening Menu during countdown is a no-op
-  assert.equal(
-    transitionPlayStageSession(session, "MENU_OPEN").status,
-    "countdown",
+  // Starting playback in Practice Mode skips Body Framing and countdown
+  const practicePlay = transitionPlayStageSession(
+    INITIAL_PLAY_STAGE_SESSION,
+    "PLAY_REQUEST",
+    { cameraMode: "practice" },
   );
-
-  // Canceling countdown returns to pre-play with menu closed
-  session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
-  assert.deepEqual(session, {
-    status: "pre-play",
+  assert.deepEqual(practicePlay, {
+    status: "playing",
     countdownReturnTo: "pre-play",
     isMenuOpen: false,
   });
+});
 
-  // Completing countdown enters playing state
-  session = transitionPlayStageSession(session, "PLAY_REQUEST");
-  session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
-  assert.equal(session.status, "playing");
-
+test("Play Stage session preserves 3-second countdown on Resume from paused", () => {
   // Opening Menu while playing pauses playback and opens the menu
-  session = transitionPlayStageSession(session, "MENU_OPEN");
+  let session = transitionPlayStageSession(
+    {
+      status: "playing",
+      countdownReturnTo: "pre-play",
+      isMenuOpen: false,
+    },
+    "MENU_OPEN",
+  );
   assert.deepEqual(session, {
     status: "paused",
     countdownReturnTo: "pre-play",
     isMenuOpen: true,
   });
 
-  // Resuming from paused enters countdown with return target paused
+  // Opening Menu during countdown is a no-op
   session = transitionPlayStageSession(session, "RESUME_REQUEST");
   assert.deepEqual(session, {
     status: "countdown",
     countdownReturnTo: "paused",
     isMenuOpen: false,
   });
+  assert.equal(
+    transitionPlayStageSession(session, "MENU_OPEN").status,
+    "countdown",
+  );
 
   // Canceling a resume countdown returns to paused with the menu open
   session = transitionPlayStageSession(session, "COUNTDOWN_CANCEL");
@@ -101,6 +116,76 @@ test("Play Stage session starts in pre-play, runs countdown on play/resume, and 
   session = transitionPlayStageSession(session, "RESUME_REQUEST");
   session = transitionPlayStageSession(session, "COUNTDOWN_COMPLETE");
   assert.equal(session.status, "playing");
+});
+
+test("Play Stage session handles Body Framing skip, lock-in completion, cancel, scrub, disconnect, and menu guard", () => {
+  const framingSession: PlayStageSession = {
+    status: "framing",
+    countdownReturnTo: "pre-play",
+    isMenuOpen: false,
+  };
+
+  // Opening Menu or pausing during Body Framing is a no-op
+  assert.deepEqual(
+    transitionPlayStageSession(framingSession, "MENU_OPEN"),
+    framingSession,
+  );
+  assert.deepEqual(
+    transitionPlayStageSession(framingSession, "PAUSE_REQUEST"),
+    framingSession,
+  );
+
+  // Lock-in completion and Skip both transition framing -> playing
+  assert.deepEqual(
+    transitionPlayStageSession(framingSession, "FRAMING_COMPLETE"),
+    {
+      status: "playing",
+      countdownReturnTo: "pre-play",
+      isMenuOpen: false,
+    },
+  );
+  assert.deepEqual(transitionPlayStageSession(framingSession, "FRAMING_SKIP"), {
+    status: "playing",
+    countdownReturnTo: "pre-play",
+    isMenuOpen: false,
+  });
+
+  // Cancel, scrub, and webcam disconnect during Body Framing return cleanly to pre-play
+  assert.deepEqual(
+    transitionPlayStageSession(framingSession, "FRAMING_CANCEL"),
+    INITIAL_PLAY_STAGE_SESSION,
+  );
+  assert.deepEqual(
+    transitionPlayStageSession(framingSession, "SCRUB"),
+    INITIAL_PLAY_STAGE_SESSION,
+  );
+  assert.deepEqual(
+    transitionPlayStageSession(framingSession, "CAMERA_DISCONNECT"),
+    INITIAL_PLAY_STAGE_SESSION,
+  );
+
+  // Framing-only events are no-ops outside framing
+  assert.equal(
+    transitionPlayStageSession(INITIAL_PLAY_STAGE_SESSION, "FRAMING_SKIP")
+      .status,
+    "pre-play",
+  );
+  assert.equal(
+    transitionPlayStageSession(INITIAL_PLAY_STAGE_SESSION, "FRAMING_COMPLETE")
+      .status,
+    "pre-play",
+  );
+  assert.equal(
+    transitionPlayStageSession(
+      {
+        status: "playing",
+        countdownReturnTo: "pre-play",
+        isMenuOpen: false,
+      },
+      "CAMERA_DISCONNECT",
+    ).status,
+    "playing",
+  );
 });
 
 test("Play Stage session handles restart, replay, scrubbing, completion, and reset", () => {
@@ -310,7 +395,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: true,
-      audioReady: false,
+      videoReady: false,
       modelSetupSettled: false,
       cameraSetupSettled: false,
     }),
@@ -320,7 +405,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: false,
+      videoReady: false,
       modelSetupSettled: false,
       cameraSetupSettled: false,
     }),
@@ -330,7 +415,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: true,
+      videoReady: true,
       modelSetupSettled: false,
       cameraSetupSettled: false,
     }),
@@ -340,7 +425,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: true,
+      videoReady: true,
       modelSetupSettled: true,
       cameraSetupSettled: false,
     }),
@@ -350,7 +435,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
   assert.equal(
     resolveStageLoadingMessage({
       choreographyLoading: false,
-      audioReady: true,
+      videoReady: true,
       modelSetupSettled: true,
       cameraSetupSettled: true,
     }),
@@ -360,6 +445,7 @@ test("resolveStageLoadingMessage prioritizes assets, then model, then camera per
 
 test("resolveStageAtmosphereMode maps all PlayStageStatus values to idle, playing, or paused", () => {
   assert.equal(resolveStageAtmosphereMode("pre-play"), "idle");
+  assert.equal(resolveStageAtmosphereMode("framing"), "idle");
   assert.equal(resolveStageAtmosphereMode("countdown"), "idle");
   assert.equal(resolveStageAtmosphereMode("complete"), "idle");
   assert.equal(resolveStageAtmosphereMode("playing"), "playing");
@@ -462,8 +548,9 @@ test("Camera and MoveNet readiness helpers derive statuses and targeted retry ac
   assert.equal(getStageSetupRetryLabel("retry-setup"), "Retry Setup");
 });
 
-test("isCueLaneVisible shows Cue Lane across every stage (including Practice Mode)", () => {
+test("isCueLaneVisible shows Cue Lane across every stage (including Body Framing and Practice Mode)", () => {
   assert.equal(isCueLaneVisible("pre-play"), true);
+  assert.equal(isCueLaneVisible("framing"), true);
   assert.equal(isCueLaneVisible("countdown"), true);
   assert.equal(isCueLaneVisible("playing"), true);
   assert.equal(isCueLaneVisible("paused"), true);
@@ -478,4 +565,71 @@ test("isCueLaneVisible shows Cue Lane across every stage (including Practice Mod
   });
   assert.equal(practiceMode, "practice");
   assert.equal(isCueLaneVisible("playing"), true);
+});
+
+test("isPlayStageMenuDisabled disables Menu during framing, countdown, complete, loading, or errors", () => {
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: true,
+      hasStageError: false,
+      status: "pre-play",
+    }),
+    false,
+  );
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: true,
+      hasStageError: false,
+      status: "playing",
+    }),
+    false,
+  );
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: true,
+      hasStageError: false,
+      status: "paused",
+    }),
+    false,
+  );
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: true,
+      hasStageError: false,
+      status: "framing",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: true,
+      hasStageError: false,
+      status: "countdown",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: true,
+      hasStageError: false,
+      status: "complete",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: false,
+      hasStageError: false,
+      status: "pre-play",
+    }),
+    true,
+  );
+  assert.equal(
+    isPlayStageMenuDisabled({
+      isStageReady: true,
+      hasStageError: true,
+      status: "pre-play",
+    }),
+    true,
+  );
 });

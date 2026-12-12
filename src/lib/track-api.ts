@@ -4,7 +4,6 @@ import type { StudioTrack } from "@/schemas/track";
 export const TRACK_QUERY_KEYS = {
   published: ["published-tracks"],
   studio: ["studio-tracks"],
-  admin: ["admin-tracks"],
 } as const;
 
 /**

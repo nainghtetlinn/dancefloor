@@ -8,26 +8,36 @@ import {
   useState,
 } from "react";
 import {
-  type ChoreographyExport,
-  parseChoreographyExport,
+  type ChoreographyExportV2,
+  parseChoreographyExportV2,
 } from "@/lib/choreography";
+import { downloadVideoBlob } from "../_lib/video-preload";
 
 interface UseTrackAssetsOptions {
+  trackId: string;
+  title: string;
+  artist: string;
   choreographyUrl: string;
-  audioUrl: string;
+  videoUrl: string | null;
 }
 
 /**
- * Fetches and validates Track choreography JSON and decodes Track audio into an AudioBuffer.
+ * Fetches and validates v2 Track choreography JSON (`keyPoses`-only) and
+ * pre-downloads (or restores from Cache Storage) the full Track `.mp4` into an
+ * in-memory `blob:` URL so playback never stalls mid-track.
  */
 export function useTrackAssets({
+  trackId,
+  title,
+  artist,
   choreographyUrl,
-  audioUrl,
+  videoUrl,
 }: UseTrackAssetsOptions) {
   const choreographyAbortRef = useRef<AbortController | null>(null);
-  const audioAbortRef = useRef<AbortController | null>(null);
+  const videoAbortRef = useRef<AbortController | null>(null);
+  const videoObjectUrlRef = useRef<string | null>(null);
 
-  const [choreography, setChoreography] = useState<ChoreographyExport | null>(
+  const [choreography, setChoreography] = useState<ChoreographyExportV2 | null>(
     null,
   );
   const [choreographyLoading, setChoreographyLoading] = useState(true);
@@ -35,8 +45,19 @@ export function useTrackAssets({
     null,
   );
 
-  const [decodedAudio, setDecodedAudio] = useState<AudioBuffer | null>(null);
-  const [audioFetchError, setAudioFetchError] = useState<string | null>(null);
+  const [videoBlobUrl, setVideoBlobUrl] = useState<string | null>(null);
+  const [videoLoading, setVideoLoading] = useState(() => Boolean(videoUrl));
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [videoDownloadError, setVideoDownloadError] = useState<string | null>(
+    () => (videoUrl ? null : "Track video is unavailable."),
+  );
+
+  const revokeVideoObjectUrl = useCallback(() => {
+    if (videoObjectUrlRef.current) {
+      URL.revokeObjectURL(videoObjectUrlRef.current);
+      videoObjectUrlRef.current = null;
+    }
+  }, []);
 
   const loadChoreography = useCallback(async () => {
     choreographyAbortRef.current?.abort();
@@ -56,7 +77,7 @@ export function useTrackAssets({
         );
       }
       const json: unknown = await response.json();
-      const parsed = parseChoreographyExport(json);
+      const parsed = parseChoreographyExportV2(json);
       if (!controller.signal.aborted) {
         setChoreography(parsed);
         setChoreographyLoading(false);
@@ -73,6 +94,55 @@ export function useTrackAssets({
     }
   }, [choreographyUrl]);
 
+  const loadVideo = useCallback(async () => {
+    videoAbortRef.current?.abort();
+    revokeVideoObjectUrl();
+    setVideoBlobUrl(null);
+    setVideoProgress(null);
+
+    if (!videoUrl) {
+      setVideoLoading(false);
+      setVideoDownloadError("Track video is unavailable.");
+      return;
+    }
+
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
+
+    setVideoLoading(true);
+    setVideoDownloadError(null);
+
+    try {
+      const blob = await downloadVideoBlob(videoUrl, {
+        signal: controller.signal,
+        cacheMetadata: { trackId, title, artist },
+        onProgress: (percent) => {
+          if (!controller.signal.aborted) {
+            setVideoProgress(percent);
+          }
+        },
+      });
+      if (controller.signal.aborted) return;
+
+      const objectUrl = URL.createObjectURL(blob);
+      videoObjectUrlRef.current = objectUrl;
+      setVideoBlobUrl(objectUrl);
+      setVideoProgress(100);
+      setVideoLoading(false);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      revokeVideoObjectUrl();
+      setVideoBlobUrl(null);
+      setVideoLoading(false);
+      setVideoProgress(null);
+      setVideoDownloadError(
+        error instanceof Error
+          ? error.message
+          : "Failed to download Track video.",
+      );
+    }
+  }, [videoUrl, trackId, title, artist, revokeVideoObjectUrl]);
+
   useEffect(() => {
     void loadChoreography();
     return () => {
@@ -80,77 +150,39 @@ export function useTrackAssets({
     };
   }, [loadChoreography]);
 
-  const loadAudio = useCallback(async () => {
-    audioAbortRef.current?.abort();
-    const controller = new AbortController();
-    audioAbortRef.current = controller;
-
-    setDecodedAudio(null);
-    setAudioFetchError(null);
-
-    try {
-      const response = await fetch(audioUrl, {
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        throw new Error(
-          `Failed to load Track audio (${response.status} ${response.statusText})`,
-        );
-      }
-      const arrayBuffer = await response.arrayBuffer();
-      if (controller.signal.aborted) return;
-
-      const AudioContextCtor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioContextCtor) {
-        throw new Error("Web Audio API is not supported in this browser.");
-      }
-
-      const audioCtx = new AudioContextCtor();
-      try {
-        const decoded = await audioCtx.decodeAudioData(arrayBuffer);
-        if (!controller.signal.aborted) {
-          setDecodedAudio(decoded);
-        }
-      } finally {
-        void audioCtx.close().catch(() => {});
-      }
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setDecodedAudio(null);
-      setAudioFetchError(
-        error instanceof Error ? error.message : "Failed to load Track audio.",
-      );
-    }
-  }, [audioUrl]);
-
   useEffect(() => {
-    void loadAudio();
+    void loadVideo();
     return () => {
-      audioAbortRef.current?.abort();
+      videoAbortRef.current?.abort();
+      revokeVideoObjectUrl();
     };
-  }, [loadAudio]);
+  }, [loadVideo, revokeVideoObjectUrl]);
 
   // Reset asset state synchronously before Next.js <Activity> hides the route
   useLayoutEffect(() => {
     return () => {
+      choreographyAbortRef.current?.abort();
+      videoAbortRef.current?.abort();
+      revokeVideoObjectUrl();
       setChoreography(null);
       setChoreographyLoading(true);
       setChoreographyError(null);
-      setDecodedAudio(null);
-      setAudioFetchError(null);
+      setVideoBlobUrl(null);
+      setVideoLoading(Boolean(videoUrl));
+      setVideoProgress(null);
+      setVideoDownloadError(videoUrl ? null : "Track video is unavailable.");
     };
-  }, []);
+  }, [revokeVideoObjectUrl, videoUrl]);
 
   return {
     choreography,
     choreographyLoading,
     choreographyError,
-    decodedAudio,
-    audioFetchError,
     reloadChoreography: loadChoreography,
-    reloadAudio: loadAudio,
+    videoBlobUrl,
+    videoLoading,
+    videoProgress,
+    videoDownloadError,
+    reloadVideo: loadVideo,
   };
 }

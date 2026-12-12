@@ -42,9 +42,37 @@ test("PATCH /api/tracks/[id] returns 401 when unauthenticated", async () => {
   assert.equal(response.status, 401);
 });
 
+test("PATCH /api/tracks/[id] returns 403 when requester is not an Admin", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "user-1", role: "user" } },
+  }));
+
+  let dbCalled = false;
+  mock.method(db, "select", () => {
+    dbCalled = true;
+    return {
+      from: () => ({
+        where: () => ({
+          limit: async () => [{ id: VALID_ID }],
+        }),
+      }),
+    };
+  });
+
+  const request = new Request(`http://localhost/api/tracks/${VALID_ID}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "published" }),
+  });
+
+  const response = await PATCH(request, makeContext(VALID_ID));
+  assert.equal(response.status, 403);
+  assert.equal(dbCalled, false);
+});
+
 test("PATCH /api/tracks/[id] returns 400 for invalid track ID", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const request = new Request("http://localhost/api/tracks/not-a-uuid", {
@@ -59,7 +87,7 @@ test("PATCH /api/tracks/[id] returns 400 for invalid track ID", async () => {
 
 test("PATCH /api/tracks/[id] returns 400 for invalid status payload", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const request = new Request(`http://localhost/api/tracks/${VALID_ID}`, {
@@ -74,7 +102,7 @@ test("PATCH /api/tracks/[id] returns 400 for invalid status payload", async () =
 
 test("PATCH /api/tracks/[id] returns 404 when track does not exist", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
   mock.method(db, "select", () => ({
     from: () => ({
@@ -94,36 +122,14 @@ test("PATCH /api/tracks/[id] returns 404 when track does not exist", async () =>
   assert.equal(response.status, 404);
 });
 
-test("PATCH /api/tracks/[id] returns 403 when requester is neither owner nor Admin", async () => {
+test("PATCH /api/tracks/[id] updates status for Admin", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "other-user", role: "user" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
   mock.method(db, "select", () => ({
     from: () => ({
       where: () => ({
-        limit: async () => [{ id: VALID_ID, createdBy: "creator-1" }],
-      }),
-    }),
-  }));
-
-  const request = new Request(`http://localhost/api/tracks/${VALID_ID}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status: "published" }),
-  });
-
-  const response = await PATCH(request, makeContext(VALID_ID));
-  assert.equal(response.status, 403);
-});
-
-test("PATCH /api/tracks/[id] updates status for Track owner", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1", role: "user" } },
-  }));
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: () => ({
-        limit: async () => [{ id: VALID_ID, createdBy: "creator-1" }],
+        limit: async () => [{ id: VALID_ID }],
       }),
     }),
   }));
@@ -136,7 +142,7 @@ test("PATCH /api/tracks/[id] updates status for Track owner", async () => {
     status: "published" as const,
     duration: 185,
     keyPosesCount: 24,
-    audioUrl: "https://cdn.example.com/audio.mp3",
+    videoUrl: "https://cdn.example.com/video.mp4",
     choreographyUrl: "https://cdn.example.com/choreo.json",
   };
 
@@ -166,51 +172,6 @@ test("PATCH /api/tracks/[id] updates status for Track owner", async () => {
   assert.deepEqual(body.track, updatedTrack);
 });
 
-test("PATCH /api/tracks/[id] allows Admin to update another Creator's Track status", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "admin-1", role: "admin" } },
-  }));
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: () => ({
-        limit: async () => [{ id: VALID_ID, createdBy: "creator-1" }],
-      }),
-    }),
-  }));
-
-  const updatedTrack = {
-    id: VALID_ID,
-    title: "Neon Pulse",
-    artist: "Synth Runner",
-    description: "Fast cyber beat",
-    status: "draft" as const,
-    duration: 185,
-    keyPosesCount: 24,
-    audioUrl: "https://cdn.example.com/audio.mp3",
-    choreographyUrl: "https://cdn.example.com/choreo.json",
-  };
-
-  mock.method(db, "update", () => ({
-    set: () => ({
-      where: () => ({
-        returning: async () => [updatedTrack],
-      }),
-    }),
-  }));
-
-  const request = new Request(`http://localhost/api/tracks/${VALID_ID}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status: "draft" }),
-  });
-
-  const response = await PATCH(request, makeContext(VALID_ID));
-  assert.equal(response.status, 200);
-
-  const body = (await response.json()) as { track: typeof updatedTrack };
-  assert.equal(body.track.status, "draft");
-});
-
 test("DELETE /api/tracks/[id] returns 401 when unauthenticated", async () => {
   mock.method(auth, "getSession", async () => ({ data: null }));
 
@@ -222,9 +183,41 @@ test("DELETE /api/tracks/[id] returns 401 when unauthenticated", async () => {
   assert.equal(response.status, 401);
 });
 
+test("DELETE /api/tracks/[id] returns 403 when requester is not an Admin", async () => {
+  mock.method(auth, "getSession", async () => ({
+    data: { user: { id: "user-1", role: "user" } },
+  }));
+
+  let dbCalled = false;
+  mock.method(db, "select", () => {
+    dbCalled = true;
+    return {
+      from: () => ({
+        where: () => ({
+          limit: async () => [
+            {
+              id: VALID_ID,
+              videoKey: `tracks/${VALID_ID}/video.mp4`,
+              choreographyKey: `tracks/${VALID_ID}/choreography.json`,
+            },
+          ],
+        }),
+      }),
+    };
+  });
+
+  const request = new Request(`http://localhost/api/tracks/${VALID_ID}`, {
+    method: "DELETE",
+  });
+
+  const response = await DELETE(request, makeContext(VALID_ID));
+  assert.equal(response.status, 403);
+  assert.equal(dbCalled, false);
+});
+
 test("DELETE /api/tracks/[id] returns 400 for invalid track ID", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
 
   const request = new Request("http://localhost/api/tracks/bad-id", {
@@ -237,7 +230,7 @@ test("DELETE /api/tracks/[id] returns 400 for invalid track ID", async () => {
 
 test("DELETE /api/tracks/[id] returns 404 when track does not exist", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
   mock.method(db, "select", () => ({
     from: () => ({
@@ -255,9 +248,9 @@ test("DELETE /api/tracks/[id] returns 404 when track does not exist", async () =
   assert.equal(response.status, 404);
 });
 
-test("DELETE /api/tracks/[id] returns 403 when requester is neither owner nor Admin", async () => {
+test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for Admin", async () => {
   mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "other-user", role: "user" } },
+    data: { user: { id: "admin-1", role: "admin" } },
   }));
   mock.method(db, "select", () => ({
     from: () => ({
@@ -265,35 +258,7 @@ test("DELETE /api/tracks/[id] returns 403 when requester is neither owner nor Ad
         limit: async () => [
           {
             id: VALID_ID,
-            createdBy: "creator-1",
-            audioKey: `tracks/${VALID_ID}/audio.mp3`,
-            choreographyKey: `tracks/${VALID_ID}/choreography.json`,
-          },
-        ],
-      }),
-    }),
-  }));
-
-  const request = new Request(`http://localhost/api/tracks/${VALID_ID}`, {
-    method: "DELETE",
-  });
-
-  const response = await DELETE(request, makeContext(VALID_ID));
-  assert.equal(response.status, 403);
-});
-
-test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for owner", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
-  }));
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: () => ({
-        limit: async () => [
-          {
-            id: VALID_ID,
-            createdBy: "creator-1",
-            audioKey: `tracks/${VALID_ID}/audio.mp3`,
+            videoKey: `tracks/${VALID_ID}/video.mp4`,
             choreographyKey: `tracks/${VALID_ID}/choreography.json`,
           },
         ],
@@ -302,12 +267,17 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for owne
   }));
 
   const events: string[] = [];
-  let deletedKeys: { audioKey: string; choreographyKey: string } | undefined;
+  let deletedKeys:
+    | {
+        videoKey: string;
+        choreographyKey: string;
+      }
+    | undefined;
 
   mock.method(
     storage,
     "deleteTrackObjects",
-    async (keys: { audioKey: string; choreographyKey: string }) => {
+    async (keys: { videoKey: string; choreographyKey: string }) => {
       events.push("storage");
       deletedKeys = keys;
     },
@@ -329,7 +299,7 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for owne
   const response = await DELETE(request, makeContext(VALID_ID));
   assert.equal(response.status, 200);
   assert.deepEqual(deletedKeys, {
-    audioKey: `tracks/${VALID_ID}/audio.mp3`,
+    videoKey: `tracks/${VALID_ID}/video.mp4`,
     choreographyKey: `tracks/${VALID_ID}/choreography.json`,
   });
   assert.deepEqual(events, ["storage", "db"]);
@@ -338,7 +308,7 @@ test("DELETE /api/tracks/[id] deletes S3 objects before deleting DB row for owne
   assert.equal(body.deletedId, VALID_ID);
 });
 
-test("DELETE /api/tracks/[id] allows Admin to delete another Creator's Track", async () => {
+test("DELETE /api/tracks/[id] preserves DB row and returns 500 when storage cleanup fails", async () => {
   mock.method(auth, "getSession", async () => ({
     data: { user: { id: "admin-1", role: "admin" } },
   }));
@@ -348,42 +318,7 @@ test("DELETE /api/tracks/[id] allows Admin to delete another Creator's Track", a
         limit: async () => [
           {
             id: VALID_ID,
-            createdBy: "creator-1",
-            audioKey: `tracks/${VALID_ID}/audio.wav`,
-            choreographyKey: `tracks/${VALID_ID}/choreography.json`,
-          },
-        ],
-      }),
-    }),
-  }));
-
-  mock.method(storage, "deleteTrackObjects", async () => {});
-  mock.method(db, "delete", () => ({
-    where: () => ({
-      returning: async () => [{ id: VALID_ID }],
-    }),
-  }));
-
-  const request = new Request(`http://localhost/api/tracks/${VALID_ID}`, {
-    method: "DELETE",
-  });
-
-  const response = await DELETE(request, makeContext(VALID_ID));
-  assert.equal(response.status, 200);
-});
-
-test("DELETE /api/tracks/[id] preserves DB row and returns 500 when storage cleanup fails", async () => {
-  mock.method(auth, "getSession", async () => ({
-    data: { user: { id: "creator-1" } },
-  }));
-  mock.method(db, "select", () => ({
-    from: () => ({
-      where: () => ({
-        limit: async () => [
-          {
-            id: VALID_ID,
-            createdBy: "creator-1",
-            audioKey: `tracks/${VALID_ID}/audio.mp3`,
+            videoKey: `tracks/${VALID_ID}/video.mp4`,
             choreographyKey: `tracks/${VALID_ID}/choreography.json`,
           },
         ],

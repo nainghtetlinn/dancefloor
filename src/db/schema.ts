@@ -17,11 +17,10 @@ export const tracks = pgTable("tracks", {
   description: text("description").notNull(),
   status: trackStatusEnum("status").notNull().default("draft"),
   duration: doublePrecision("duration").notNull(),
-  audioKey: text("audio_key").notNull(),
-  audioUrl: text("audio_url").notNull(),
+  videoKey: text("video_key").notNull(),
+  videoUrl: text("video_url").notNull(),
   choreographyKey: text("choreography_key").notNull(),
   choreographyUrl: text("choreography_url").notNull(),
-  framesCount: integer("frames_count").notNull(),
   keyPosesCount: integer("key_poses_count").notNull(),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { KeyPose } from "@/lib/choreography";
+import type { VideoKeyPose } from "@/lib/choreography";
 import { mirrorKeypoints } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
@@ -42,9 +42,7 @@ function makePose(armOffsetY = 0, mirror = false): Keypoints {
 
 test("Evaluation Window [t - 100ms, t + 100ms] gates MoveNet activation, retains peak Pose Score, and emits pop-up past t + 100ms", () => {
   const targetPose = makePose(0, false);
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 10, audioTimestamp: 2.0, keypoints: targetPose },
-  ];
+  const keyPoses: VideoKeyPose[] = [{ timestamp: 2.0, keypoints: targetPose }];
 
   let state = createInitialScoringState();
 
@@ -102,8 +100,8 @@ test("Evaluation Window [t - 100ms, t + 100ms] gates MoveNet activation, retains
 });
 
 test("Evaluation Window defaults to 0 (Miss!) when no valid pose is detected before closing", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 10, audioTimestamp: 1.5, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.5, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
@@ -124,9 +122,9 @@ test("Overlapping Evaluation Windows evaluate each active Key Pose concurrently 
   const armsLowerTarget = makePose(0.32, false);
 
   // Key Pose 0 at 3.00s ([2.90, 3.10]) and Key Pose 1 at 3.12s ([3.02, 3.22]) overlap on [3.02, 3.10]
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 10, audioTimestamp: 3.0, keypoints: armsUpTarget },
-    { frameIndex: 14, audioTimestamp: 3.12, keypoints: armsLowerTarget },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 3.0, keypoints: armsUpTarget },
+    { timestamp: 3.12, keypoints: armsLowerTarget },
   ];
 
   let state = createInitialScoringState();
@@ -168,8 +166,8 @@ test("Overlapping Evaluation Windows evaluate each active Key Pose concurrently 
 });
 
 test("Active Pose Judgment pop-up emits on window close and prunes after duration", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
@@ -195,10 +193,10 @@ test("Active Pose Judgment pop-up emits on window close and prunes after duratio
 });
 
 test("scrubScoringState and finalizeRemainingOnComplete keep scoring synchronized", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
-    { frameIndex: 2, audioTimestamp: 3.0, keypoints: makePose(0, false) },
-    { frameIndex: 3, audioTimestamp: 5.0, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makePose(0, false) },
+    { timestamp: 3.0, keypoints: makePose(0, false) },
+    { timestamp: 5.0, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
@@ -231,10 +229,10 @@ test("scrubScoringState and finalizeRemainingOnComplete keep scoring synchronize
 });
 
 test("Backward scrub to T clears finalized scores at or after T, clears active peaks and pop-ups, and allows re-scoring", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
-    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
-    { frameIndex: 3, audioTimestamp: 3.0, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makePose(0, false) },
+    { timestamp: 2.0, keypoints: makePose(0, false) },
+    { timestamp: 3.0, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
@@ -275,10 +273,10 @@ test("Backward scrub to T clears finalized scores at or after T, clears active p
 });
 
 test("Forward scrub to T skips passed Key Poses (including at exact window end) without delayed detections or pop-ups", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
-    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
-    { frameIndex: 3, audioTimestamp: 4.0, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makePose(0, false) },
+    { timestamp: 2.0, keypoints: makePose(0, false) },
+    { timestamp: 4.0, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
@@ -312,8 +310,8 @@ test("Forward scrub to T skips passed Key Poses (including at exact window end) 
 });
 
 test("advanceScoringPlayback defers closing a window while an in-flight detection from inside it is pending", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 2.0, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 2.0, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
@@ -333,10 +331,10 @@ test("advanceScoringPlayback defers closing a window while an in-flight detectio
 });
 
 test("computeRunningAverageScore returns null before first Evaluation Window closes and updates with rounded average after each Key Pose finalizes", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
-    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
-    { frameIndex: 3, audioTimestamp: 3.0, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makePose(0, false) },
+    { timestamp: 2.0, keypoints: makePose(0, false) },
+    { timestamp: 3.0, keypoints: makePose(0, false) },
   ];
 
   let state = createInitialScoringState();
@@ -374,13 +372,13 @@ test("computeRunningAverageScore returns null before first Evaluation Window clo
 });
 
 test("computeTrackScoreSummary computes overall Track average and Pose Judgment tier counts across all Key Poses including missed/unattempted ones", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) }, // 90 -> Perfect!
-    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) }, // skipped/unattempted -> 0 (Miss!)
-    { frameIndex: 3, audioTimestamp: 3.0, keypoints: makePose(0, false) }, // 80 -> Nice!
-    { frameIndex: 4, audioTimestamp: 4.0, keypoints: makePose(0, false) }, // 70 -> Good!
-    { frameIndex: 5, audioTimestamp: 5.0, keypoints: makePose(0, false) }, // 50 -> Okay!
-    { frameIndex: 6, audioTimestamp: 6.0, keypoints: makePose(0, false) }, // 20 -> Miss!
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makePose(0, false) }, // 90 -> Perfect!
+    { timestamp: 2.0, keypoints: makePose(0, false) }, // skipped/unattempted -> 0 (Miss!)
+    { timestamp: 3.0, keypoints: makePose(0, false) }, // 80 -> Nice!
+    { timestamp: 4.0, keypoints: makePose(0, false) }, // 70 -> Good!
+    { timestamp: 5.0, keypoints: makePose(0, false) }, // 50 -> Okay!
+    { timestamp: 6.0, keypoints: makePose(0, false) }, // 20 -> Miss!
   ];
 
   const state = {
@@ -433,9 +431,9 @@ test("computeTrackScoreSummary returns 0 overall score and zeroed tier counts wh
 });
 
 test("Restart or Replay scoring reset clears finalized scores, active peaks, skipped indices, and pop-ups", () => {
-  const keyPoses: KeyPose[] = [
-    { frameIndex: 1, audioTimestamp: 1.0, keypoints: makePose(0, false) },
-    { frameIndex: 2, audioTimestamp: 2.0, keypoints: makePose(0, false) },
+  const keyPoses: VideoKeyPose[] = [
+    { timestamp: 1.0, keypoints: makePose(0, false) },
+    { timestamp: 2.0, keypoints: makePose(0, false) },
   ];
 
   // Build non-empty finalized score, popup, skipped index, and active window peak
@@ -473,4 +471,33 @@ test("Restart or Replay scoring reset clears finalized scores, active peaks, ski
   assert.deepEqual(reset.skippedIndices, {});
   assert.deepEqual(reset.activePopups, []);
   assert.equal(computeRunningAverageScore(reset), null);
+});
+
+test("Evaluation Window scoring and Player-only mirrorCamera comparison work with v2 VideoKeyPose arrays", () => {
+  const targetPose = makePose(0, false);
+  const v2KeyPoses: VideoKeyPose[] = [
+    { timestamp: 2.0, keypoints: targetPose },
+    { timestamp: 4.0, keypoints: makePose(0.25, false) },
+  ];
+
+  let state = createInitialScoringState();
+  assert.equal(hasActiveEvaluationWindow(state, v2KeyPoses, 1.95), true);
+
+  // Player mirrors camera; target stays unmirrored
+  state = recordPoseDetectionFrame(state, v2KeyPoses, 2.0, makePose(0, true), {
+    mirrorCamera: true,
+  });
+  state = advanceScoringPlayback(state, v2KeyPoses, 2.15);
+  assert.equal(state.finalizedScores[0], 100);
+  assert.equal(state.activePopups[0]?.judgment, "Perfect!");
+
+  state = scrubScoringState(state, v2KeyPoses, 3.5);
+  assert.equal(state.finalizedScores[0], 100);
+  assert.equal(state.finalizedScores[1], undefined);
+
+  state = finalizeRemainingOnComplete(state, v2KeyPoses, 4.0);
+  const summary = computeTrackScoreSummary(state, v2KeyPoses);
+  assert.equal(summary.overallScore, 50);
+  assert.equal(summary.judgmentCounts["Perfect!"], 1);
+  assert.equal(summary.judgmentCounts["Miss!"], 1);
 });

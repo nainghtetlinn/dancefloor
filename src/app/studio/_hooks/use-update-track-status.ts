@@ -48,7 +48,6 @@ export const useUpdateTrackStatus = (
         },
       );
       void queryClient.invalidateQueries({ queryKey: ["published-tracks"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin-tracks"] });
       options?.onSuccess?.(updatedTrack, ...props);
     },
   });

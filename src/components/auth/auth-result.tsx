@@ -52,11 +52,6 @@ function AuthResultView({ className, fallbackIntent }: AuthResultProps) {
           label: localization.auth.forgotPassword,
           to: `${basePaths.auth}/${viewPaths.auth.forgotPassword}`
         }
-      case "signUp":
-        return {
-          label: localization.auth.signUp,
-          to: `${basePaths.auth}/${viewPaths.auth.signUp}`
-        }
       case "verifyEmail":
         return {
           label: localization.auth.verifyEmail,

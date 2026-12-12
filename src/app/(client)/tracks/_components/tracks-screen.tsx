@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useFetchPublishedTracks } from "../_hooks/use-fetch-published-tracks";
-import { useTrackPreview } from "../_hooks/use-track-preview";
 import { useTracksQueryParams } from "../_hooks/use-tracks-query-params";
 import { clampBrowseTracksPage } from "../_lib/track-list";
 import { TrackCard } from "./track-card";
@@ -35,12 +34,6 @@ export function TracksScreen() {
   const totalPages = data?.totalPages ?? 0;
   const hasSettledData = Boolean(data && !isPlaceholderData);
 
-  const { activeTrackId, muted, togglePreview, stopPreview } = useTrackPreview({
-    tracks,
-    query: urlQuery,
-    hasSettledData,
-  });
-
   const clampedPage = hasSettledData
     ? clampBrowseTracksPage(page, totalPages)
     : page;
@@ -55,12 +48,10 @@ export function TracksScreen() {
   }, [clampedPage, isRecoveringPage, replacePage]);
 
   const handlePageChange = (targetPage: number) => {
-    stopPreview();
     navigateToPage(targetPage);
   };
 
   const handleClearSearch = () => {
-    stopPreview();
     clearSearch();
   };
 
@@ -163,9 +154,6 @@ export function TracksScreen() {
                 key={track.id}
                 track={track}
                 disabled={isPlaceholderData}
-                isPreviewActive={activeTrackId === track.id}
-                isMuted={muted}
-                onTogglePreview={togglePreview}
               />
             ))}
           </div>

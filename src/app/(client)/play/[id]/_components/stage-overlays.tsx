@@ -20,13 +20,14 @@ const MIN_STAGE_MESSAGE_MS = 500;
 
 function StabilizedStageLoadingOverlay({
   choreographyLoading,
-  audioReady,
+  videoReady,
   modelSetupSettled,
   cameraSetupSettled,
-}: StageLoadingInputs) {
+  progress,
+}: StageLoadingInputs & { progress?: number | null }) {
   const targetMessage = resolveStageLoadingMessage({
     choreographyLoading,
-    audioReady,
+    videoReady,
     modelSetupSettled,
     cameraSetupSettled,
   });
@@ -57,7 +58,7 @@ function StabilizedStageLoadingOverlay({
     return () => window.clearTimeout(timer);
   }, [displayedMessage, targetMessage]);
 
-  return <StageLoadingOverlay message={displayedMessage} />;
+  return <StageLoadingOverlay message={displayedMessage} progress={progress} />;
 }
 
 const JUDGMENT_TIER_STYLES: Record<PoseJudgment, string> = {
@@ -73,7 +74,9 @@ interface StageOverlaysProps {
   artist: string;
   isLoading: boolean;
   choreographyLoading: boolean;
-  audioReady: boolean;
+  videoLoading: boolean;
+  videoProgress: number | null;
+  videoReady: boolean;
   modelSetupSettled: boolean;
   cameraSetupSettled: boolean;
   stageError: string | null;
@@ -95,7 +98,9 @@ export function StageOverlays({
   artist,
   isLoading,
   choreographyLoading,
-  audioReady,
+  videoLoading,
+  videoProgress,
+  videoReady,
   modelSetupSettled,
   cameraSetupSettled,
   stageError,
@@ -112,9 +117,10 @@ export function StageOverlays({
       {isLoading && (
         <StabilizedStageLoadingOverlay
           choreographyLoading={choreographyLoading}
-          audioReady={audioReady}
+          videoReady={videoReady}
           modelSetupSettled={modelSetupSettled}
           cameraSetupSettled={cameraSetupSettled}
+          progress={videoLoading ? videoProgress : null}
         />
       )}
 

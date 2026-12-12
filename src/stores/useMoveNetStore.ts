@@ -70,13 +70,19 @@ function clearPendingLoad(id: number): void {
 }
 
 function getOrUpdateCropCache(w: number, h: number): CropCache {
-  if (cropCache && cropCache.w === w && cropCache.h === h) {
+  if (
+    cropCache &&
+    cropCache.w === w &&
+    cropCache.h === h &&
+    !cropCache.boxTensor.isDisposed &&
+    !cropCache.boxIndTensor.isDisposed
+  ) {
     return cropCache;
   }
 
   if (cropCache) {
-    cropCache.boxTensor.dispose();
-    cropCache.boxIndTensor.dispose();
+    if (!cropCache.boxTensor.isDisposed) cropCache.boxTensor.dispose();
+    if (!cropCache.boxIndTensor.isDisposed) cropCache.boxIndTensor.dispose();
   }
 
   // Letterbox/pillarbox normalized coordinates to preserve 1:1 aspect ratio
@@ -89,8 +95,8 @@ function getOrUpdateCropCache(w: number, h: number): CropCache {
     w,
     h,
     box,
-    boxTensor: tf.tensor2d([box], [1, 4]),
-    boxIndTensor: tf.tensor1d([0], "int32"),
+    boxTensor: tf.keep(tf.tensor2d([box], [1, 4])),
+    boxIndTensor: tf.keep(tf.tensor1d([0], "int32")),
   };
 
   return cropCache;
@@ -133,9 +139,16 @@ export const useMoveNetStore = create<MoveNetStore>((set, get) => ({
 
         const newDetector = await tf.loadGraphModel(config.uri);
 
+        const { boxTensor, boxIndTensor } = getOrUpdateCropCache(640, 480);
         const warm = tf.tidy(() => {
-          const dummy = tf.zeros([1, config.dim, config.dim, 3], "int32");
-          return newDetector.execute(dummy) as tf.Tensor;
+          const dummyFrame = tf.zeros<tf.Rank.R4>([1, 480, 640, 3], "int32");
+          const cropped = tf.image
+            .cropAndResize(dummyFrame, boxTensor, boxIndTensor, [
+              config.dim,
+              config.dim,
+            ])
+            .toInt();
+          return newDetector.execute(cropped) as tf.Tensor;
         });
         try {
           await warm.data();

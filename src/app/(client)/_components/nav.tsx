@@ -3,7 +3,7 @@
 import { Settings, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   useHydratedSetting,
@@ -54,12 +54,6 @@ export const Nav = () => {
         </Link>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <Link
-            href="/studio"
-            className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-          >
-            Studio
-          </Link>
           <Button
             type="button"
             size="icon-lg"

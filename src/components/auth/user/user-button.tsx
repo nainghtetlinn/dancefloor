@@ -7,8 +7,7 @@ import {
   ChevronsUpDown,
   LogIn,
   LogOut,
-  Settings,
-  UserPlus2
+  Settings
 } from "lucide-react"
 import { isValidElement, type ReactElement, type ReactNode } from "react"
 
@@ -244,18 +243,6 @@ export function UserButton({
               <LogIn className="text-muted-foreground" />
 
               {localization.auth.signIn}
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              onClick={() =>
-                navigate({
-                  to: `${basePaths.auth}/${viewPaths.auth.signUp}`
-                })
-              }
-            >
-              <UserPlus2 className="text-muted-foreground" />
-
-              {localization.auth.signUp}
             </DropdownMenuItem>
 
             {plugins.flatMap((plugin) =>

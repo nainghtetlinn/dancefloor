@@ -1,5 +1,7 @@
 # Query `neon_auth.user` for Public Track Creator Names
 
+Status: superseded by [ADR-0007](./0007-admin-only-studio-without-public-signup.md)
+
 `GET /api/tracks` is a public endpoint used by unauthenticated and signed-in Players, so it cannot call `auth.admin.listUsers()` (which requires an Admin session) the way `GET /api/admin/tracks` does. We decided to resolve Creator display names in `GET /api/tracks` by querying Neon Auth's `neon_auth.user` table directly in Postgres, projecting only the public display `name` (never `email` or `createdBy`) and falling back to `"Unknown Creator"` in the UI when `name` is missing.
 
 ## Considered Options

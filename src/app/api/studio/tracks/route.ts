@@ -1,8 +1,8 @@
-import { desc, eq } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
+import { isAdminUser } from "@/lib/auth/admin";
 import { auth } from "@/lib/auth/server";
-import { deriveTrackQuota, isAdminUser } from "@/lib/track-quota";
 import type { StudioTrack } from "@/schemas/track";
 
 export async function GET() {
@@ -11,8 +11,11 @@ export async function GET() {
     if (!session?.user) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!isAdminUser(session.user)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
 
-    const ownedTracks: StudioTrack[] = await db
+    const studioTracks: StudioTrack[] = await db
       .select({
         id: tracks.id,
         title: tracks.title,
@@ -21,19 +24,13 @@ export async function GET() {
         status: tracks.status,
         duration: tracks.duration,
         keyPosesCount: tracks.keyPosesCount,
-        audioUrl: tracks.audioUrl,
+        videoUrl: tracks.videoUrl,
         choreographyUrl: tracks.choreographyUrl,
       })
       .from(tracks)
-      .where(eq(tracks.createdBy, session.user.id))
       .orderBy(desc(tracks.createdAt), desc(tracks.id));
 
-    const quota = deriveTrackQuota(
-      ownedTracks.length,
-      isAdminUser(session.user),
-    );
-
-    return Response.json({ tracks: ownedTracks, quota }, { status: 200 });
+    return Response.json({ tracks: studioTracks }, { status: 200 });
   } catch (error) {
     console.error("Failed to fetch studio tracks:", error);
     return Response.json(
