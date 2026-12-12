@@ -26,8 +26,7 @@ function TrackCardSkeleton() {
       </div>
       <div className="mt-5">
         <Skeleton className="h-4 w-36 rounded-none bg-white/10" />
-        <div className="mt-3 flex items-center justify-between gap-3 border-white/10 border-t pt-4">
-          <Skeleton className="h-9 w-24 rounded-none bg-white/10" />
+        <div className="mt-3 flex items-center justify-end gap-3 border-white/10 border-t pt-4">
           <Skeleton className="h-9 w-24 rounded-full bg-primary/30" />
         </div>
       </div>

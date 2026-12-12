@@ -1,6 +1,6 @@
 "use client";
 
-import { Pause, Play, VolumeX } from "lucide-react";
+import { Play } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { cn, formatDuration } from "@/lib/utils";
@@ -9,32 +9,16 @@ import type { BrowseTrack } from "@/schemas/track";
 interface TrackCardProps {
   track: BrowseTrack;
   disabled?: boolean;
-  isPreviewActive: boolean;
-  isMuted: boolean;
-  onTogglePreview: (trackId: string) => void;
 }
 
-export function TrackCard({
-  track,
-  disabled = false,
-  isPreviewActive,
-  isMuted,
-  onTogglePreview,
-}: TrackCardProps) {
+export function TrackCard({ track, disabled = false }: TrackCardProps) {
   const keyPoseLabel =
     track.keyPosesCount === 1
       ? "1 Key Pose"
       : `${track.keyPosesCount} Key Poses`;
 
   return (
-    <article
-      className={cn(
-        "group relative flex flex-col justify-between rounded-none border bg-[#141633]/80 p-5 backdrop-blur-md transition-colors",
-        isPreviewActive
-          ? "border-accent/60 shadow-[0_0_24px_-8px_var(--accent)]"
-          : "border-white/10 hover:border-primary/60",
-      )}
-    >
+    <article className="group relative flex flex-col justify-between rounded-none border border-white/10 bg-[#141633]/80 p-5 backdrop-blur-md transition-colors hover:border-primary/60">
       <div>
         {/* Metadata Telemetry Row */}
         <div className="mb-3 flex items-center justify-between gap-2 font-mono text-xs uppercase tabular-nums tracking-wider">
@@ -60,43 +44,7 @@ export function TrackCard({
 
       {/* Actions */}
       <div className="mt-5">
-        <div className="flex items-center justify-between gap-3 border-white/10 border-t pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={disabled}
-            onClick={() => onTogglePreview(track.id)}
-            aria-pressed={isPreviewActive}
-            aria-label={
-              isPreviewActive
-                ? `Pause audio preview for ${track.title}`
-                : `Preview audio for ${track.title}`
-            }
-            className={cn(
-              "h-9 rounded-none border-white/15 bg-white/[0.03] px-3 font-mono text-xs uppercase tracking-wider transition-colors",
-              "hover:border-accent/60 hover:bg-accent/10 hover:text-foreground",
-              "focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              isPreviewActive && "border-accent/60 bg-accent/15 text-accent",
-            )}
-          >
-            {isPreviewActive ? (
-              isMuted ? (
-                <VolumeX data-icon="inline-start" className="size-3.5" />
-              ) : (
-                <Pause data-icon="inline-start" className="size-3.5" />
-              )
-            ) : (
-              <Play
-                data-icon="inline-start"
-                className="size-3.5 fill-current"
-              />
-            )}
-            <span>
-              {isPreviewActive ? (isMuted ? "Muted" : "Pause") : "Preview"}
-            </span>
-          </Button>
-
+        <div className="flex items-center justify-end gap-3 border-white/10 border-t pt-4">
           <Button
             nativeButton={false}
             render={
