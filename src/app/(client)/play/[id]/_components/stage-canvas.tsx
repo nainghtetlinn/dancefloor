@@ -199,7 +199,7 @@ export function StageCanvas({
         className={cn(
           "pointer-events-none absolute",
           showCameraMonitor
-            ? "top-0 left-4 z-20 aspect-[4/3] w-28 overflow-hidden border border-white/20 bg-[#0b0d1e]/90 shadow-[0_0_20px_rgba(34,211,238,0.18)] backdrop-blur-sm sm:left-6 sm:w-40 md:w-44"
+            ? "top-0 left-4 z-20 aspect-[4/3] w-28 overflow-hidden border border-white/20 bg-[#0b0d1e]/90 shadow-[0_0_20px_rgba(34,211,238,0.18)] sm:left-6 sm:w-40 md:w-44"
             : "top-0 left-0 size-px opacity-0",
         )}
       >

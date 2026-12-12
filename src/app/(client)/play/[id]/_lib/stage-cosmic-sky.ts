@@ -19,9 +19,34 @@ export const MAX_ACTIVE_SHOOTING_STARS = 2;
 
 const TWO_PI = Math.PI * 2;
 const SKY_STAR_COUNT = 78;
+const MAX_COSMIC_LAYOUT_CACHE = 8;
+const QUANTIZED_ALPHA_STEPS = 255;
 
-export function rgba([r, g, b]: RgbColor, alpha: number): string {
-  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+const colorAlphaTables = new WeakMap<RgbColor, readonly string[]>();
+
+function getColorAlphaTable(color: RgbColor): readonly string[] {
+  const existing = colorAlphaTables.get(color);
+  if (existing) return existing;
+
+  const [r, g, b] = color;
+  const table = new Array<string>(QUANTIZED_ALPHA_STEPS + 1);
+  for (let i = 0; i <= QUANTIZED_ALPHA_STEPS; i++) {
+    table[i] =
+      `rgba(${r}, ${g}, ${b}, ${(i / QUANTIZED_ALPHA_STEPS).toFixed(3)})`;
+  }
+  colorAlphaTables.set(color, table);
+  return table;
+}
+
+export function rgba(color: RgbColor, alpha: number): string {
+  if (alpha <= 0) {
+    return `rgba(${color[0]}, ${color[1]}, ${color[2]}, 0.000)`;
+  }
+  if (alpha >= 1) {
+    return `rgba(${color[0]}, ${color[1]}, ${color[2]}, 1.000)`;
+  }
+  const index = Math.round(alpha * QUANTIZED_ALPHA_STEPS);
+  return getColorAlphaTable(color)[index];
 }
 
 export interface SkyStar {
@@ -289,6 +314,14 @@ function buildStarBlueprints(): readonly StarBlueprint[] {
 
 const STAR_BLUEPRINTS = buildStarBlueprints();
 
+const EMPTY_COSMIC_SKY_LAYOUT: CosmicSkyLayout = {
+  stars: [],
+  constellations: [],
+  moon: { x: 0, y: 0, radius: 0 },
+};
+
+const cosmicSkyLayoutCache = new Map<string, CosmicSkyLayout>();
+
 /**
  * Generates deterministic star positions, faint geometric constellation links,
  * and an off-center eclipsed/ringed crescent moon within the Stage Wall bounds.
@@ -298,11 +331,13 @@ export function computeCosmicSkyLayout(
   wallHeight: number,
 ): CosmicSkyLayout {
   if (width <= 0 || wallHeight <= 0) {
-    return {
-      stars: [],
-      constellations: [],
-      moon: { x: 0, y: 0, radius: 0 },
-    };
+    return EMPTY_COSMIC_SKY_LAYOUT;
+  }
+
+  const key = `${width}:${wallHeight}`;
+  const cached = cosmicSkyLayoutCache.get(key);
+  if (cached) {
+    return cached;
   }
 
   const stars: SkyStar[] = STAR_BLUEPRINTS.map((bp) => ({
@@ -336,7 +371,7 @@ export function computeCosmicSkyLayout(
     Math.min(34, Math.min(width, wallHeight) * 0.052),
   );
 
-  return {
+  const layout: CosmicSkyLayout = {
     stars,
     constellations,
     moon: {
@@ -345,6 +380,13 @@ export function computeCosmicSkyLayout(
       radius: moonRadius,
     },
   };
+
+  if (cosmicSkyLayoutCache.size >= MAX_COSMIC_LAYOUT_CACHE) {
+    const oldestKey = cosmicSkyLayoutCache.keys().next().value;
+    if (oldestKey !== undefined) cosmicSkyLayoutCache.delete(oldestKey);
+  }
+  cosmicSkyLayoutCache.set(key, layout);
+  return layout;
 }
 
 /**
@@ -467,6 +509,34 @@ const COSMIC_NEBULA_GLOWS: readonly NebulaGlowSpec[] = [
   },
 ];
 
+function drawNebulaLayer(
+  ctx: CosmicSkyCanvas2DContext,
+  width: number,
+  wallHeight: number,
+  modeScale: number,
+  alphaOffset: number,
+): void {
+  const span = Math.max(width, wallHeight);
+
+  for (const glow of COSMIC_NEBULA_GLOWS) {
+    const cx = width * glow.xRatio;
+    const cy = wallHeight * glow.yRatio;
+    const radius = span * glow.radiusRatio;
+    const alpha =
+      (alphaOffset >= 0 ? glow.baseAlpha + alphaOffset : -alphaOffset) *
+      modeScale;
+    if (alpha <= 0) continue;
+
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+    grad.addColorStop(0, rgba(glow.color, alpha));
+    grad.addColorStop(0.55, rgba(VIOLET_RGB, alpha * 0.35));
+    grad.addColorStop(1, rgba(glow.color, 0));
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, wallHeight);
+  }
+}
+
 function drawCosmicNebulaGlow({
   ctx,
   width,
@@ -478,22 +548,61 @@ function drawCosmicNebulaGlow({
   const modeScale = mode === "paused" ? 0.55 : mode === "playing" ? 1 : 0.72;
   const swell =
     prefersReducedMotion || mode !== "playing" ? 0 : skyState.auroraSwell;
-  const span = Math.max(width, wallHeight);
+  drawNebulaLayer(ctx, width, wallHeight, modeScale, swell * 0.1);
+}
 
-  for (const glow of COSMIC_NEBULA_GLOWS) {
-    const cx = width * glow.xRatio;
-    const cy = wallHeight * glow.yRatio;
-    const radius = span * glow.radiusRatio;
-    const alpha = (glow.baseAlpha + swell * 0.1) * modeScale;
+/**
+ * Draws the static Cosmic Stage Wall base elements (base nebula glow, faint
+ * constellation lines, and off-center eclipsed/ringed moon) for offscreen caching.
+ */
+export function renderCosmicStaticBase({
+  ctx,
+  width,
+  wallHeight,
+  mode,
+}: {
+  ctx: CosmicSkyCanvas2DContext;
+  width: number;
+  wallHeight: number;
+  mode: StageAtmosphereMode;
+}): void {
+  if (width <= 0 || wallHeight <= 0) return;
 
-    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-    grad.addColorStop(0, rgba(glow.color, alpha));
-    grad.addColorStop(0.55, rgba(VIOLET_RGB, alpha * 0.35));
-    grad.addColorStop(1, rgba(glow.color, 0));
+  const layout = computeCosmicSkyLayout(width, wallHeight);
+  const modeScale = mode === "paused" ? 0.55 : mode === "playing" ? 1 : 0.72;
+  const modeDim = mode === "paused" ? 0.6 : 1;
 
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, wallHeight);
+  drawNebulaLayer(ctx, width, wallHeight, modeScale, 0);
+
+  // Faint geometric constellation links batched into one path
+  ctx.beginPath();
+  ctx.lineWidth = 0.85;
+  ctx.strokeStyle = rgba(CYAN_RGB, 0.16 * modeDim);
+  for (const link of layout.constellations) {
+    ctx.moveTo(link.x1, link.y1);
+    ctx.lineTo(link.x2, link.y2);
   }
+  ctx.stroke();
+
+  drawEclipsedRingedMoon(ctx, layout.moon, mode);
+}
+
+/**
+ * Draws the unit-intensity audio-reactive nebula aurora swell layer for
+ * offscreen compositing via `ctx.globalAlpha = auroraSwell`.
+ */
+export function renderCosmicAuroraBoost({
+  ctx,
+  width,
+  wallHeight,
+}: {
+  ctx: CosmicSkyCanvas2DContext;
+  width: number;
+  wallHeight: number;
+}): void {
+  if (width <= 0 || wallHeight <= 0) return;
+  // Pass negative magnitude to render only the `0.1` swell delta at full `modeScale = 1`
+  drawNebulaLayer(ctx, width, wallHeight, 1, -0.1);
 }
 
 function drawEclipsedRingedMoon(
@@ -631,11 +740,13 @@ function drawShootingStars(
 }
 
 /**
- * Renders the Cosmic Synth-Observatory night-sky layers onto the Stage Wall:
- * translucent audio-swelling aurora ribbons, faint constellations, twinkling
- * multi-depth starfield, off-center eclipsed/ringed moon, and shooting stars.
+ * Renders only the dynamic Cosmic Stage Wall elements (twinkling starfield and
+ * sparse diagonal shooting stars) when static nebula, constellations, and moon
+ * are cached on an offscreen layer.
  */
-export function renderCosmicStageWall(input: RenderCosmicStageWallInput): void {
+export function renderCosmicDynamicElements(
+  input: RenderCosmicStageWallInput,
+): void {
   const {
     ctx,
     width,
@@ -645,6 +756,39 @@ export function renderCosmicStageWall(input: RenderCosmicStageWallInput): void {
     mode,
     prefersReducedMotion,
   } = input;
+  if (width <= 0 || wallHeight <= 0) return;
+
+  const layout = computeCosmicSkyLayout(width, wallHeight);
+  const modeDim = mode === "paused" ? 0.6 : 1;
+
+  // Multi-depth deterministic starfield with subtle high-frequency shimmer
+  const shimmerBoost = prefersReducedMotion ? 0 : skyState.starShimmer * 0.28;
+  const starFactor = modeDim * (1 + shimmerBoost);
+  for (let i = 0; i < layout.stars.length; i++) {
+    const star = layout.stars[i];
+    const twinkle = prefersReducedMotion
+      ? 1
+      : 0.74 +
+        0.26 * Math.sin(elapsedSec * star.twinkleSpeed + star.twinklePhase);
+    const alpha = Math.min(1, star.baseAlpha * twinkle * starFactor);
+    ctx.fillStyle = rgba(star.color, alpha);
+    ctx.beginPath();
+    ctx.arc(star.x, star.y, star.radius, 0, TWO_PI);
+    ctx.fill();
+  }
+
+  if (!prefersReducedMotion && skyState.shootingStars.length > 0) {
+    drawShootingStars(ctx, width, wallHeight, skyState.shootingStars);
+  }
+}
+
+/**
+ * Renders the Cosmic Synth-Observatory night-sky layers onto the Stage Wall:
+ * translucent audio-swelling aurora ribbons, faint constellations, twinkling
+ * multi-depth starfield, off-center eclipsed/ringed moon, and shooting stars.
+ */
+export function renderCosmicStageWall(input: RenderCosmicStageWallInput): void {
+  const { ctx, width, wallHeight, mode } = input;
   if (width <= 0 || wallHeight <= 0) return;
 
   const layout = computeCosmicSkyLayout(width, wallHeight);
@@ -662,26 +806,9 @@ export function renderCosmicStageWall(input: RenderCosmicStageWallInput): void {
     ctx.stroke();
   }
 
-  // Multi-depth deterministic starfield with subtle high-frequency shimmer
-  const shimmerBoost = prefersReducedMotion ? 0 : skyState.starShimmer * 0.28;
-  for (const star of layout.stars) {
-    const twinkle = prefersReducedMotion
-      ? 1
-      : 0.74 +
-        0.26 * Math.sin(elapsedSec * star.twinkleSpeed + star.twinklePhase);
-    const alpha = Math.min(
-      1,
-      star.baseAlpha * modeDim * twinkle * (1 + shimmerBoost),
-    );
-    ctx.fillStyle = rgba(star.color, alpha);
-    ctx.beginPath();
-    ctx.arc(star.x, star.y, star.radius, 0, TWO_PI);
-    ctx.fill();
-  }
+  renderCosmicDynamicElements({
+    ...input,
+  });
 
   drawEclipsedRingedMoon(ctx, layout.moon, mode);
-
-  if (!prefersReducedMotion && skyState.shootingStars.length > 0) {
-    drawShootingStars(ctx, width, wallHeight, skyState.shootingStars);
-  }
 }

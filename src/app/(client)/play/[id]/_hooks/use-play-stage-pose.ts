@@ -58,9 +58,7 @@ export function usePlayStagePose() {
   const [modelSetupSettled, setModelSetupSettled] = useState(false);
   const poseSetupSettled = cameraSetupSettled && modelSetupSettled;
   const [isRetryingSetup, setIsRetryingSetup] = useState(false);
-  const [settingsHydrated, setSettingsHydrated] = useState(() =>
-    useSettingsStore.persist.hasHydrated(),
-  );
+  const [settingsHydrated, setSettingsHydrated] = useState(false);
 
   const cameraDeviceId = useSettingsStore((state) => state.cameraDeviceId);
   const moveNetModel = useSettingsStore((state) => state.moveNetModel);
@@ -71,11 +69,15 @@ export function usePlayStagePose() {
   const loadedModelType = useMoveNetStore((state) => state.modelType);
 
   useEffect(() => {
-    if (settingsHydrated) return;
-    return useSettingsStore.persist.onFinishHydration(() => {
+    const persistApi = useSettingsStore.persist;
+    if (!persistApi || persistApi.hasHydrated()) {
+      setSettingsHydrated(true);
+      return;
+    }
+    return persistApi.onFinishHydration(() => {
       setSettingsHydrated(true);
     });
-  }, [settingsHydrated]);
+  }, []);
 
   useEffect(() => {
     if (!settingsHydrated) return;
@@ -246,9 +248,14 @@ export function usePlayStagePose() {
         return;
       }
 
+      const targetFps = useSettingsStore.getState().targetFps;
+      const minIntervalMs =
+        Number.isFinite(targetFps) && targetFps > 0 ? 1000 / targetFps : 0;
+
       detectionGateRef.current.trigger({
         sampleTime,
         videoTime: video.currentTime,
+        minIntervalMs,
         detect: () => useMoveNetStore.getState().detectFrame(video),
         isActive: () =>
           isMountedRef.current && cameraModeRef.current === "ready",

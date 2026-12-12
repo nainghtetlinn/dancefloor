@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   computeRoomGeometry,
+  createStageRoomRenderer,
   createStageRoomState,
   projectFloorGrid,
   renderStageRoomFrame,
@@ -505,4 +506,26 @@ test("StageRoomScene integrates Cosmic Stage Wall stars/moon/aurora with mid/hig
     floorReflectionGrads.length >= 1,
     "Expected glossy sky/aurora reflection wash anchored near the Stage Floor seam",
   );
+});
+
+test("createStageRoomRenderer falls back cleanly without DOM offscreen canvases and disposes safely", () => {
+  const geom = computeRoomGeometry(1280, 800);
+  const state = createStageRoomState({
+    mode: "playing",
+    prefersReducedMotion: false,
+  });
+  const mock = createMockCanvas2DContext();
+  const renderer = createStageRoomRenderer();
+
+  renderer.render(
+    mock.ctx as unknown as CanvasRenderingContext2D,
+    state,
+    geom,
+    2,
+  );
+  assert.equal(mock.saveDepth, 0);
+  assert.ok(mock.strokeSegments.length > 0);
+
+  renderer.dispose();
+  renderer.dispose();
 });

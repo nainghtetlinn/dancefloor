@@ -37,24 +37,119 @@ export interface AnalyzeAudioFrameInput {
   spectrumColumnCount?: number;
 }
 
-function averageBandEnergy(
-  bins: Uint8Array,
+interface BandIndexRange {
+  start: number;
+  end: number;
+}
+
+interface CachedBandRanges {
+  bass: BandIndexRange;
+  mid: BandIndexRange;
+  high: BandIndexRange;
+}
+
+interface SpectrumColumnRange {
+  start: number;
+  end: number;
+  fallbackBin: number;
+}
+
+const bandRangeCache = new Map<string, CachedBandRanges>();
+const spectrumRangeCache = new Map<string, readonly SpectrumColumnRange[]>();
+const MAX_ANALYZER_CACHE_ENTRIES = 16;
+
+function findBandIndexRange(
+  binCount: number,
   hzPerBin: number,
   [minHz, maxHz]: readonly [number, number],
-): number {
-  let sum = 0;
-  let count = 0;
+): BandIndexRange {
+  let start = -1;
+  let end = 0;
 
   // Skip DC bin 0 so low-frequency offset does not bias bass energy
-  for (let i = 1; i < bins.length; i++) {
+  for (let i = 1; i < binCount; i++) {
     const centerHz = (i + 0.5) * hzPerBin;
     if (centerHz >= minHz && centerHz < maxHz) {
-      sum += bins[i];
-      count += 1;
+      if (start === -1) start = i;
+      end = i + 1;
+    } else if (start !== -1) {
+      break;
     }
   }
 
-  return count > 0 ? sum / (count * 255) : 0;
+  return start === -1 ? { start: 0, end: 0 } : { start, end };
+}
+
+function getCachedBandRanges(
+  binCount: number,
+  sampleRate: number,
+): CachedBandRanges {
+  const key = `${binCount}:${sampleRate}`;
+  const cached = bandRangeCache.get(key);
+  if (cached) return cached;
+
+  const hzPerBin = (sampleRate * 0.5) / binCount;
+  const ranges: CachedBandRanges = {
+    bass: findBandIndexRange(binCount, hzPerBin, BASS_RANGE_HZ),
+    mid: findBandIndexRange(binCount, hzPerBin, MID_RANGE_HZ),
+    high: findBandIndexRange(binCount, hzPerBin, HIGH_RANGE_HZ),
+  };
+
+  if (bandRangeCache.size >= MAX_ANALYZER_CACHE_ENTRIES) {
+    const oldestKey = bandRangeCache.keys().next().value;
+    if (oldestKey !== undefined) bandRangeCache.delete(oldestKey);
+  }
+  bandRangeCache.set(key, ranges);
+  return ranges;
+}
+
+function getCachedSpectrumRanges(
+  binCount: number,
+  columnCount: number,
+  sampleRate: number,
+): readonly SpectrumColumnRange[] {
+  const key = `${binCount}:${columnCount}:${sampleRate}`;
+  const cached = spectrumRangeCache.get(key);
+  if (cached) return cached;
+
+  const nyquist = sampleRate * 0.5;
+  const hzPerBin = nyquist / binCount;
+  const maxHz = Math.min(SPECTRUM_MAX_HZ, nyquist);
+  const ratio = maxHz / SPECTRUM_MIN_HZ;
+  const ranges: SpectrumColumnRange[] = new Array(columnCount);
+
+  for (let col = 0; col < columnCount; col++) {
+    const f0 = SPECTRUM_MIN_HZ * ratio ** (col / columnCount);
+    const f1 = SPECTRUM_MIN_HZ * ratio ** ((col + 1) / columnCount);
+    const range = findBandIndexRange(binCount, hzPerBin, [f0, f1]);
+    const fallbackBin = Math.max(
+      1,
+      Math.min(binCount - 1, Math.round((0.5 * (f0 + f1)) / hzPerBin)),
+    );
+    ranges[col] = {
+      start: range.start,
+      end: range.end,
+      fallbackBin,
+    };
+  }
+
+  if (spectrumRangeCache.size >= MAX_ANALYZER_CACHE_ENTRIES) {
+    const oldestKey = spectrumRangeCache.keys().next().value;
+    if (oldestKey !== undefined) spectrumRangeCache.delete(oldestKey);
+  }
+  spectrumRangeCache.set(key, ranges);
+  return ranges;
+}
+
+function sumBandRange(bins: Uint8Array, range: BandIndexRange): number {
+  const count = range.end - range.start;
+  if (count <= 0) return 0;
+
+  let sum = 0;
+  for (let i = range.start; i < range.end; i++) {
+    sum += bins[i];
+  }
+  return sum / (count * 255);
 }
 
 /**
@@ -69,13 +164,11 @@ export function extractFrequencyBands(
     return { bass: 0, mid: 0, high: 0 };
   }
 
-  const nyquist = sampleRate * 0.5;
-  const hzPerBin = nyquist / bins.length;
-
+  const ranges = getCachedBandRanges(bins.length, sampleRate);
   return {
-    bass: averageBandEnergy(bins, hzPerBin, BASS_RANGE_HZ),
-    mid: averageBandEnergy(bins, hzPerBin, MID_RANGE_HZ),
-    high: averageBandEnergy(bins, hzPerBin, HIGH_RANGE_HZ),
+    bass: sumBandRange(bins, ranges.bass),
+    mid: sumBandRange(bins, ranges.mid),
+    high: sumBandRange(bins, ranges.high),
   };
 }
 
@@ -94,34 +187,20 @@ export function extractSpectrumColumns(
     return new Array<number>(safeCols).fill(0);
   }
 
-  const nyquist = sampleRate * 0.5;
-  const hzPerBin = nyquist / bins.length;
-  const maxHz = Math.min(SPECTRUM_MAX_HZ, nyquist);
-  const ratio = maxHz / SPECTRUM_MIN_HZ;
+  const ranges = getCachedSpectrumRanges(bins.length, safeCols, sampleRate);
   const result = new Array<number>(safeCols);
 
   for (let col = 0; col < safeCols; col++) {
-    const f0 = SPECTRUM_MIN_HZ * ratio ** (col / safeCols);
-    const f1 = SPECTRUM_MIN_HZ * ratio ** ((col + 1) / safeCols);
-
-    let sum = 0;
-    let count = 0;
-    for (let i = 1; i < bins.length; i++) {
-      const centerHz = (i + 0.5) * hzPerBin;
-      if (centerHz >= f0 && centerHz < f1) {
-        sum += bins[i];
-        count += 1;
-      }
-    }
-
+    const range = ranges[col];
+    const count = range.end - range.start;
     if (count > 0) {
+      let sum = 0;
+      for (let i = range.start; i < range.end; i++) {
+        sum += bins[i];
+      }
       result[col] = sum / (count * 255);
     } else {
-      const nearestBin = Math.max(
-        1,
-        Math.min(bins.length - 1, Math.round((0.5 * (f0 + f1)) / hzPerBin)),
-      );
-      result[col] = bins[nearestBin] / 255;
+      result[col] = bins[range.fallbackBin] / 255;
     }
   }
 
@@ -213,10 +292,19 @@ export function analyzeAudioFrame(
   if (mode === "idle") {
     const decayFactor = Math.exp(-6 * dt);
     const colDecay = Math.exp(-8 * dt);
-    const decayedCols = previousColumns.map((val) => {
-      const next = val * colDecay;
-      return next < 0.004 ? 0 : next;
-    });
+    let hasNonZeroCol = false;
+    for (let i = 0; i < previousColumns.length; i++) {
+      if (previousColumns[i] !== 0) {
+        hasNonZeroCol = true;
+        break;
+      }
+    }
+    const decayedCols = hasNonZeroCol
+      ? previousColumns.map((val) => {
+          const next = val * colDecay;
+          return next < 0.004 ? 0 : next;
+        })
+      : previousColumns;
     return {
       bass: state.bass * decayFactor,
       mid: state.mid * decayFactor,

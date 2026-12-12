@@ -99,6 +99,7 @@ interface MockGlRecorder {
   uniform1iCalls: Array<{ name: string; value: number }>;
   drawArraysCalls: number;
   texImage2DCalls: number;
+  texSubImage2DCalls: number;
   clearCalls: number;
   viewportCalls: Array<[number, number, number, number]>;
   deletedPrograms: number;
@@ -119,6 +120,7 @@ function createMockWebGLContext(
     uniform1iCalls: [],
     drawArraysCalls: 0,
     texImage2DCalls: 0,
+    texSubImage2DCalls: 0,
     clearCalls: 0,
     viewportCalls: [],
     deletedPrograms: 0,
@@ -256,6 +258,9 @@ function createMockWebGLContext(
     texImage2D() {
       recorder.texImage2DCalls += 1;
     },
+    texSubImage2D() {
+      recorder.texSubImage2DCalls += 1;
+    },
     drawArrays() {
       recorder.drawArraysCalls += 1;
     },
@@ -339,4 +344,25 @@ test("createChromaKeyRenderer uploads fixed global defaults, renders frames, res
   assert.equal(recorder.deletedTextures, 1);
   assert.equal(recorder.deletedBuffers, 1);
   assert.equal(recorder.deletedPrograms, 1);
+});
+
+test("createChromaKeyRenderer uses texSubImage2D for subsequent frames with matching dimensions", () => {
+  const { gl, recorder } = createMockWebGLContext();
+  const result = createChromaKeyRenderer(createMockCanvas(gl));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+
+  const frameA = { videoWidth: 1280, videoHeight: 720 } as TexImageSource;
+  const frameB = { videoWidth: 1920, videoHeight: 1080 } as TexImageSource;
+
+  result.renderer.renderFrame(frameA);
+  result.renderer.renderFrame(frameA);
+  result.renderer.renderFrame(frameA);
+  assert.equal(recorder.texImage2DCalls, 1);
+  assert.equal(recorder.texSubImage2DCalls, 2);
+
+  result.renderer.renderFrame(frameB);
+  result.renderer.renderFrame(frameB);
+  assert.equal(recorder.texImage2DCalls, 2);
+  assert.equal(recorder.texSubImage2DCalls, 3);
 });

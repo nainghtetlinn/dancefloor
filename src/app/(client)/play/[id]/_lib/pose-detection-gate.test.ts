@@ -99,3 +99,79 @@ test("Pausing or completing the Track immediately halts in-flight MoveNet detect
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(resumedCount, 1);
 });
+
+test("createPoseDetectionGate enforces optional minIntervalMs throttling and resets throttle on halt", async () => {
+  const gate = createPoseDetectionGate();
+  let calls = 0;
+
+  assert.equal(
+    gate.trigger({
+      sampleTime: 1.0,
+      videoTime: 1.0,
+      minIntervalMs: 33,
+      nowMs: 1000,
+      detect: async () => {
+        calls += 1;
+        return null;
+      },
+      onResult: () => {},
+    }),
+    true,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls, 1);
+
+  // Within 33ms window: throttled even for a new videoTime
+  assert.equal(
+    gate.trigger({
+      sampleTime: 1.016,
+      videoTime: 1.016,
+      minIntervalMs: 33,
+      nowMs: 1016,
+      detect: async () => {
+        calls += 1;
+        return null;
+      },
+      onResult: () => {},
+    }),
+    false,
+  );
+  assert.equal(calls, 1);
+
+  // Past 33ms window: allowed
+  assert.equal(
+    gate.trigger({
+      sampleTime: 1.04,
+      videoTime: 1.04,
+      minIntervalMs: 33,
+      nowMs: 1040,
+      detect: async () => {
+        calls += 1;
+        return null;
+      },
+      onResult: () => {},
+    }),
+    true,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls, 2);
+
+  // halt() resets interval gate so immediate resume can detect without waiting
+  gate.halt();
+  assert.equal(
+    gate.trigger({
+      sampleTime: 1.045,
+      videoTime: 1.045,
+      minIntervalMs: 33,
+      nowMs: 1045,
+      detect: async () => {
+        calls += 1;
+        return null;
+      },
+      onResult: () => {},
+    }),
+    true,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls, 3);
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { memo, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   analyzeAudioFrame,
   createStageAudioAnalyzerState,
@@ -9,11 +9,12 @@ import {
 import type { AudioFrequencySample } from "../_lib/stage-audio-graph";
 import {
   computeRoomGeometry,
+  createStageRoomRenderer,
   createStageRoomState,
-  renderStageRoomFrame,
   resolveCanvasViewportSize,
   type StageAtmosphereMode,
   type StageRoomGeometry,
+  type StageRoomRenderer,
   type StageRoomState,
   stepStageRoomState,
 } from "../_lib/stage-room-scene";
@@ -57,13 +58,15 @@ interface StageRoomBackdropProps {
  * (deep midnight-indigo Stage Wall meeting a beat-reactive anchored perspective
  * Stage Floor along a glowing rear corner seam, with no side walls or ceiling).
  */
-export function StageRoomBackdrop({
+export const StageRoomBackdrop = memo(function StageRoomBackdrop({
   mode = "idle",
   sampleAudioFrequencyData,
 }: StageRoomBackdropProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const rendererRef = useRef<StageRoomRenderer | null>(null);
+  const dprRef = useRef(1);
   const geometryRef = useRef<StageRoomGeometry>(computeRoomGeometry(0, 0));
   const stateRef = useRef<StageRoomState>(createStageRoomState({ mode }));
   const analyzerRef = useRef<StageAudioAnalyzerState>(
@@ -84,14 +87,18 @@ export function StageRoomBackdrop({
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
     ctxRef.current = ctx;
+
+    const renderer = createStageRoomRenderer();
+    rendererRef.current = renderer;
 
     const resizeFromDimensions = (width: number, height: number) => {
       const dpr =
         typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
       const viewport = resolveCanvasViewportSize(width, height, dpr);
+      dprRef.current = viewport.dpr;
 
       if (viewport.width <= 0 || viewport.height <= 0) {
         geometryRef.current = computeRoomGeometry(0, 0);
@@ -110,7 +117,7 @@ export function StageRoomBackdrop({
         viewport.width,
         viewport.height,
       );
-      renderStageRoomFrame(ctx, stateRef.current, geometryRef.current);
+      renderer.render(ctx, stateRef.current, geometryRef.current, viewport.dpr);
     };
 
     const syncFromContainer = () => {
@@ -129,12 +136,20 @@ export function StageRoomBackdrop({
       observer.observe(container);
       return () => {
         observer.disconnect();
+        renderer.dispose();
+        if (rendererRef.current === renderer) {
+          rendererRef.current = null;
+        }
       };
     }
 
     window.addEventListener("resize", syncFromContainer);
     return () => {
       window.removeEventListener("resize", syncFromContainer);
+      renderer.dispose();
+      if (rendererRef.current === renderer) {
+        rendererRef.current = null;
+      }
     };
   }, []);
 
@@ -142,8 +157,14 @@ export function StageRoomBackdrop({
   useEffect(() => {
     const renderCurrentFrame = () => {
       const ctx = ctxRef.current;
-      if (!ctx) return;
-      renderStageRoomFrame(ctx, stateRef.current, geometryRef.current);
+      const renderer = rendererRef.current;
+      if (!ctx || !renderer) return;
+      renderer.render(
+        ctx,
+        stateRef.current,
+        geometryRef.current,
+        dprRef.current,
+      );
     };
 
     const stepWithAudio = (dtSec: number) => {
@@ -187,6 +208,14 @@ export function StageRoomBackdrop({
     let lastTimestampMs: number | null = null;
 
     const tick = (timestampMs: number) => {
+      rafId = 0;
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+
       const dtSec =
         lastTimestampMs === null ? 0 : (timestampMs - lastTimestampMs) / 1000;
       lastTimestampMs = timestampMs;
@@ -197,9 +226,37 @@ export function StageRoomBackdrop({
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (rafId !== 0) return;
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      lastTimestampMs = null;
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        if (rafId !== 0) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        lastTimestampMs = null;
+      } else {
+        startLoop();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    startLoop();
     return () => {
-      cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+      }
     };
   }, [mode, prefersReducedMotion]);
 
@@ -214,4 +271,4 @@ export function StageRoomBackdrop({
       <canvas ref={canvasRef} className="block size-full" />
     </div>
   );
-}
+});

@@ -9,7 +9,10 @@ import {
   MAGENTA_RGB,
   MAX_FRAME_DELTA_SEC,
   type RgbColor,
+  renderCosmicAuroraBoost,
+  renderCosmicDynamicElements,
   renderCosmicStageWall,
+  renderCosmicStaticBase,
   rgba,
   STAGE_MOON_X_NORM,
   type StageAtmosphereMode,
@@ -171,6 +174,10 @@ export function computeRoomGeometry(
   };
 }
 
+const EMPTY_FLOOR_GRID: StageFloorGrid = { depthLines: [], radialLines: [] };
+const floorGridCache = new Map<string, StageFloorGrid>();
+const MAX_FLOOR_GRID_CACHE = 8;
+
 /**
  * Projects anchored 1-point perspective grid lines onto the Stage Floor so
  * lines remain physically attached to the rear Stage Wall corner seam.
@@ -181,13 +188,19 @@ export function projectFloorGrid(geometry: StageRoomGeometry): StageFloorGrid {
     geometry.height <= 0 ||
     geometry.floorHeight <= 0
   ) {
-    return { depthLines: [], radialLines: [] };
+    return EMPTY_FLOOR_GRID;
+  }
+
+  const key = `${geometry.width}:${geometry.height}:${geometry.seamY}:${geometry.vanishingY}`;
+  const cached = floorGridCache.get(key);
+  if (cached) {
+    return cached;
   }
 
   const seamToVanishing = geometry.seamY - geometry.vanishingY;
   const bottomToVanishing = geometry.height - geometry.vanishingY;
   if (seamToVanishing <= 0 || bottomToVanishing <= seamToVanishing) {
-    return { depthLines: [], radialLines: [] };
+    return EMPTY_FLOOR_GRID;
   }
 
   const depthRatioMin = seamToVanishing / bottomToVanishing;
@@ -221,7 +234,13 @@ export function projectFloorGrid(geometry: StageRoomGeometry): StageFloorGrid {
     });
   }
 
-  return { depthLines, radialLines };
+  const grid: StageFloorGrid = { depthLines, radialLines };
+  if (floorGridCache.size >= MAX_FLOOR_GRID_CACHE) {
+    const oldestKey = floorGridCache.keys().next().value;
+    if (oldestKey !== undefined) floorGridCache.delete(oldestKey);
+  }
+  floorGridCache.set(key, grid);
+  return grid;
 }
 
 function resolveAtmosphereIntensities(
@@ -410,17 +429,12 @@ const STAGE_LIGHT_CORNERS: readonly CornerStageLightSpec[] = [
   },
 ];
 
-function drawStageWall(
+function drawWallSkyAndHorizon(
   ctx: StageRoomCanvas2DContext,
   geometry: StageRoomGeometry,
-  state: StageRoomState,
+  seamGlow: number,
 ): void {
   const { width, seamY, vanishingX } = geometry;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, width, seamY);
-  ctx.clip();
 
   const skyGrad = ctx.createLinearGradient(0, 0, 0, seamY);
   skyGrad.addColorStop(0, "#050614");
@@ -440,11 +454,26 @@ function drawStageWall(
     seamY,
     horizonGlowRadius,
   );
-  horizonGlow.addColorStop(0, rgba(VIOLET_RGB, 0.2 * state.seamGlow));
-  horizonGlow.addColorStop(0.45, rgba(INDIGO_RGB, 0.22 * state.seamGlow));
+  horizonGlow.addColorStop(0, rgba(VIOLET_RGB, 0.2 * seamGlow));
+  horizonGlow.addColorStop(0.45, rgba(INDIGO_RGB, 0.22 * seamGlow));
   horizonGlow.addColorStop(1, "rgba(5, 6, 20, 0)");
   ctx.fillStyle = horizonGlow;
   ctx.fillRect(0, 0, width, seamY);
+}
+
+function drawStageWall(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+  state: StageRoomState,
+): void {
+  const { width, seamY } = geometry;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, width, seamY);
+  ctx.clip();
+
+  drawWallSkyAndHorizon(ctx, geometry, state.seamGlow);
 
   renderCosmicStageWall({
     ctx,
@@ -462,10 +491,9 @@ function drawStageWall(
 function drawStageLightingWashes(
   ctx: StageRoomCanvas2DContext,
   geometry: StageRoomGeometry,
-  state: StageRoomState,
+  lightingOpacity: number,
 ): void {
   const { width, height, seamY } = geometry;
-  const intensity = state.lightingOpacity;
 
   for (const corner of STAGE_LIGHT_CORNERS) {
     const originX = width * corner.originXRatio;
@@ -474,8 +502,8 @@ function drawStageLightingWashes(
     const bottomHalf = width * corner.beamHalfSpanRatio;
 
     const beamGrad = ctx.createLinearGradient(originX, 0, targetX, seamY);
-    beamGrad.addColorStop(0, rgba(corner.color, 0.15 * intensity));
-    beamGrad.addColorStop(0.5, rgba(corner.color, 0.055 * intensity));
+    beamGrad.addColorStop(0, rgba(corner.color, 0.15 * lightingOpacity));
+    beamGrad.addColorStop(0.5, rgba(corner.color, 0.055 * lightingOpacity));
     beamGrad.addColorStop(1, rgba(corner.color, 0));
 
     ctx.beginPath();
@@ -497,7 +525,7 @@ function drawStageLightingWashes(
       height * 0.06,
       cornerWashRadius,
     );
-    cornerWash.addColorStop(0, rgba(corner.color, 0.11 * intensity));
+    cornerWash.addColorStop(0, rgba(corner.color, 0.11 * lightingOpacity));
     cornerWash.addColorStop(1, rgba(corner.color, 0));
     ctx.fillStyle = cornerWash;
     ctx.fillRect(0, 0, width, seamY);
@@ -589,30 +617,27 @@ function drawFloorSpectrumCells(
   }
 }
 
-function drawStageFloor(
+function drawFloorBaseGradient(
   ctx: StageRoomCanvas2DContext,
   geometry: StageRoomGeometry,
-  state: StageRoomState,
 ): void {
-  const { width, height, seamY, floorHeight, vanishingX, cueFadeTopY } =
-    geometry;
-  const grid = projectFloorGrid(geometry);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, seamY, width, floorHeight);
-  ctx.clip();
-
+  const { width, height, seamY, floorHeight } = geometry;
   const floorGrad = ctx.createLinearGradient(0, seamY, 0, height);
   floorGrad.addColorStop(0, "#0c0a26");
   floorGrad.addColorStop(0.45, "#08071b");
   floorGrad.addColorStop(1, "#04040e");
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, seamY, width, floorHeight);
+}
 
-  // Glossy Stage Wall sky/aurora reflection washes near the rear corner seam
-  const auroraReflectStrength =
-    (0.75 + (state.cosmicSky?.auroraSwell ?? 0) * 0.55) * state.seamGlow;
+function drawFloorReflectionWash(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+  auroraReflectStrength: number,
+): void {
+  if (auroraReflectStrength <= 0) return;
+  const { width, seamY, floorHeight, vanishingX } = geometry;
+  const reflectRadius = Math.max(width * 0.34, floorHeight * 1.1);
   const reflectionSources: readonly {
     x: number;
     color: RgbColor;
@@ -621,8 +646,8 @@ function drawStageFloor(
     { x: vanishingX * 0.65, color: CYAN_RGB, alpha: 0.12 },
     { x: width * STAGE_MOON_X_NORM, color: MAGENTA_RGB, alpha: 0.1 },
   ];
+
   for (const src of reflectionSources) {
-    const reflectRadius = Math.max(width * 0.34, floorHeight * 1.1);
     const reflectGrad = ctx.createRadialGradient(
       src.x,
       seamY,
@@ -643,12 +668,18 @@ function drawStageFloor(
     ctx.fillStyle = reflectGrad;
     ctx.fillRect(0, seamY, width, floorHeight);
   }
+}
 
-  // Subtle Stage Lighting floor pools framing the Main Stage
+function drawFloorLightPools(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+  lightingOpacity: number,
+): void {
+  const { width, seamY, floorHeight } = geometry;
   const poolCenterY = seamY + floorHeight * 0.25;
+  const poolRadius = Math.max(width * 0.28, floorHeight * 0.9);
   for (const corner of STAGE_LIGHT_CORNERS) {
     const poolX = width * corner.targetXRatio;
-    const poolRadius = Math.max(width * 0.28, floorHeight * 0.9);
     const poolGrad = ctx.createRadialGradient(
       poolX,
       poolCenterY,
@@ -657,11 +688,77 @@ function drawStageFloor(
       poolCenterY,
       poolRadius,
     );
-    poolGrad.addColorStop(0, rgba(corner.color, 0.13 * state.lightingOpacity));
+    poolGrad.addColorStop(0, rgba(corner.color, 0.13 * lightingOpacity));
     poolGrad.addColorStop(1, rgba(corner.color, 0));
     ctx.fillStyle = poolGrad;
     ctx.fillRect(0, seamY, width, floorHeight);
   }
+}
+
+function drawFloorGridLines(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+  grid: StageFloorGrid,
+  gridOpacity: number,
+): void {
+  const { width } = geometry;
+
+  ctx.lineWidth = 1;
+  for (const ray of grid.radialLines) {
+    ctx.beginPath();
+    ctx.strokeStyle = rgba(CYAN_RGB, ray.alpha * gridOpacity * 0.44);
+    ctx.moveTo(ray.x1, ray.y1);
+    ctx.lineTo(ray.x2, ray.y2);
+    ctx.stroke();
+  }
+
+  for (const depthLine of grid.depthLines) {
+    ctx.beginPath();
+    ctx.strokeStyle = rgba(MAGENTA_RGB, depthLine.alpha * gridOpacity * 0.42);
+    ctx.moveTo(0, depthLine.y);
+    ctx.lineTo(width, depthLine.y);
+    ctx.stroke();
+  }
+}
+
+function drawCueFadeOverlay(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+): void {
+  const { width, height, cueFadeTopY } = geometry;
+  const cueFadeHeight = height - cueFadeTopY;
+  if (cueFadeHeight <= 0) return;
+
+  const cueFade = ctx.createLinearGradient(0, cueFadeTopY, 0, height);
+  cueFade.addColorStop(0, "rgba(4, 4, 12, 0)");
+  cueFade.addColorStop(0.45, "rgba(4, 4, 12, 0.72)");
+  cueFade.addColorStop(1, "rgba(3, 3, 10, 0.94)");
+  ctx.fillStyle = cueFade;
+  ctx.fillRect(0, cueFadeTopY, width, cueFadeHeight);
+}
+
+function drawStageFloor(
+  ctx: StageRoomCanvas2DContext,
+  geometry: StageRoomGeometry,
+  state: StageRoomState,
+): void {
+  const { width, seamY, floorHeight } = geometry;
+  const grid = projectFloorGrid(geometry);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, seamY, width, floorHeight);
+  ctx.clip();
+
+  drawFloorBaseGradient(ctx, geometry);
+
+  // Glossy Stage Wall sky/aurora reflection washes near the rear corner seam
+  const auroraReflectStrength =
+    (0.75 + (state.cosmicSky?.auroraSwell ?? 0) * 0.55) * state.seamGlow;
+  drawFloorReflectionWash(ctx, geometry, auroraReflectStrength);
+
+  // Subtle Stage Lighting floor pools framing the Main Stage
+  drawFloorLightPools(ctx, geometry, state.lightingOpacity);
 
   // Stacked perspective grid equalizer cells (Wave.js Example 2 Cubes style)
   drawFloorSpectrumCells(
@@ -672,38 +769,8 @@ function drawStageFloor(
     state.mode,
   );
 
-  // Anchored perspective radial grid lines
-  ctx.lineWidth = 1;
-  for (const ray of grid.radialLines) {
-    ctx.beginPath();
-    ctx.strokeStyle = rgba(CYAN_RGB, ray.alpha * state.gridOpacity * 0.44);
-    ctx.moveTo(ray.x1, ray.y1);
-    ctx.lineTo(ray.x2, ray.y2);
-    ctx.stroke();
-  }
-
-  // Anchored perspective depth grid lines
-  for (const depthLine of grid.depthLines) {
-    ctx.beginPath();
-    ctx.strokeStyle = rgba(
-      MAGENTA_RGB,
-      depthLine.alpha * state.gridOpacity * 0.42,
-    );
-    ctx.moveTo(0, depthLine.y);
-    ctx.lineTo(width, depthLine.y);
-    ctx.stroke();
-  }
-
-  // Dark fade beneath the Cue Lane zone to keep Key Pose Cues legible
-  const cueFadeHeight = height - cueFadeTopY;
-  if (cueFadeHeight > 0) {
-    const cueFade = ctx.createLinearGradient(0, cueFadeTopY, 0, height);
-    cueFade.addColorStop(0, "rgba(4, 4, 12, 0)");
-    cueFade.addColorStop(0.45, "rgba(4, 4, 12, 0.72)");
-    cueFade.addColorStop(1, "rgba(3, 3, 10, 0.94)");
-    ctx.fillStyle = cueFade;
-    ctx.fillRect(0, cueFadeTopY, width, cueFadeHeight);
-  }
+  drawFloorGridLines(ctx, geometry, grid, state.gridOpacity);
+  drawCueFadeOverlay(ctx, geometry);
 
   ctx.restore();
 }
@@ -711,10 +778,9 @@ function drawStageFloor(
 function drawWallFloorSeam(
   ctx: StageRoomCanvas2DContext,
   geometry: StageRoomGeometry,
-  state: StageRoomState,
+  glow: number,
 ): void {
   const { width, seamY } = geometry;
-  const glow = state.seamGlow;
 
   // Soft vertical bloom straddling the wall-meets-floor corner seam
   const bloomHalfHeight = 20;
@@ -775,8 +841,412 @@ export function renderStageRoomFrame(
 
   ctx.save();
   drawStageWall(ctx, geometry, state);
-  drawStageLightingWashes(ctx, geometry, state);
+  drawStageLightingWashes(ctx, geometry, state.lightingOpacity);
   drawStageFloor(ctx, geometry, state);
-  drawWallFloorSeam(ctx, geometry, state);
+  drawWallFloorSeam(ctx, geometry, state.seamGlow);
   ctx.restore();
+}
+
+const GRID_CACHE_ALPHA_SCALE = 1.5;
+
+interface PrecomputedSpectrumQuad {
+  x0: number;
+  y0: number;
+  x1: number;
+  x2: number;
+  x3: number;
+  y2: number;
+  color: RgbColor;
+  rowFactor: number;
+}
+
+interface CachedLayerSet {
+  key: string;
+  width: number;
+  height: number;
+  baseCanvas: HTMLCanvasElement;
+  auroraCanvas: HTMLCanvasElement | null;
+  wallLightingCanvas: HTMLCanvasElement;
+  floorGridCanvas: HTMLCanvasElement;
+  foregroundCanvas: HTMLCanvasElement;
+  columnCount: number;
+  maxRows: number;
+  columnRatios: Float32Array;
+  spectrumQuads: readonly PrecomputedSpectrumQuad[];
+}
+
+export interface StageRoomRenderer {
+  render: (
+    ctx: CanvasRenderingContext2D,
+    state: StageRoomState,
+    geometry: StageRoomGeometry,
+    dpr: number,
+  ) => void;
+  dispose: () => void;
+}
+
+function createOffscreenLayer(
+  pixelWidth: number,
+  pixelHeight: number,
+  dpr: number,
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = pixelWidth;
+  canvas.height = pixelHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { canvas, ctx };
+}
+
+function releaseCanvas(canvas: HTMLCanvasElement | null): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function buildSpectrumQuads(
+  geometry: StageRoomGeometry,
+  grid: StageFloorGrid,
+): {
+  columnCount: number;
+  maxRows: number;
+  columnRatios: Float32Array;
+  spectrumQuads: PrecomputedSpectrumQuad[];
+} {
+  if (grid.radialLines.length < 2 || grid.depthLines.length === 0) {
+    return {
+      columnCount: 0,
+      maxRows: 0,
+      columnRatios: new Float32Array(0),
+      spectrumQuads: [],
+    };
+  }
+
+  const { seamY, floorHeight } = geometry;
+  const columnCount = grid.radialLines.length - 1;
+  const maxRows = Math.min(MAX_FLOOR_SPECTRUM_ROWS, grid.depthLines.length);
+  const columnRatios = new Float32Array(columnCount);
+  const spectrumQuads: PrecomputedSpectrumQuad[] = new Array(
+    columnCount * maxRows,
+  );
+  const safeFloorHeight = Math.max(1, floorHeight);
+
+  for (let col = 0; col < columnCount; col++) {
+    columnRatios[col] = col / Math.max(1, columnCount - 1);
+    const leftRay = grid.radialLines[col];
+    const rightRay = grid.radialLines[col + 1];
+
+    for (let row = 0; row < maxRows; row++) {
+      const rowTopY = row === 0 ? seamY : grid.depthLines[row - 1].y;
+      const rowBottomY = grid.depthLines[row].y;
+      const padY = (rowBottomY - rowTopY) * 0.14;
+      const cellTopY = rowTopY + padY;
+      const cellBottomY = rowBottomY - padY;
+
+      const topFraction = (cellTopY - seamY) / safeFloorHeight;
+      const bottomFraction = (cellBottomY - seamY) / safeFloorHeight;
+
+      const topLeftX = lerpRayX(leftRay, topFraction);
+      const topRightX = lerpRayX(rightRay, topFraction);
+      const bottomLeftX = lerpRayX(leftRay, bottomFraction);
+      const bottomRightX = lerpRayX(rightRay, bottomFraction);
+
+      const topPadX = (topRightX - topLeftX) * 0.1;
+      const bottomPadX = (bottomRightX - bottomLeftX) * 0.1;
+
+      const rowFraction = row / Math.max(1, maxRows - 1);
+      spectrumQuads[col * maxRows + row] = {
+        x0: topLeftX + topPadX,
+        y0: cellTopY,
+        x1: topRightX - topPadX,
+        x2: bottomRightX - bottomPadX,
+        x3: bottomLeftX + bottomPadX,
+        y2: cellBottomY,
+        color: resolveSpectrumCellColor(rowFraction),
+        rowFactor: 1 - rowFraction * 0.25,
+      };
+    }
+  }
+
+  return { columnCount, maxRows, columnRatios, spectrumQuads };
+}
+
+function buildCachedLayerSet(
+  geometry: StageRoomGeometry,
+  dpr: number,
+  mode: StageAtmosphereMode,
+  prefersReducedMotion: boolean,
+  key: string,
+): CachedLayerSet | null {
+  const { width, height, seamY, floorHeight } = geometry;
+  const pixelWidth = Math.max(1, Math.round(width * dpr));
+  const pixelHeight = Math.max(1, Math.round(height * dpr));
+
+  const base = createOffscreenLayer(pixelWidth, pixelHeight, dpr);
+  const wallLighting = createOffscreenLayer(pixelWidth, pixelHeight, dpr);
+  const floorGrid = createOffscreenLayer(pixelWidth, pixelHeight, dpr);
+  const foreground = createOffscreenLayer(pixelWidth, pixelHeight, dpr);
+  if (!base || !wallLighting || !floorGrid || !foreground) {
+    releaseCanvas(base?.canvas ?? null);
+    releaseCanvas(wallLighting?.canvas ?? null);
+    releaseCanvas(floorGrid?.canvas ?? null);
+    releaseCanvas(foreground?.canvas ?? null);
+    return null;
+  }
+
+  const intensities = resolveAtmosphereIntensities(
+    mode,
+    prefersReducedMotion,
+    0,
+    0,
+  );
+  const grid = projectFloorGrid(geometry);
+
+  // 1. Base static wall + floor layer
+  base.ctx.save();
+  base.ctx.beginPath();
+  base.ctx.rect(0, 0, width, seamY);
+  base.ctx.clip();
+  drawWallSkyAndHorizon(base.ctx, geometry, intensities.seamGlow);
+  renderCosmicStaticBase({
+    ctx: base.ctx,
+    width,
+    wallHeight: seamY,
+    mode,
+  });
+  base.ctx.restore();
+
+  base.ctx.save();
+  base.ctx.beginPath();
+  base.ctx.rect(0, seamY, width, floorHeight);
+  base.ctx.clip();
+  drawFloorBaseGradient(base.ctx, geometry);
+  drawFloorReflectionWash(base.ctx, geometry, 0.75 * intensities.seamGlow);
+  drawFloorLightPools(base.ctx, geometry, intensities.lightingOpacity);
+  base.ctx.restore();
+
+  // 2. Optional audio-reactive aurora swell delta (playing mode with motion)
+  let auroraCanvas: HTMLCanvasElement | null = null;
+  if (mode === "playing" && !prefersReducedMotion) {
+    const aurora = createOffscreenLayer(pixelWidth, pixelHeight, dpr);
+    if (aurora) {
+      aurora.ctx.save();
+      aurora.ctx.beginPath();
+      aurora.ctx.rect(0, 0, width, seamY);
+      aurora.ctx.clip();
+      renderCosmicAuroraBoost({
+        ctx: aurora.ctx,
+        width,
+        wallHeight: seamY,
+      });
+      aurora.ctx.restore();
+
+      aurora.ctx.save();
+      aurora.ctx.beginPath();
+      aurora.ctx.rect(0, seamY, width, floorHeight);
+      aurora.ctx.clip();
+      drawFloorReflectionWash(
+        aurora.ctx,
+        geometry,
+        0.55 * intensities.seamGlow,
+      );
+      aurora.ctx.restore();
+      auroraCanvas = aurora.canvas;
+    }
+  }
+
+  // 3. Static corner stage lighting washes above stars
+  drawStageLightingWashes(
+    wallLighting.ctx,
+    geometry,
+    intensities.lightingOpacity,
+  );
+
+  // 4. Static perspective floor grid lines at max opacity scale
+  floorGrid.ctx.save();
+  floorGrid.ctx.beginPath();
+  floorGrid.ctx.rect(0, seamY, width, floorHeight);
+  floorGrid.ctx.clip();
+  drawFloorGridLines(floorGrid.ctx, geometry, grid, GRID_CACHE_ALPHA_SCALE);
+  floorGrid.ctx.restore();
+
+  // 5. Foreground Cue Lane dark fade + wall-floor neon seam
+  foreground.ctx.save();
+  foreground.ctx.beginPath();
+  foreground.ctx.rect(0, seamY, width, floorHeight);
+  foreground.ctx.clip();
+  drawCueFadeOverlay(foreground.ctx, geometry);
+  foreground.ctx.restore();
+  drawWallFloorSeam(foreground.ctx, geometry, intensities.seamGlow);
+
+  const { columnCount, maxRows, columnRatios, spectrumQuads } =
+    buildSpectrumQuads(geometry, grid);
+
+  return {
+    key,
+    width,
+    height,
+    baseCanvas: base.canvas,
+    auroraCanvas,
+    wallLightingCanvas: wallLighting.canvas,
+    floorGridCanvas: floorGrid.canvas,
+    foregroundCanvas: foreground.canvas,
+    columnCount,
+    maxRows,
+    columnRatios,
+    spectrumQuads,
+  };
+}
+
+function drawPrecomputedSpectrumCells(
+  ctx: CanvasRenderingContext2D,
+  geometry: StageRoomGeometry,
+  cache: CachedLayerSet,
+  spectrumColumns: readonly number[],
+  mode: StageAtmosphereMode,
+): void {
+  const { columnCount, maxRows, columnRatios, spectrumQuads } = cache;
+  if (spectrumColumns.length === 0 || columnCount === 0 || maxRows === 0) {
+    return;
+  }
+
+  const modeDim = mode === "paused" ? 0.6 : 1;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, geometry.seamY, geometry.width, geometry.floorHeight);
+  ctx.clip();
+
+  for (let col = 0; col < columnCount; col++) {
+    const sampleIdx = Math.min(
+      spectrumColumns.length - 1,
+      Math.floor((col / columnCount) * spectrumColumns.length),
+    );
+    const rawEnergy = spectrumColumns[sampleIdx];
+    if (!Number.isFinite(rawEnergy) || rawEnergy <= 0.03) continue;
+
+    const energy = Math.min(1, rawEnergy * (1 + 0.3 * columnRatios[col]));
+    const litRows = Math.min(maxRows, Math.ceil(energy * maxRows));
+    const energyAlpha = (0.36 + 0.38 * energy) * modeDim;
+    const baseOffset = col * maxRows;
+
+    for (let row = 0; row < litRows; row++) {
+      const quad = spectrumQuads[baseOffset + row];
+      ctx.beginPath();
+      ctx.moveTo(quad.x0, quad.y0);
+      ctx.lineTo(quad.x1, quad.y0);
+      ctx.lineTo(quad.x2, quad.y2);
+      ctx.lineTo(quad.x3, quad.y2);
+      ctx.closePath();
+      ctx.fillStyle = rgba(quad.color, energyAlpha * quad.rowFactor);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Creates a cached 2D canvas renderer for `StageRoomBackdrop` that bakes static
+ * gradients, moon, constellations, floor pools, grid lines, and seam overlays
+ * onto offscreen canvases and composites only dynamic elements per frame.
+ */
+export function createStageRoomRenderer(): StageRoomRenderer {
+  let cache: CachedLayerSet | null = null;
+
+  const disposeCache = () => {
+    if (!cache) return;
+    releaseCanvas(cache.baseCanvas);
+    releaseCanvas(cache.auroraCanvas);
+    releaseCanvas(cache.wallLightingCanvas);
+    releaseCanvas(cache.floorGridCanvas);
+    releaseCanvas(cache.foregroundCanvas);
+    cache = null;
+  };
+
+  return {
+    render(ctx, state, geometry, dpr) {
+      if (
+        geometry.width <= 0 ||
+        geometry.height <= 0 ||
+        geometry.floorHeight <= 0
+      ) {
+        return;
+      }
+
+      const safeDpr =
+        Number.isFinite(dpr) && dpr > 1
+          ? Math.min(dpr, MAX_STAGE_CANVAS_DPR)
+          : 1;
+      const cacheKey = `${geometry.width}:${geometry.height}:${safeDpr}:${state.mode}:${state.prefersReducedMotion ? 1 : 0}`;
+
+      if (!cache || cache.key !== cacheKey) {
+        disposeCache();
+        cache = buildCachedLayerSet(
+          geometry,
+          safeDpr,
+          state.mode,
+          state.prefersReducedMotion,
+          cacheKey,
+        );
+      }
+
+      if (!cache) {
+        renderStageRoomFrame(ctx, state, geometry);
+        return;
+      }
+
+      const { width, height, seamY } = geometry;
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.drawImage(cache.baseCanvas, 0, 0, width, height);
+
+      const auroraSwell = state.cosmicSky?.auroraSwell ?? 0;
+      if (cache.auroraCanvas && auroraSwell > 0.005) {
+        ctx.globalAlpha = Math.min(1, auroraSwell);
+        ctx.drawImage(cache.auroraCanvas, 0, 0, width, height);
+        ctx.globalAlpha = 1;
+      }
+
+      // Clip twinkling stars & shooting stars strictly above the wall-floor seam
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, width, seamY);
+      ctx.clip();
+      renderCosmicDynamicElements({
+        ctx,
+        width,
+        wallHeight: seamY,
+        elapsedSec: state.elapsedSec,
+        skyState: state.cosmicSky ?? createCosmicSkyState(),
+        mode: state.mode,
+        prefersReducedMotion: state.prefersReducedMotion,
+      });
+      ctx.restore();
+
+      ctx.drawImage(cache.wallLightingCanvas, 0, 0, width, height);
+
+      if (state.floorSpectrumColumns && state.floorSpectrumColumns.length > 0) {
+        drawPrecomputedSpectrumCells(
+          ctx,
+          geometry,
+          cache,
+          state.floorSpectrumColumns,
+          state.mode,
+        );
+      }
+
+      ctx.globalAlpha = Math.max(
+        0,
+        Math.min(1, state.gridOpacity / GRID_CACHE_ALPHA_SCALE),
+      );
+      ctx.drawImage(cache.floorGridCanvas, 0, 0, width, height);
+      ctx.globalAlpha = 1;
+
+      ctx.drawImage(cache.foregroundCanvas, 0, 0, width, height);
+      ctx.restore();
+    },
+    dispose: disposeCache,
+  };
 }

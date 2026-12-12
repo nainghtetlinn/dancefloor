@@ -47,6 +47,7 @@ import {
   createStageAudioGraphController,
   type StageAudioGraphController,
 } from "../_lib/stage-audio-graph";
+import { MAX_STAGE_CANVAS_DPR } from "../_lib/stage-room-scene";
 import { usePlayStagePose } from "./use-play-stage-pose";
 import { useTrackAssets } from "./use-track-assets";
 
@@ -81,6 +82,8 @@ export function usePlayStage(track: PublishedTrack) {
   );
   const chromaRendererRef = useRef<ChromaKeyRenderer | null>(null);
   const ignoreNextPauseOnFinishRef = useRef(false);
+  const videoFrameDirtyRef = useRef(true);
+  const lastRenderedVideoTimeRef = useRef(-1);
 
   const {
     videoRef,
@@ -274,6 +277,8 @@ export function usePlayStage(track: PublishedTrack) {
 
   const resetVideoPlaybackState = useCallback(() => {
     ignoreNextPauseOnFinishRef.current = false;
+    videoFrameDirtyRef.current = true;
+    lastRenderedVideoTimeRef.current = -1;
     resetScoringSession();
     resetCueRun();
     syncElapsedSeconds(0);
@@ -285,10 +290,23 @@ export function usePlayStage(track: PublishedTrack) {
     applySessionEvent("RESET");
   }, [resetScoringSession, resetCueRun, syncElapsedSeconds, applySessionEvent]);
 
-  const renderCurrentVideoFrame = useCallback(() => {
+  const renderCurrentVideoFrame = useCallback((force = true) => {
     const renderer = chromaRendererRef.current;
     const video = trackVideoRef.current;
     if (!renderer || !video || video.readyState < 2) return;
+    if (!force) {
+      const hasRvfc =
+        typeof (
+          video as HTMLVideoElement & { requestVideoFrameCallback?: unknown }
+        ).requestVideoFrameCallback === "function";
+      if (hasRvfc) {
+        if (!videoFrameDirtyRef.current) return;
+      } else if (video.currentTime === lastRenderedVideoTimeRef.current) {
+        return;
+      }
+    }
+    videoFrameDirtyRef.current = false;
+    lastRenderedVideoTimeRef.current = video.currentTime;
     try {
       renderer.renderFrame(video);
     } catch (err) {
@@ -314,10 +332,10 @@ export function usePlayStage(track: PublishedTrack) {
     chromaRendererRef.current = result.renderer;
     const { width, height } = stageSizeRef.current;
     if (width > 0 && height > 0) {
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, MAX_STAGE_CANVAS_DPR);
       result.renderer.resize(Math.round(width * dpr), Math.round(height * dpr));
     }
-    renderCurrentVideoFrame();
+    renderCurrentVideoFrame(true);
   }, [renderCurrentVideoFrame]);
 
   // Initialize WebGL chroma-key renderer on Main Stage canvas
@@ -379,13 +397,13 @@ export function usePlayStage(track: PublishedTrack) {
     const renderer = chromaRendererRef.current;
     if (!renderer || stageSize.width <= 0 || stageSize.height <= 0) return;
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_STAGE_CANVAS_DPR);
     renderer.resize(
       Math.round(stageSize.width * dpr),
       Math.round(stageSize.height * dpr),
     );
     if (videoReady) {
-      renderCurrentVideoFrame();
+      renderCurrentVideoFrame(true);
     }
   }, [stageSize.width, stageSize.height, videoReady, renderCurrentVideoFrame]);
 
@@ -424,7 +442,7 @@ export function usePlayStage(track: PublishedTrack) {
       ignoreNextPauseOnFinishRef.current = false;
       setVideoReady(true);
       setVideoError(null);
-      renderCurrentVideoFrame();
+      renderCurrentVideoFrame(true);
       applySessionEvent("RESET");
     };
 
@@ -458,7 +476,7 @@ export function usePlayStage(track: PublishedTrack) {
     };
 
     const handleSeeked = () => {
-      renderCurrentVideoFrame();
+      renderCurrentVideoFrame(true);
     };
 
     const handleError = () => {
@@ -564,6 +582,23 @@ export function usePlayStage(track: PublishedTrack) {
     if (session.status !== "playing" || !video || !choreography) return;
 
     let rafId = 0;
+    let rvfcId = 0;
+    const videoWithRvfc = video as HTMLVideoElement & {
+      requestVideoFrameCallback?: (callback: () => void) => number;
+      cancelVideoFrameCallback?: (handle: number) => void;
+    };
+    const hasRvfc =
+      typeof videoWithRvfc.requestVideoFrameCallback === "function";
+
+    videoFrameDirtyRef.current = true;
+    const scheduleNextVideoFrame = () => {
+      if (!hasRvfc || sessionRef.current.status !== "playing") return;
+      rvfcId = videoWithRvfc.requestVideoFrameCallback!(() => {
+        videoFrameDirtyRef.current = true;
+        scheduleNextVideoFrame();
+      });
+    };
+    scheduleNextVideoFrame();
 
     const tick = () => {
       if (sessionRef.current.status !== "playing") {
@@ -582,7 +617,7 @@ export function usePlayStage(track: PublishedTrack) {
         video.pause();
         video.currentTime = time;
         syncElapsedSeconds(time);
-        renderCurrentVideoFrame();
+        renderCurrentVideoFrame(true);
         applySessionEvent("TRACK_COMPLETE");
         return;
       }
@@ -624,13 +659,20 @@ export function usePlayStage(track: PublishedTrack) {
         }
       }
 
-      renderCurrentVideoFrame();
+      renderCurrentVideoFrame(false);
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
+      if (
+        hasRvfc &&
+        rvfcId !== 0 &&
+        typeof videoWithRvfc.cancelVideoFrameCallback === "function"
+      ) {
+        videoWithRvfc.cancelVideoFrameCallback(rvfcId);
+      }
       resetCueCrossing();
       resetPoseDetectionGuards();
     };
@@ -658,7 +700,7 @@ export function usePlayStage(track: PublishedTrack) {
       video.currentTime = 0;
       syncElapsedSeconds(0);
       syncCuesAtTime(0, choreographyRef.current?.keyPoses);
-      renderCurrentVideoFrame();
+      renderCurrentVideoFrame(true);
     },
     [
       resetScoringSession,

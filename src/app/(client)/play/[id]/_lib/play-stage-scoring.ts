@@ -65,6 +65,26 @@ export function isInsideEvaluationWindow(
   );
 }
 
+const sortedScoringKeyPosesCache = new WeakMap<
+  readonly VideoKeyPose[],
+  boolean
+>();
+
+function areKeyPosesSorted(keyPoses: readonly VideoKeyPose[]): boolean {
+  const cached = sortedScoringKeyPosesCache.get(keyPoses);
+  if (cached !== undefined) return cached;
+
+  let sorted = true;
+  for (let i = 1; i < keyPoses.length; i++) {
+    if (keyPoses[i].timestamp < keyPoses[i - 1].timestamp) {
+      sorted = false;
+      break;
+    }
+  }
+  sortedScoringKeyPosesCache.set(keyPoses, sorted);
+  return sorted;
+}
+
 /**
  * Returns `true` when `time` intersects at least one unfinalized, unskipped
  * Key Pose Evaluation Window (`[t - 100ms, t + 100ms]`).
@@ -74,11 +94,16 @@ export function hasActiveEvaluationWindow(
   keyPoses: readonly VideoKeyPose[],
   time: number,
 ): boolean {
+  const sorted = areKeyPosesSorted(keyPoses);
   for (let i = 0; i < keyPoses.length; i++) {
+    const poseTimestamp = keyPoses[i].timestamp;
+    if (sorted && poseTimestamp - EVALUATION_WINDOW_HALF_WIDTH_SEC > time) {
+      break;
+    }
     if (state.finalizedScores[i] !== undefined || state.skippedIndices[i]) {
       continue;
     }
-    if (isInsideEvaluationWindow(keyPoses[i].timestamp, time)) {
+    if (isInsideEvaluationWindow(poseTimestamp, time)) {
       return true;
     }
   }
@@ -143,24 +168,30 @@ export function advanceScoringPlayback(
   currentTime: number,
   pendingSampleTime: number | null = null,
 ): PlayStageScoringState {
-  const keptPopups = state.activePopups.filter(
-    (popup) =>
-      currentTime >= popup.emittedAtTime &&
-      currentTime - popup.emittedAtTime < POSE_JUDGMENT_POPUP_DURATION_SEC,
-  );
+  const keptPopups =
+    state.activePopups.length === 0
+      ? state.activePopups
+      : state.activePopups.filter(
+          (popup) =>
+            currentTime >= popup.emittedAtTime &&
+            currentTime - popup.emittedAtTime <
+              POSE_JUDGMENT_POPUP_DURATION_SEC,
+        );
   const popupsPruned = keptPopups.length !== state.activePopups.length;
 
   let nextFinalized: Record<number, number> | null = null;
   let nextActivePeaks: Record<number, number> | null = null;
   let newPopups: PoseJudgmentPopup[] | null = null;
+  const sorted = areKeyPosesSorted(keyPoses);
 
   for (let i = 0; i < keyPoses.length; i++) {
-    if (state.finalizedScores[i] !== undefined || state.skippedIndices[i]) {
-      continue;
-    }
     const poseTimestamp = keyPoses[i].timestamp;
     const windowEnd = poseTimestamp + EVALUATION_WINDOW_HALF_WIDTH_SEC;
     if (currentTime <= windowEnd) {
+      if (sorted) break;
+      continue;
+    }
+    if (state.finalizedScores[i] !== undefined || state.skippedIndices[i]) {
       continue;
     }
     if (

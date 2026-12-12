@@ -89,11 +89,20 @@ export type ChromaKeyInitResult =
 const VERTEX_SHADER_SOURCE = `
 attribute vec2 aPosition;
 attribute vec2 aTexCoord;
+uniform vec3 uKeyColor;
 varying vec2 vTexCoord;
+varying vec2 vKeyChroma;
+
+vec2 rgbToCbCr(vec3 rgb) {
+  float cb = -0.168736 * rgb.r - 0.331264 * rgb.g + 0.500000 * rgb.b;
+  float cr =  0.500000 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b;
+  return vec2(cb, cr);
+}
 
 void main() {
   gl_Position = vec4(aPosition, 0.0, 1.0);
   vTexCoord = vec2(aTexCoord.x, 1.0 - aTexCoord.y);
+  vKeyChroma = rgbToCbCr(uKeyColor);
 }
 `;
 
@@ -101,12 +110,12 @@ const FRAGMENT_SHADER_SOURCE = `
 precision mediump float;
 
 uniform sampler2D uTexture;
-uniform vec3 uKeyColor;
 uniform float uSimilarity;
 uniform float uSmoothness;
 uniform float uSpill;
 
 varying vec2 vTexCoord;
+varying vec2 vKeyChroma;
 
 vec2 rgbToCbCr(vec3 rgb) {
   float cb = -0.168736 * rgb.r - 0.331264 * rgb.g + 0.500000 * rgb.b;
@@ -117,9 +126,8 @@ vec2 rgbToCbCr(vec3 rgb) {
 void main() {
   vec4 texel = texture2D(uTexture, vTexCoord);
   vec2 chroma = rgbToCbCr(texel.rgb);
-  vec2 keyChroma = rgbToCbCr(uKeyColor);
 
-  float dist = distance(chroma, keyChroma);
+  float dist = distance(chroma, vKeyChroma);
   float edgeEnd = uSimilarity + max(0.001, uSmoothness);
   float alpha = smoothstep(uSimilarity, edgeEnd, dist);
 
@@ -313,6 +321,29 @@ export function createChromaKeyRenderer(
   if (textureLoc) gl.uniform1i(textureLoc, 0);
 
   let disposed = false;
+  let uploadedWidth = 0;
+  let uploadedHeight = 0;
+
+  const resolveSourceDimensions = (
+    source: TexImageSource,
+  ): { width: number; height: number } => {
+    const candidate = source as {
+      videoWidth?: number;
+      videoHeight?: number;
+      naturalWidth?: number;
+      naturalHeight?: number;
+      width?: number;
+      height?: number;
+    };
+    const width =
+      candidate.videoWidth ?? candidate.naturalWidth ?? candidate.width ?? 0;
+    const height =
+      candidate.videoHeight ?? candidate.naturalHeight ?? candidate.height ?? 0;
+    return {
+      width: Number.isFinite(width) && width > 0 ? width : 0,
+      height: Number.isFinite(height) && height > 0 ? height : 0,
+    };
+  };
 
   const clear = () => {
     if (disposed) return;
@@ -336,7 +367,38 @@ export function createChromaKeyRenderer(
     gl.useProgram(program);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+
+    const { width: srcWidth, height: srcHeight } =
+      resolveSourceDimensions(source);
+    if (
+      srcWidth > 0 &&
+      srcHeight > 0 &&
+      srcWidth === uploadedWidth &&
+      srcHeight === uploadedHeight &&
+      typeof gl.texSubImage2D === "function"
+    ) {
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        source,
+      );
+    } else {
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        source,
+      );
+      uploadedWidth = srcWidth;
+      uploadedHeight = srcHeight;
+    }
+
     clear();
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
@@ -344,6 +406,8 @@ export function createChromaKeyRenderer(
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    uploadedWidth = 0;
+    uploadedHeight = 0;
     gl.deleteTexture(texture);
     gl.deleteBuffer(vertexBuffer);
     gl.deleteProgram(program);
