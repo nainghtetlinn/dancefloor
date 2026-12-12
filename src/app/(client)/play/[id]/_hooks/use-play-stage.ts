@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { resolveVideoAspectRatio } from "@/app/(client)/_lib/pose-comparison";
 import { useCueLaneSync } from "@/hooks/use-cue-lane-sync";
 import { resolvePlaybackTick } from "@/lib/choreography";
 import {
@@ -146,6 +147,8 @@ export function usePlayStage(track: PublishedTrack) {
   } = usePlayStagePose();
   const cameraModeRef = useRef(cameraMode);
   cameraModeRef.current = cameraMode;
+  const cameraVideoSizeRef = useRef(cameraVideoSize);
+  cameraVideoSizeRef.current = cameraVideoSize;
   const scoringStateRef = useRef<PlayStageScoringState>(
     createInitialScoringState(),
   );
@@ -719,12 +722,24 @@ export function usePlayStage(track: PublishedTrack) {
           triggerPoseDetection(sampleTime, (keypoints) => {
             if (sessionRef.current.status !== "playing") return;
             const { mirrorCamera, threshold } = useSettingsStore.getState();
+            const cameraSize = cameraVideoSizeRef.current;
             scoringStateRef.current = recordPoseDetectionFrame(
               scoringStateRef.current,
               choreography.keyPoses,
               sampleTime,
               keypoints,
-              { mirrorCamera, threshold },
+              {
+                mirrorCamera,
+                threshold,
+                playerAspectRatio: resolveVideoAspectRatio(
+                  cameraSize.width,
+                  cameraSize.height,
+                ),
+                targetAspectRatio: resolveVideoAspectRatio(
+                  video.videoWidth,
+                  video.videoHeight,
+                ),
+              },
             );
           });
         }

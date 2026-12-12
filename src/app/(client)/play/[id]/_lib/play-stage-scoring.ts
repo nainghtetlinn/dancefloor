@@ -1,12 +1,12 @@
-import type { VideoKeyPose } from "@/lib/choreography";
-import type { Keypoints } from "@/stores/useMoveNetStore";
 import {
   type ComparePosesOptions,
   clampPoseScore,
   comparePoses,
   type PoseJudgment,
   scoreToPoseJudgment,
-} from "./pose-comparison";
+} from "@/app/(client)/_lib/pose-comparison";
+import type { VideoKeyPose } from "@/lib/choreography";
+import type { Keypoints } from "@/stores/useMoveNetStore";
 
 export const EVALUATION_WINDOW_HALF_WIDTH_SEC = 0.1;
 export const POSE_JUDGMENT_POPUP_DURATION_SEC = 0.75;

@@ -5,7 +5,11 @@ import {
   mirrorKeypoints,
 } from "@/lib/skeleton-topology";
 import type { Keypoints } from "@/stores/useMoveNetStore";
-import { comparePoses, scoreToPoseJudgment } from "./pose-comparison";
+import {
+  comparePoses,
+  resolveVideoAspectRatio,
+  scoreToPoseJudgment,
+} from "./pose-comparison";
 
 /**
  * Generates an upright canonical 17-keypoint pose in `[y, x, score]` screen coordinates.
@@ -58,6 +62,31 @@ function transformPose(
   });
 }
 
+/**
+ * Projects a pose defined in isotropic 1:1 coordinates into `[0, 1]`
+ * frame-normalized coordinates for a given video `aspectRatio` (`width / height`).
+ */
+function projectIsoPoseToFrame(
+  isoKeypoints: Keypoints,
+  aspectRatio: number,
+  options: {
+    scale?: number;
+    offsetX?: number;
+    offsetY?: number;
+    mirror?: boolean;
+  } = {},
+): Keypoints {
+  const { scale = 1, offsetX = 0, offsetY = 0, mirror = false } = options;
+  return isoKeypoints.map((_, index) => {
+    const srcIdx = mirror ? getMirroredKeypointIndex(index) : index;
+    const [y, x, score] = isoKeypoints[srcIdx] ?? isoKeypoints[index];
+    const isoY = 0.5 + (y - 0.5) * scale + offsetY;
+    const isoX = (x - 0.5) * scale;
+    const frameX = 0.5 + isoX / aspectRatio + offsetX;
+    return [isoY, mirror ? 1 - frameX : frameX, score];
+  });
+}
+
 test("scoreToPoseJudgment maps Pose Scores to exact judgment tiers and boundaries", () => {
   assert.equal(scoreToPoseJudgment(100), "Perfect!");
   assert.equal(scoreToPoseJudgment(86), "Perfect!");
@@ -71,6 +100,15 @@ test("scoreToPoseJudgment maps Pose Scores to exact judgment tiers and boundarie
   assert.equal(scoreToPoseJudgment(0), "Miss!");
   assert.equal(scoreToPoseJudgment(-10), "Miss!");
   assert.equal(scoreToPoseJudgment(120), "Perfect!");
+});
+
+test("resolveVideoAspectRatio returns width/height for valid dimensions and undefined otherwise", () => {
+  assert.equal(resolveVideoAspectRatio(1080, 1920), 9 / 16);
+  assert.equal(resolveVideoAspectRatio(640, 480), 4 / 3);
+  assert.equal(resolveVideoAspectRatio(0, 480), undefined);
+  assert.equal(resolveVideoAspectRatio(640, 0), undefined);
+  assert.equal(resolveVideoAspectRatio(-640, 480), undefined);
+  assert.equal(resolveVideoAspectRatio(Number.NaN, 480), undefined);
 });
 
 test("comparePoses handles null or undetected poses and clamps output to integer [0, 100]", () => {
@@ -99,7 +137,7 @@ test("comparePoses handles null or undetected poses and clamps output to integer
   assert.ok(Number.isInteger(score));
 });
 
-test("comparePoses normalizes adult Creator pose vs scaled and translated child Player pose", () => {
+test("comparePoses normalizes adult Track pose vs scaled and translated child Player pose", () => {
   const adultTarget = makeFullPose();
 
   // Child is 0.5x scale, shifted down and to the left in raw camera coordinates
@@ -131,6 +169,113 @@ test("comparePoses normalizes adult Creator pose vs scaled and translated child 
   assert.ok(
     propScore > 85 && propScore <= 100,
     `Expected > 85 for proportional child pose, got ${propScore}`,
+  );
+});
+
+test("comparePoses matches identical poses across mismatched 9:16 Track and 4:3 or 16:9 webcam aspect ratios", () => {
+  // Asymmetric T/diagonal pose in isotropic space where horizontal reach is sensitive to aspect ratio
+  const isoHalfBodyPose = makeFullPose({
+    7: [0.28, 0.3, 1],
+    9: [0.28, 0.18, 1], // Left arm extended horizontally
+    8: [0.18, 0.66, 1],
+    10: [0.1, 0.74, 1], // Right arm raised diagonally
+    13: [0, 0, 0],
+    14: [0, 0, 0],
+    15: [0, 0, 0],
+    16: [0, 0, 0],
+  });
+
+  const tiktokTrackAspect = 9 / 16;
+  const webcam43Aspect = 4 / 3;
+  const webcam169Aspect = 16 / 9;
+
+  const target916 = projectIsoPoseToFrame(isoHalfBodyPose, tiktokTrackAspect, {
+    scale: 0.85,
+  });
+  const player43 = projectIsoPoseToFrame(isoHalfBodyPose, webcam43Aspect, {
+    scale: 0.72,
+    offsetX: -0.06,
+    offsetY: 0.05,
+    mirror: true,
+  });
+  const player169 = projectIsoPoseToFrame(isoHalfBodyPose, webcam169Aspect, {
+    scale: 0.75,
+    offsetX: 0.08,
+    offsetY: -0.04,
+    mirror: true,
+  });
+
+  // Without aspect ratio correction, mismatched 9:16 vs 4:3/16:9 loses significant score
+  const uncorrected43 = comparePoses(player43, target916, {
+    mirrorCamera: true,
+  });
+  const uncorrected169 = comparePoses(player169, target916, {
+    mirrorCamera: true,
+  });
+  assert.ok(
+    uncorrected43 < 85,
+    `Expected uncorrected 9:16 vs 4:3 score < 85, got ${uncorrected43}`,
+  );
+  assert.ok(
+    uncorrected169 < 80,
+    `Expected uncorrected 9:16 vs 16:9 score < 80, got ${uncorrected169}`,
+  );
+
+  // With aspect ratio correction, identical poses score 100 (Perfect!) across aspect ratios
+  assert.equal(
+    comparePoses(player43, target916, {
+      mirrorCamera: true,
+      playerAspectRatio: webcam43Aspect,
+      targetAspectRatio: tiktokTrackAspect,
+    }),
+    100,
+  );
+  assert.equal(
+    comparePoses(player169, target916, {
+      mirrorCamera: true,
+      playerAspectRatio: webcam169Aspect,
+      targetAspectRatio: tiktokTrackAspect,
+    }),
+    100,
+  );
+
+  // Chest-up half-body (no hips, shoulder-width fallback) also scores 100 across 9:16 vs 4:3
+  const isoChestUpPose = makeFullPose({
+    7: [0.28, 0.3, 1],
+    9: [0.28, 0.18, 1],
+    11: [0, 0, 0],
+    12: [0, 0, 0],
+    13: [0, 0, 0],
+    14: [0, 0, 0],
+    15: [0, 0, 0],
+    16: [0, 0, 0],
+  });
+  const chestTarget916 = projectIsoPoseToFrame(
+    isoChestUpPose,
+    tiktokTrackAspect,
+    { scale: 0.85 },
+  );
+  const chestPlayer43 = projectIsoPoseToFrame(isoChestUpPose, webcam43Aspect, {
+    scale: 0.7,
+    mirror: true,
+  });
+  assert.equal(
+    comparePoses(chestPlayer43, chestTarget916, {
+      mirrorCamera: true,
+      playerAspectRatio: webcam43Aspect,
+      targetAspectRatio: tiktokTrackAspect,
+    }),
+    100,
+  );
+
+  // Invalid aspect ratios safely fall back to 1 (matching omitted behavior)
+  assert.equal(
+    comparePoses(player43, target916, {
+      mirrorCamera: true,
+      playerAspectRatio: 0,
+      targetAspectRatio: Number.NaN,
+    }),
+    uncorrected43,
   );
 });
 

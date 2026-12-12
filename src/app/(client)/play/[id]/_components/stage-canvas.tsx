@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
+import type { PoseJudgment } from "@/app/(client)/_lib/pose-comparison";
 import { Button } from "@/components/ui/button";
 import type { StageDimensions } from "@/lib/chroma-key";
 import { cn, formatDuration } from "@/lib/utils";
@@ -30,7 +31,6 @@ import {
   type StageAtmosphereMode,
   type StageSetupRetryAction,
 } from "../_lib/play-stage-session";
-import type { PoseJudgment } from "../_lib/pose-comparison";
 import { FramingSilhouette } from "./framing-silhouette";
 
 const STAGE_TELEMETRY_CLASS =

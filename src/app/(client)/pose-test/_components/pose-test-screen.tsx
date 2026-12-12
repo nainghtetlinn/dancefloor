@@ -77,7 +77,7 @@ export function PoseTestScreen() {
                 Sandbox
               </Badge>
               <span className="font-mono text-muted-foreground text-xs">
-                Isolated copy of pose-comparison.ts
+                Shared pose-comparison.ts
               </span>
             </div>
             <h1 className="font-bold text-2xl text-foreground tracking-tight sm:text-3xl">
