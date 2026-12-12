@@ -3,6 +3,8 @@ import type { Keypoints } from "@/stores/useMoveNetStore";
 export interface PoseDetectionGateTriggerOptions {
   sampleTime: number;
   videoTime: number;
+  minIntervalMs?: number;
+  nowMs?: number;
   detect: () => Promise<Keypoints | null>;
   isActive?: () => boolean;
   onResult: (keypoints: Keypoints | null) => void;
@@ -22,17 +24,32 @@ export function createPoseDetectionGate(): PoseDetectionGate {
   let isDetecting = false;
   let generation = 0;
   let lastVideoTime = -1;
+  let lastTriggerAtMs = Number.NEGATIVE_INFINITY;
   let pendingSampleTime: number | null = null;
 
   return {
-    trigger({ sampleTime, videoTime, detect, isActive, onResult }) {
+    trigger({
+      sampleTime,
+      videoTime,
+      minIntervalMs = 0,
+      nowMs = typeof performance !== "undefined"
+        ? performance.now()
+        : Date.now(),
+      detect,
+      isActive,
+      onResult,
+    }) {
       if (isDetecting || videoTime === lastVideoTime) {
+        return false;
+      }
+      if (minIntervalMs > 0 && nowMs - lastTriggerAtMs < minIntervalMs) {
         return false;
       }
 
       isDetecting = true;
       pendingSampleTime = sampleTime;
       lastVideoTime = videoTime;
+      lastTriggerAtMs = nowMs;
       const activeGeneration = generation;
 
       void detect()
@@ -54,6 +71,7 @@ export function createPoseDetectionGate(): PoseDetectionGate {
     halt() {
       generation += 1;
       lastVideoTime = -1;
+      lastTriggerAtMs = Number.NEGATIVE_INFINITY;
       pendingSampleTime = null;
     },
     getPendingSampleTime() {

@@ -4,7 +4,6 @@ import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,13 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
 import type { StudioTrack } from "@/schemas/track";
 import { useDeleteTrack } from "../_hooks/use-delete-track";
 import { useFetchStudioTracks } from "../_hooks/use-fetch-studio-tracks";
 import { useUpdateTrackStatus } from "../_hooks/use-update-track-status";
 import { EmptyTracks } from "./empty-tracks";
-import { LimitReachedAlert } from "./limit-reached-alert";
 import { LoadTracksFailedAlert } from "./load-tracks-failed-alert";
 import { TrackCard } from "./track-card";
 import { TrackCardSkeleton } from "./track-card-skeleton";
@@ -66,54 +63,24 @@ export function StudioDashboard() {
   const { data, isLoading, isError, refetch } = useFetchStudioTracks();
 
   const tracks = data?.tracks ?? [];
-  const quota = data?.quota;
-
-  const canCreate = quota?.canCreate ?? false;
-  const isNonAdmin = quota !== undefined && quota.limit !== null;
-  const limitReached = isNonAdmin && !quota.canCreate;
 
   return (
     <div className="mx-auto w-full px-4 pt-20 pb-8 2xl:container lg:px-6">
       <header className="mb-8 flex flex-col gap-4 border-border border-b pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <h2>My Tracks</h2>
+        <h2>Tracks</h2>
 
         <div className="flex flex-wrap items-center gap-3">
-          {isLoading ? (
-            <Skeleton className="h-7 w-28" />
-          ) : quota && quota.limit !== null ? (
-            <Badge
-              variant={limitReached ? "destructive" : "secondary"}
-              className="h-7 px-3 font-mono text-xs tabular-nums"
-            >
-              {quota.count} / {quota.limit} Tracks
-            </Badge>
-          ) : null}
-
-          {!isLoading && canCreate ? (
-            <Button
-              nativeButton={false}
-              render={<Link href="/studio/create" />}
-            >
-              <Plus data-icon="inline-start" className="size-4" />
-              Create Track
-            </Button>
-          ) : (
-            <Button type="button" disabled>
-              <Plus data-icon="inline-start" className="size-4" />
-              Create Track
-            </Button>
-          )}
+          <Button nativeButton={false} render={<Link href="/studio/create" />}>
+            <Plus data-icon="inline-start" className="size-4" />
+            Create Track
+          </Button>
         </div>
       </header>
-
-      {limitReached && quota && quota.limit !== null && (
-        <LimitReachedAlert limit={quota.limit} count={quota.count} />
-      )}
 
       {isLoading ? (
         <div
           role="status"
-          aria-label="Loading your Tracks"
+          aria-label="Loading Tracks"
           className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
         >
           {Array.from({ length: 3 }, (_, index) => (
@@ -123,7 +90,7 @@ export function StudioDashboard() {
       ) : isError ? (
         <LoadTracksFailedAlert refetch={refetch} />
       ) : tracks.length === 0 ? (
-        <EmptyTracks canCreate={canCreate} />
+        <EmptyTracks />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {tracks.map((track) => (
@@ -157,7 +124,7 @@ export function StudioDashboard() {
               <span className="font-medium text-foreground">
                 {trackPendingDelete?.title}
               </span>
-              ? This will remove the Track, its audio file, and its choreography
+              ? This will remove the Track, its MP4 video, and its choreography
               data, and cannot be undone.
             </DialogDescription>
           </DialogHeader>

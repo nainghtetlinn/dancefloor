@@ -26,7 +26,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Field,
-  FieldDescription,
   FieldGroup,
   FieldLabel,
   FieldSeparator
@@ -90,10 +89,7 @@ export function SignIn({
   const signInMutating = useIsMutating({
     mutationKey: authMutationKeys.signIn.all
   })
-  const signUpMutating = useIsMutating({
-    mutationKey: authMutationKeys.signUp.all
-  })
-  const isPending = signInMutating + signUpMutating > 0
+  const isPending = signInMutating > 0
 
   const Captcha = plugins.find(
     (plugin) => plugin.captchaComponent
@@ -147,7 +143,7 @@ export function SignIn({
           {socialPosition === "top" && (
             <>
               {socialProviders && socialProviders.length > 0 && (
-                <ProviderButtons socialLayout={socialLayout} view="signIn" />
+                <ProviderButtons socialLayout={socialLayout} />
               )}
 
               {showSeparator && (
@@ -352,7 +348,7 @@ export function SignIn({
               )}
 
               {socialProviders && socialProviders.length > 0 && (
-                <ProviderButtons socialLayout={socialLayout} view="signIn" />
+                <ProviderButtons socialLayout={socialLayout} />
               )}
             </>
           )}
@@ -366,18 +362,6 @@ export function SignIn({
             >
               {localization.auth.forgotPasswordLink}
             </Link>
-          )}
-
-          {emailAndPassword?.enabled && (
-            <FieldDescription className="text-center">
-              {localization.auth.needToCreateAnAccount}{" "}
-              <Link
-                href={`${basePaths.auth}/${viewPaths.auth.signUp}`}
-                className="underline underline-offset-4"
-              >
-                {localization.auth.signUp}
-              </Link>
-            </FieldDescription>
           )}
         </div>
       </CardContent>

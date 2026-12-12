@@ -4,7 +4,7 @@ import { CreateTrackWorkspace } from "./_components/create-track-workspace";
 export const metadata: Metadata = {
   title: "Create Track | Studio | Dancefloor",
   description:
-    "Upload audio, record pose choreography, and publish a Dancefloor Track.",
+    "Upload a green-screen MP4 video, select and edit Key Poses, and publish a Dancefloor Track.",
 };
 
 export default function StudioCreatePage() {

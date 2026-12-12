@@ -155,14 +155,3 @@ export function getPaginationItems(
 
   return items;
 }
-
-/**
- * Formats a Track Creator's public display name, falling back to
- * `"Unknown Creator"` when missing or blank.
- */
-export function formatCreatorName(
-  creatorName: string | null | undefined,
-): string {
-  const trimmed = creatorName?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : "Unknown Creator";
-}

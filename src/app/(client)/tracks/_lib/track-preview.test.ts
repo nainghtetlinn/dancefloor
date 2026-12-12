@@ -19,9 +19,8 @@ const SAMPLE_TRACKS: BrowseTrack[] = [
     description: "Synthwave groove",
     duration: 190,
     keyPosesCount: 16,
-    audioUrl: "https://cdn.example.com/1.mp3",
+    videoUrl: "https://cdn.example.com/1.mp4",
     choreographyUrl: "https://cdn.example.com/1.json",
-    creatorName: "Ada Lovelace",
   },
   {
     id: "550e8400-e29b-41d4-a716-446655440002",
@@ -30,9 +29,8 @@ const SAMPLE_TRACKS: BrowseTrack[] = [
     description: "High-tempo electro",
     duration: 210,
     keyPosesCount: 22,
-    audioUrl: "https://cdn.example.com/2.mp3",
+    videoUrl: "https://cdn.example.com/2.mp4",
     choreographyUrl: "https://cdn.example.com/2.json",
-    creatorName: null,
   },
 ];
 

@@ -95,12 +95,13 @@ export function useTrackPreview({
     }
 
     const track = tracks.find((item) => item.id === activeId);
-    if (!track) return;
+    const previewUrl = track?.videoUrl ?? null;
+    if (!previewUrl) return;
 
     const audio = audioRef.current ?? new Audio();
     audioRef.current = audio;
     audio.pause();
-    audio.src = track.audioUrl;
+    audio.src = previewUrl;
     audio.muted = mutedRef.current;
     audio.volume = normalizeVolume(musicVolumeRef.current);
 

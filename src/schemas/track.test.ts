@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ADMIN_TRACKS_PAGE_SIZE,
-  adminTracksQuerySchema,
-  adminTracksResponseSchema,
   BROWSE_TRACKS_PAGE_SIZE,
   browseTrackSchema,
   browseTracksQuerySchema,
   browseTracksResponseSchema,
   createTrackSchema,
+  presignTrackUploadResponseSchema,
   presignTrackUploadSchema,
   publishedTrackSchema,
   publishTrackSchema,
+  studioTracksResponseSchema,
   trackIdSchema,
   updateTrackStatusSchema,
 } from "./track";
@@ -23,7 +22,7 @@ test("trackIdSchema accepts valid UUIDs and rejects malformed IDs", () => {
   assert.equal(trackIdSchema.safeParse("not-a-uuid").success, false);
 });
 
-test("createTrackSchema validates trimmed metadata and non-negative counts", () => {
+test("createTrackSchema requires videoKey/videoUrl, rejects legacy audio/framesCount, and trims metadata", () => {
   const valid = createTrackSchema.safeParse({
     id: VALID_UUID,
     title: "  Neon Pulse  ",
@@ -31,11 +30,10 @@ test("createTrackSchema validates trimmed metadata and non-negative counts", () 
     description: "  Fast cyber beat ",
     status: "published",
     duration: 185,
-    audioKey: "tracks/1/audio.mp3",
-    audioUrl: "https://cdn.example.com/audio.mp3",
+    videoKey: "tracks/1/video.mp4",
+    videoUrl: "https://cdn.example.com/video.mp4",
     choreographyKey: "tracks/1/choreography.json",
     choreographyUrl: "https://cdn.example.com/choreography.json",
-    framesCount: 300,
     keyPosesCount: 24,
   });
 
@@ -44,23 +42,68 @@ test("createTrackSchema validates trimmed metadata and non-negative counts", () 
     assert.equal(valid.data.title, "Neon Pulse");
     assert.equal(valid.data.artist, "Synth Runner");
     assert.equal(valid.data.description, "Fast cyber beat");
+    assert.equal("audioKey" in valid.data, false);
+    assert.equal("audioUrl" in valid.data, false);
+    assert.equal("framesCount" in valid.data, false);
   }
 
-  const invalidDuration = createTrackSchema.safeParse({
-    id: VALID_UUID,
-    title: "Neon Pulse",
-    artist: "Synth Runner",
-    description: "Fast cyber beat",
-    status: "draft",
-    duration: 0,
-    audioKey: "tracks/1/audio.mp3",
-    audioUrl: "https://cdn.example.com/audio.mp3",
-    choreographyKey: "tracks/1/choreography.json",
-    choreographyUrl: "https://cdn.example.com/choreography.json",
-    framesCount: 0,
-    keyPosesCount: 0,
-  });
-  assert.equal(invalidDuration.success, false);
+  // Legacy audio-only payload without videoKey/videoUrl is rejected
+  assert.equal(
+    createTrackSchema.safeParse({
+      id: VALID_UUID,
+      title: "Neon Pulse",
+      artist: "Synth Runner",
+      description: "Fast cyber beat",
+      status: "published",
+      duration: 185,
+      audioKey: "tracks/1/audio.mp3",
+      audioUrl: "https://cdn.example.com/audio.mp3",
+      choreographyKey: "tracks/1/choreography.json",
+      choreographyUrl: "https://cdn.example.com/choreography.json",
+      framesCount: 300,
+      keyPosesCount: 24,
+    }).success,
+    false,
+  );
+
+  // Zero duration is rejected
+  assert.equal(
+    createTrackSchema.safeParse({
+      id: VALID_UUID,
+      title: "Neon Pulse",
+      artist: "Synth Runner",
+      description: "Fast cyber beat",
+      status: "draft",
+      duration: 0,
+      videoKey: "tracks/1/video.mp4",
+      videoUrl: "https://cdn.example.com/video.mp4",
+      choreographyKey: "tracks/1/choreography.json",
+      choreographyUrl: "https://cdn.example.com/choreography.json",
+      keyPosesCount: 0,
+    }).success,
+    false,
+  );
+
+  // Missing videoUrl is rejected
+  assert.equal(
+    createTrackSchema.safeParse({
+      id: VALID_UUID,
+      title: "Neon Pulse",
+      artist: "Synth Runner",
+      description: "Fast cyber beat",
+      status: "published",
+      duration: 185,
+      videoKey: "tracks/1/video.mp4",
+      choreographyKey: "tracks/1/choreography.json",
+      choreographyUrl: "https://cdn.example.com/choreography.json",
+      keyPosesCount: 24,
+    }).success,
+    false,
+  );
+
+  assert.equal("audioKey" in createTrackSchema.shape, false);
+  assert.equal("audioUrl" in createTrackSchema.shape, false);
+  assert.equal("framesCount" in createTrackSchema.shape, false);
 });
 
 test("publishTrackSchema shares metadata constraints with createTrackSchema", () => {
@@ -84,21 +127,74 @@ test("publishTrackSchema shares metadata constraints with createTrackSchema", ()
   );
 });
 
-test("presignTrackUploadSchema trims and requires audioFileName and audioContentType", () => {
-  const valid = presignTrackUploadSchema.safeParse({
-    audioFileName: "  song.mp3 ",
-    audioContentType: " audio/mpeg ",
+test("presignTrackUploadSchema accepts only MP4 video uploads and rejects legacy audio payloads", () => {
+  const validVideo = presignTrackUploadSchema.safeParse({
+    videoFileName: "  routine.mp4 ",
+    videoContentType: " video/mp4 ",
   });
-  assert.equal(valid.success, true);
-  if (valid.success) {
-    assert.equal(valid.data.audioFileName, "song.mp3");
-    assert.equal(valid.data.audioContentType, "audio/mpeg");
+  assert.equal(validVideo.success, true);
+  if (validVideo.success) {
+    assert.equal(validVideo.data.videoFileName, "routine.mp4");
+    assert.equal(validVideo.data.videoContentType, "video/mp4");
   }
 
   assert.equal(
     presignTrackUploadSchema.safeParse({
-      audioFileName: "",
+      audioFileName: "track.mp3",
       audioContentType: "audio/mpeg",
+    }).success,
+    false,
+  );
+
+  assert.equal(
+    presignTrackUploadSchema.safeParse({
+      videoFileName: "routine.webm",
+      videoContentType: "video/webm",
+    }).success,
+    false,
+  );
+
+  assert.equal(
+    presignTrackUploadSchema.safeParse({
+      videoFileName: "routine.mov",
+      videoContentType: "video/mp4",
+    }).success,
+    false,
+  );
+
+  assert.equal(
+    presignTrackUploadSchema.safeParse({
+      videoFileName: "",
+      videoContentType: "video/mp4",
+    }).success,
+    false,
+  );
+
+  assert.equal(
+    presignTrackUploadResponseSchema.safeParse({
+      trackId: VALID_UUID,
+      video: {
+        key: `tracks/${VALID_UUID}/video.mp4`,
+        uploadUrl: "https://storage.example.com/video.mp4",
+        publicUrl: "https://cdn.example.com/video.mp4",
+      },
+      choreography: {
+        key: `tracks/${VALID_UUID}/choreography.json`,
+        uploadUrl: "https://storage.example.com/choreography.json",
+        publicUrl: "https://cdn.example.com/choreography.json",
+      },
+    }).success,
+    true,
+  );
+
+  assert.equal(
+    presignTrackUploadResponseSchema.safeParse({
+      trackId: VALID_UUID,
+      choreography: {
+        key: `tracks/${VALID_UUID}/choreography.json`,
+        uploadUrl: "https://storage.example.com/choreography.json",
+        publicUrl: "https://cdn.example.com/choreography.json",
+      },
     }).success,
     false,
   );
@@ -120,78 +216,7 @@ test("updateTrackStatusSchema accepts draft and published and rejects invalid st
   assert.equal(updateTrackStatusSchema.safeParse({}).success, false);
 });
 
-test("adminTracksQuerySchema applies defaults and parses valid query parameters", () => {
-  assert.equal(ADMIN_TRACKS_PAGE_SIZE, 12);
-
-  assert.deepEqual(adminTracksQuerySchema.parse({}), {
-    page: 1,
-    status: "all",
-    q: "",
-  });
-
-  assert.deepEqual(
-    adminTracksQuerySchema.parse({
-      page: "3",
-      status: "published",
-      q: "  neon pulse  ",
-    }),
-    {
-      page: 3,
-      status: "published",
-      q: "neon pulse",
-    },
-  );
-
-  assert.deepEqual(
-    adminTracksQuerySchema.parse({
-      page: 2,
-      status: "draft",
-      q: "",
-    }),
-    {
-      page: 2,
-      status: "draft",
-      q: "",
-    },
-  );
-});
-
-test("adminTracksQuerySchema rejects invalid page or status values", () => {
-  for (const invalidPage of ["0", "-1", "1.5", "abc", "", 0, -2, 1.5]) {
-    assert.equal(
-      adminTracksQuerySchema.safeParse({ page: invalidPage }).success,
-      false,
-      `Expected page=${String(invalidPage)} to fail validation`,
-    );
-  }
-
-  for (const invalidStatus of ["archived", "", "ALL"]) {
-    assert.equal(
-      adminTracksQuerySchema.safeParse({ status: invalidStatus }).success,
-      false,
-      `Expected status=${invalidStatus} to fail validation`,
-    );
-  }
-});
-
-test("adminTracksResponseSchema validates paginated payload metadata", () => {
-  const valid = adminTracksResponseSchema.safeParse({
-    tracks: [],
-    page: 1,
-    pageSize: 12,
-    total: 0,
-    overallTotal: 5,
-    totalPages: 0,
-  });
-  assert.equal(valid.success, true);
-
-  const missingMeta = adminTracksResponseSchema.safeParse({
-    tracks: [],
-  });
-  assert.equal(missingMeta.success, false);
-});
-
-test("browseTrackSchema extends publishedTrackSchema with nullable creatorName and omits createdAt", () => {
+test("browseTrackSchema and publishedTrackSchema require non-null videoUrl and omit audioUrl, creatorName, and createdAt", () => {
   const baseTrack = {
     id: VALID_UUID,
     title: "Neon Pulse",
@@ -199,33 +224,73 @@ test("browseTrackSchema extends publishedTrackSchema with nullable creatorName a
     description: "Fast cyber beat",
     duration: 185,
     keyPosesCount: 24,
-    audioUrl: "https://cdn.example.com/audio.mp3",
+    videoUrl: "https://cdn.example.com/video.mp4",
     choreographyUrl: "https://cdn.example.com/choreography.json",
   };
 
   assert.equal(publishedTrackSchema.safeParse(baseTrack).success, true);
+  assert.equal(
+    publishedTrackSchema.safeParse({ ...baseTrack, videoUrl: null }).success,
+    false,
+  );
+  assert.equal("audioUrl" in publishedTrackSchema.shape, false);
   assert.equal("creatorName" in publishedTrackSchema.shape, false);
+  assert.equal("creatorName" in browseTrackSchema.shape, false);
   assert.equal("createdAt" in browseTrackSchema.shape, false);
 
-  const withName = browseTrackSchema.parse({
+  const parsed = browseTrackSchema.parse({
     ...baseTrack,
+    audioUrl: "https://cdn.example.com/legacy.mp3",
     creatorName: "Ada Lovelace",
     createdAt: "2026-12-01T00:00:00.000Z",
     email: "ada@example.com",
     createdBy: "user-1",
   });
-  assert.equal(withName.creatorName, "Ada Lovelace");
-  assert.equal("createdAt" in withName, false);
-  assert.equal("email" in withName, false);
-  assert.equal("createdBy" in withName, false);
+  assert.equal(parsed.videoUrl, "https://cdn.example.com/video.mp4");
+  assert.equal("audioUrl" in parsed, false);
+  assert.equal("creatorName" in parsed, false);
+  assert.equal("createdAt" in parsed, false);
+  assert.equal("email" in parsed, false);
+  assert.equal("createdBy" in parsed, false);
+});
 
-  const withNull = browseTrackSchema.parse({
-    ...baseTrack,
-    creatorName: null,
+test("studioTracksResponseSchema validates tracks array with non-null videoUrl and without quota or audioUrl", () => {
+  const valid = studioTracksResponseSchema.safeParse({
+    tracks: [
+      {
+        id: VALID_UUID,
+        title: "Neon Pulse",
+        artist: "Synth Runner",
+        description: "Fast cyber beat",
+        status: "draft",
+        duration: 185,
+        keyPosesCount: 24,
+        videoUrl: "https://cdn.example.com/video.mp4",
+        choreographyUrl: "https://cdn.example.com/choreography.json",
+      },
+    ],
   });
-  assert.equal(withNull.creatorName, null);
+  assert.equal(valid.success, true);
+  assert.equal("quota" in studioTracksResponseSchema.shape, false);
 
-  assert.equal(browseTrackSchema.safeParse(baseTrack).success, false);
+  assert.equal(
+    studioTracksResponseSchema.safeParse({
+      tracks: [
+        {
+          id: VALID_UUID,
+          title: "Neon Pulse",
+          artist: "Synth Runner",
+          description: "Fast cyber beat",
+          status: "draft",
+          duration: 185,
+          keyPosesCount: 24,
+          videoUrl: null,
+          choreographyUrl: "https://cdn.example.com/choreography.json",
+        },
+      ],
+    }).success,
+    false,
+  );
 });
 
 test("browseTracksQuerySchema applies defaults, trims q, and validates page", () => {
@@ -267,9 +332,8 @@ test("browseTracksResponseSchema validates paginated payload metadata and overal
         description: "Fast cyber beat",
         duration: 185,
         keyPosesCount: 24,
-        audioUrl: "https://cdn.example.com/audio.mp3",
+        videoUrl: "https://cdn.example.com/video.mp4",
         choreographyUrl: "https://cdn.example.com/choreography.json",
-        creatorName: "Ada Lovelace",
       },
     ],
     page: 1,

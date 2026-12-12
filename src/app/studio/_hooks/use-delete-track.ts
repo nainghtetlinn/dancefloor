@@ -5,7 +5,6 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { deriveTrackQuota } from "@/lib/track-quota";
 import type { StudioTracksResponse } from "@/schemas/track";
 
 export const useDeleteTrack = (
@@ -39,16 +38,11 @@ export const useDeleteTrack = (
           );
           return {
             tracks: remaining,
-            quota: deriveTrackQuota(
-              remaining.length,
-              current.quota.limit === null,
-            ),
           };
         },
       );
       void queryClient.invalidateQueries({ queryKey: ["studio-tracks"] });
       void queryClient.invalidateQueries({ queryKey: ["published-tracks"] });
-      void queryClient.invalidateQueries({ queryKey: ["admin-tracks"] });
       options?.onSuccess?.(_data, deletedTrack, ...props);
     },
   });

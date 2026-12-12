@@ -1,5 +1,7 @@
 # CSS-Layered Play Stage and 4:3 Skeleton-Only Canvas
 
+Status: superseded by [ADR-0008](./0008-webgl-chroma-keyed-mp4-main-stage.md)
+
 The Play Stage (`/play/[id]`) previously used a full-viewport 2D canvas to render choreography, spotlight beams with `shadowBlur`, a perspective floor pad, the Cue Lane, and Pose Judgment pop-ups every frame while keeping the Player's `<video>` hidden. We decided to shrink the `<canvas>` to a centered `4:3` Main Stage that draws only the interpolated skeleton, move Stage Lighting, the Stage Floor (anchored directly beneath the Main Stage), and text-only Pose Judgment pop-ups (top-center of the Main Stage, without numeric scores) into pure CSS layers, move the timestamp and running score into `position: absolute` elements inside the stage container below a single-row header, display an un-annotated mirrored `4:3` Camera Monitor in the bottom-left corner when a camera stream is active, and hide the Cue Lane from the Play Stage render path for now while keeping Evaluation Window MoveNet scoring active in the background.
 
 ## Considered Options

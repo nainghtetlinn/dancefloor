@@ -12,7 +12,6 @@ import { ResetLinkSent } from "./reset-link-sent"
 import { ResetPassword } from "./reset-password"
 import { SignIn } from "./sign-in"
 import { SignOut } from "./sign-out"
-import { SignUp } from "./sign-up"
 import { VerifyEmail } from "./verify-email"
 
 export type AuthProps = {
@@ -30,7 +29,6 @@ export type AuthProps = {
  * plugin's `fallbackViews.auth.signIn` (e.g. magic link) takes over.
  */
 const PASSWORD_ONLY_VIEWS = [
-  "signUp",
   "forgotPassword",
   "resetPassword",
   "resetLinkSent"
@@ -42,7 +40,6 @@ const AUTH_VIEWS: Partial<Record<AuthView, ComponentType<AuthProps>>> = {
   redirect: AuthRedirect,
   signIn: SignIn,
   signOut: SignOut,
-  signUp: SignUp,
   forgotPassword: ForgotPassword,
   resetPassword: ResetPassword,
   resetLinkSent: ResetLinkSent,

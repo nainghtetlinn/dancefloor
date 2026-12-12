@@ -2,17 +2,10 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { tracks } from "@/db/schema";
+import { isAdminUser } from "@/lib/auth/admin";
 import { auth } from "@/lib/auth/server";
 import { storage } from "@/lib/storage";
-import { isAdminUser } from "@/lib/track-quota";
 import { trackIdSchema, updateTrackStatusSchema } from "@/schemas/track";
-
-function canManageTrack(
-  createdBy: string,
-  user: { id: string; role?: string | null },
-): boolean {
-  return createdBy === user.id || isAdminUser(user);
-}
 
 export async function PATCH(
   request: Request,
@@ -22,6 +15,9 @@ export async function PATCH(
     const { data: session } = await auth.getSession();
     if (!session?.user) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!isAdminUser(session.user)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const { id } = await params;
@@ -45,7 +41,6 @@ export async function PATCH(
     const [existing] = await db
       .select({
         id: tracks.id,
-        createdBy: tracks.createdBy,
       })
       .from(tracks)
       .where(eq(tracks.id, parsedId.data))
@@ -53,10 +48,6 @@ export async function PATCH(
 
     if (!existing) {
       return Response.json({ error: "Track not found" }, { status: 404 });
-    }
-
-    if (!canManageTrack(existing.createdBy, session.user)) {
-      return Response.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const [updated] = await db
@@ -71,7 +62,7 @@ export async function PATCH(
         status: tracks.status,
         duration: tracks.duration,
         keyPosesCount: tracks.keyPosesCount,
-        audioUrl: tracks.audioUrl,
+        videoUrl: tracks.videoUrl,
         choreographyUrl: tracks.choreographyUrl,
       });
 
@@ -98,6 +89,9 @@ export async function DELETE(
     if (!session?.user) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!isAdminUser(session.user)) {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
 
     const { id } = await params;
     const parsedId = trackIdSchema.safeParse(id);
@@ -108,8 +102,7 @@ export async function DELETE(
     const [existing] = await db
       .select({
         id: tracks.id,
-        createdBy: tracks.createdBy,
-        audioKey: tracks.audioKey,
+        videoKey: tracks.videoKey,
         choreographyKey: tracks.choreographyKey,
       })
       .from(tracks)
@@ -120,12 +113,8 @@ export async function DELETE(
       return Response.json({ error: "Track not found" }, { status: 404 });
     }
 
-    if (!canManageTrack(existing.createdBy, session.user)) {
-      return Response.json({ error: "Forbidden" }, { status: 403 });
-    }
-
     await storage.deleteTrackObjects({
-      audioKey: existing.audioKey,
+      videoKey: existing.videoKey,
       choreographyKey: existing.choreographyKey,
     });
 
